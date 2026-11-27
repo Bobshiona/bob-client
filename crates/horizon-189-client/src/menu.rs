@@ -19,6 +19,7 @@ pub enum Entry {
     ToggleSprint,
     RawInput,
     KeepChunks,
+    DynamicFov,
     Fullbright,
     ScoreboardNumbers,
     Crosshair,
@@ -40,6 +41,7 @@ fn entries() -> Vec<Entry> {
         Entry::RawInput,
         Entry::Fullbright,
         Entry::KeepChunks,
+        Entry::DynamicFov,
         Entry::ScoreboardNumbers,
         Entry::Crosshair,
         Entry::BlockOutline,
@@ -91,6 +93,7 @@ impl Entry {
             Entry::RawInput => "Raw Input",
             Entry::Fullbright => "Fullbright",
             Entry::KeepChunks => "Keep Chunks",
+            Entry::DynamicFov => "Dynamic FOV",
             Entry::ScoreboardNumbers => "Scoreboard Numbers",
             Entry::VanillaMenu => "Vanilla Menu",
             Entry::Crosshair => "Crosshair",
@@ -108,6 +111,7 @@ impl Entry {
             }
             Entry::Fullbright
             | Entry::KeepChunks
+            | Entry::DynamicFov
             | Entry::ScoreboardNumbers
             | Entry::Crosshair
             | Entry::BlockOutline => Category::Visual,
@@ -124,6 +128,7 @@ impl Entry {
             Entry::RawInput => "No mouse acceleration",
             Entry::MetalHud => "GPU stats, next launch",
             Entry::KeepChunks => "Past the server's distance",
+            Entry::DynamicFov => "Sprint, speed and bow zoom",
             _ => self.category().title(),
         }
     }
@@ -140,6 +145,7 @@ impl Entry {
             Entry::RawInput => t.raw_input,
             Entry::Fullbright => t.fullbright,
             Entry::KeepChunks => t.keep_chunks,
+            Entry::DynamicFov => t.dynamic_fov,
             Entry::ScoreboardNumbers => t.scoreboard_numbers,
             Entry::VanillaMenu => t.vanilla_menu,
             Entry::MetalHud => t.metal_hud,
@@ -177,6 +183,7 @@ impl Entry {
             Entry::RawInput => t.raw_input = !t.raw_input,
             Entry::Fullbright => t.fullbright = !t.fullbright,
             Entry::KeepChunks => t.keep_chunks = !t.keep_chunks,
+            Entry::DynamicFov => t.dynamic_fov = !t.dynamic_fov,
             Entry::ScoreboardNumbers => t.scoreboard_numbers = !t.scoreboard_numbers,
             Entry::VanillaMenu => t.vanilla_menu = !t.vanilla_menu,
             Entry::MetalHud => t.metal_hud = !t.metal_hud,

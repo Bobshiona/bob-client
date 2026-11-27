@@ -98,6 +98,8 @@ pub struct Toggles {
     /// Keep Chunks: columns the server unloads inside the render distance stay
     /// drawn as last seen (a client-side chunk cache).
     pub keep_chunks: bool,
+    /// Dynamic FOV: sprinting, speed and bows widen or narrow the view.
+    pub dynamic_fov: bool,
     /// Apple's Metal Performance HUD (`MTL_HUD_ENABLED=1`), from the next launch.
     pub metal_hud: bool,
     /// Frame cap: 0 follows the display (vsync), otherwise frames per second;
@@ -167,6 +169,7 @@ impl Default for Toggles {
             raw_input: false,
             metal_hud: false,
             keep_chunks: false,
+            dynamic_fov: true,
             fps_limit: 0,
             scoreboard_numbers: true,
             advanced_tooltips: false,
@@ -343,6 +346,7 @@ impl Settings {
                 raw_input: flag("raw_input", d.raw_input),
                 metal_hud: flag("metal_hud", d.metal_hud),
                 keep_chunks: flag("keep_chunks", d.keep_chunks),
+                dynamic_fov: flag("dynamic_fov", d.dynamic_fov),
                 fps_limit: t
                     .get("fps_limit")
                     .and_then(Value::as_u64)
@@ -409,6 +413,7 @@ impl Settings {
                 "raw_input": t.raw_input,
                 "metal_hud": t.metal_hud,
                 "keep_chunks": t.keep_chunks,
+                "dynamic_fov": t.dynamic_fov,
                 "fps_limit": t.fps_limit,
                 "scoreboard_numbers": t.scoreboard_numbers,
                 "advanced_tooltips": t.advanced_tooltips,
@@ -535,5 +540,14 @@ mod tests {
             let json = format!(r#"{{"video":{{"render_scale":{saved}}}}}"#);
             assert_eq!(Settings::parse(&json).video.render_scale, loaded, "{saved}");
         }
+    }
+
+    #[test]
+    fn dynamic_fov_defaults_on_and_round_trips() {
+        assert!(Settings::default().toggles.dynamic_fov);
+        assert!(Settings::parse("{}").toggles.dynamic_fov);
+        let mut settings = Settings::default();
+        settings.toggles.dynamic_fov = false;
+        assert!(!Settings::parse(&settings.to_json()).toggles.dynamic_fov);
     }
 }

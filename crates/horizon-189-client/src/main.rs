@@ -1783,7 +1783,8 @@ impl ApplicationHandler for App {
                             .is_some_and(|world| hand::eye_in_water(world, camera.position));
                         drop(world);
                         let fov = snapshot.as_ref().map_or(self.fov, |s| {
-                            hand::world_fov(self.fov, &s.hand, partial, in_water)
+                            let dynamic = self.settings.toggles.dynamic_fov;
+                            hand::world_fov(self.fov, &s.hand, partial, in_water, dynamic)
                         });
                         renderer.set_fov(fov * self.zoom);
                         renderer.set_pose(camera);

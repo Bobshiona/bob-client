@@ -88,8 +88,21 @@ pub fn eye_in_water(world: &horizon_world_189::World, eye: [f64; 3]) -> bool {
 
 /// `EntityRenderer.getFOVModifier` for the world: the FOV setting times
 /// the eased modifier, narrowed while dying and by 60/70 under water.
-pub fn world_fov(setting: f32, state: &Tracked, partial: f32, in_water: bool) -> f32 {
-    let mut fov = setting * lerp(state.fov[0], state.fov[1], partial);
+/// `dynamic` off keeps the setting through sprinting, speed and bows
+/// (Dynamic FOV); death and water still change it.
+pub fn world_fov(
+    setting: f32,
+    state: &Tracked,
+    partial: f32,
+    in_water: bool,
+    dynamic: bool,
+) -> f32 {
+    let modifier = if dynamic {
+        lerp(state.fov[0], state.fov[1], partial)
+    } else {
+        1.0
+    };
+    let mut fov = setting * modifier;
     if let Some(dead) = state.dead {
         fov /= (1.0 - 500.0 / (dead as f32 + partial + 500.0)) * 2.0 + 1.0;
     }
@@ -735,8 +748,11 @@ mod tests {
         });
         state.tick(None, &player, None, true, 0.1);
         assert!((state.fov[1] - 1.075).abs() < 1e-6);
-        assert!((world_fov(70.0, &state, 0.5, false) - 70.0 * 1.0375).abs() < 1e-4);
-        assert!((world_fov(70.0, &state, 1.0, true) - 1.075 * 60.0).abs() < 1e-4);
+        assert!((world_fov(70.0, &state, 0.5, false, true) - 70.0 * 1.0375).abs() < 1e-4);
+        assert!((world_fov(70.0, &state, 1.0, true, true) - 1.075 * 60.0).abs() < 1e-4);
+        // Dynamic FOV off: the setting, still narrowed under water.
+        assert_eq!(world_fov(70.0, &state, 0.5, false, false), 70.0);
+        assert!((world_fov(70.0, &state, 1.0, true, false) - 60.0).abs() < 1e-4);
     }
 
     #[test]
