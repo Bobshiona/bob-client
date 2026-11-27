@@ -31,6 +31,8 @@ pub enum Combo {
     ReloadChunks,
     /// F3+H: `advancedItemTooltips`, saved with the options.
     AdvancedTooltips,
+    /// F3+T and F3+S: `Minecraft.refreshResources`.
+    ReloadResources,
 }
 
 impl View {
@@ -72,6 +74,7 @@ impl View {
             KeyCode::KeyD => Some(Combo::ClearChat),
             KeyCode::KeyA => Some(Combo::ReloadChunks),
             KeyCode::KeyH => Some(Combo::AdvancedTooltips),
+            KeyCode::KeyT | KeyCode::KeyS => Some(Combo::ReloadResources),
             // F3+F passes RENDER_DISTANCE to setOptionValue, which has no
             // case for it: in 1.8.9 it changes nothing.
             _ => None,
@@ -240,6 +243,15 @@ mod tests {
         assert!(view.hitboxes, "a screen takes the key");
         assert_eq!(view.combo(KeyCode::KeyD, false), Some(Combo::ClearChat));
         assert_eq!(view.combo(KeyCode::KeyA, false), Some(Combo::ReloadChunks));
+        // F3+T and F3+S both call refreshResources in 1.8.9.
+        assert_eq!(
+            view.combo(KeyCode::KeyT, false),
+            Some(Combo::ReloadResources)
+        );
+        assert_eq!(
+            view.combo(KeyCode::KeyS, false),
+            Some(Combo::ReloadResources)
+        );
         assert_eq!(
             view.combo(KeyCode::KeyH, false),
             Some(Combo::AdvancedTooltips)

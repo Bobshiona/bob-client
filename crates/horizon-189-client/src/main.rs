@@ -694,6 +694,8 @@ impl App {
                             t.advanced_tooltips = !t.advanced_tooltips;
                             self.save_settings();
                         }
+                        // Off the main thread here, swapped in when ready.
+                        Some(view::Combo::ReloadResources) => self.reload_packs(),
                         Some(view::Combo::ReloadChunks) => {
                             if let Some(network) = &self.network
                                 && let Ok(mut shared) = network.shared.lock()
