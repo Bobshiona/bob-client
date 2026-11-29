@@ -205,7 +205,7 @@ pixel-identical. Visible Vsync model measurements are inconclusive; no input lat
 ### 3.1 ESC menu and option screens (persisted, synced through C15)
 - [ ] ESC menu: Back to Game, Achievements, Statistics (S37), Options, Open to LAN (disabled in
       multiplayer), Disconnect to the launcher.
-- [ ] FOV slider (30-110, Quake Pro) and dynamic FOV with its toggle.
+- [x] FOV slider (30-110, Quake Pro) and dynamic FOV with its toggle. (HANDOFF 102)
 - [ ] Complete Video Settings, vanilla and native performance controls.
 - [ ] Controls: remapping, sensitivity, invert mouse, reset one or all.
 - [x] Skin Customization (seven toggles through C15). (HANDOFF 101)
@@ -218,7 +218,8 @@ pixel-identical. Visible Vsync model measurements are inconclusive; no input lat
 ### 3.2 Function keys and F3 chords
 - [ ] F1, F2 (screenshot, optional clipboard copy, corner thumbnail toast), F3 with Metal
       stats, F5 (three views), F11 native fullscreen.
-- [ ] F3+B, F3+H, F3+G (chunk borders), F3+A, F3+T (async pack reload), F3+D.
+- [ ] F3+B, F3+H, F3+G (chunk borders), F3+A, F3+T (async pack reload), F3+D. Done: B, H, A,
+      D, T and S (HANDOFF 102); F3+G is not in 1.8.9.
 
 ## Phase 4: Metal-native Right Shift menu, HUD editor, PvP mods, unified launcher
 

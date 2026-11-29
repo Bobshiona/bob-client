@@ -3272,3 +3272,24 @@ Regressions: the page's geometry, toggling the hat off and on with the settings 
 Done back to Options, the glass row inside the sheet; C15's skin byte.
 Gate: 357 scoped tests, 13 trace-tool tests, 7 Python gate tests,
 VANILLA_189_REFERENCE_GATE_PASS, WATCHDOG_PASS packets=238 windows=2.
+
+## 102. Dynamic FOV switch, F3+T and F3+S
+
+Previous commit: 68b4e634c5. Sprint rows 3.1 (FOV) and 3.2 (F3 chords).
+
+- Dynamic FOV (Right Shift menu, Visual; on by default): off keeps the FOV setting through
+  sprinting, Speed and bow draws (`getFovModifier`); death and water still change it, as they
+  are not the modifier. Saved as `dynamic_fov`.
+- F3+T and F3+S reload resources, as 1.8.9 binds both to `refreshResources` (read from the
+  jar's key handling, which also shows F3+G does not exist in this version, so it stays out).
+  The reload is the packs screen's: built off the main thread, swapped in when ready.
+- The bench session was re-recorded (`tools/bob-trace-record.sh`, default world, seed 8675309)
+  after the machine's temporary folder was cleared, so this section's numbers do not compare
+  with earlier sections'. The watchdog passes on it unchanged.
+- A/B against 68b4e634c5 on the new session: frame p50 lobby -0.10%, flyover +0.79%; CPU p99
+  +0.90% / -2.22% (one pair during a background spike, -26% to -64%).
+
+Regressions: world FOV with Dynamic FOV off, on land and in water; the setting's default and
+round trip; F3+T and F3+S.
+Gate: 358 scoped tests, 13 trace-tool tests, 7 Python gate tests,
+VANILLA_189_REFERENCE_GATE_PASS, WATCHDOG_PASS packets=238 windows=2.
