@@ -100,6 +100,8 @@ pub struct Toggles {
     pub keep_chunks: bool,
     /// Dynamic FOV: sprinting, speed and bows widen or narrow the view.
     pub dynamic_fov: bool,
+    /// `GameSettings.invertMouse`.
+    pub invert_mouse: bool,
     /// Apple's Metal Performance HUD (`MTL_HUD_ENABLED=1`), from the next launch.
     pub metal_hud: bool,
     /// Frame cap: 0 follows the display (vsync), otherwise frames per second;
@@ -170,6 +172,7 @@ impl Default for Toggles {
             metal_hud: false,
             keep_chunks: false,
             dynamic_fov: true,
+            invert_mouse: false,
             fps_limit: 0,
             scoreboard_numbers: true,
             advanced_tooltips: false,
@@ -194,6 +197,8 @@ pub struct Settings {
     pub sound: [f32; 9],
     /// `modelPart_*`: Skin Customization's shown parts, as C15 sends them.
     pub skin_parts: u8,
+    /// `key_*`: the Controls screen's bindings.
+    pub bindings: crate::bindings::Bindings,
     path: Option<PathBuf>,
 }
 
@@ -216,6 +221,7 @@ impl Default for Settings {
             resource_packs: Vec::new(),
             sound: [1.0; 9],
             skin_parts: 0x7f,
+            bindings: crate::bindings::Bindings::default(),
             video: Video::default(),
             path: None,
         }
@@ -291,6 +297,12 @@ impl Settings {
                 }
             }
         }
+        if let Some(Value::Object(keys)) = root.get("keys") {
+            settings.bindings = crate::bindings::Bindings::from_pairs(
+                keys.iter()
+                    .filter_map(|(name, key)| Some((name.as_str(), key.as_str()?))),
+            );
+        }
         if let Some(parts) = root.get("skin_parts").and_then(Value::as_u64) {
             settings.skin_parts = (parts & 0x7f) as u8;
         }
@@ -347,6 +359,7 @@ impl Settings {
                 metal_hud: flag("metal_hud", d.metal_hud),
                 keep_chunks: flag("keep_chunks", d.keep_chunks),
                 dynamic_fov: flag("dynamic_fov", d.dynamic_fov),
+                invert_mouse: flag("invert_mouse", d.invert_mouse),
                 fps_limit: t
                     .get("fps_limit")
                     .and_then(Value::as_u64)
@@ -390,6 +403,12 @@ impl Settings {
             "servers": servers,
             "resource_packs": self.resource_packs,
             "skin_parts": self.skin_parts,
+            "keys": self
+                .bindings
+                .to_pairs()
+                .into_iter()
+                .map(|(name, key)| (name, json!(key)))
+                .collect::<serde_json::Map<String, Value>>(),
             "sound": crate::audio::CATEGORIES
                 .iter()
                 .zip(self.sound)
@@ -414,6 +433,7 @@ impl Settings {
                 "metal_hud": t.metal_hud,
                 "keep_chunks": t.keep_chunks,
                 "dynamic_fov": t.dynamic_fov,
+                "invert_mouse": t.invert_mouse,
                 "fps_limit": t.fps_limit,
                 "scoreboard_numbers": t.scoreboard_numbers,
                 "advanced_tooltips": t.advanced_tooltips,
@@ -451,7 +471,7 @@ mod tests {
         // is never written back.
         let old = Settings::parse(r#"{"toggles":{"toggle_sneak":true,"toggle_sprint":true}}"#);
         assert!(old.toggles.toggle_sprint);
-        assert!(!old.to_json().contains("sneak"));
+        assert!(!old.to_json().contains("toggle_sneak"));
     }
 
     #[test]

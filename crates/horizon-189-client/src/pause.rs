@@ -31,6 +31,8 @@ enum Page {
     Sounds,
     /// `GuiCustomizeSkin`.
     Skin,
+    /// `GuiControls`.
+    Controls,
 }
 
 /// What a click asked the app to do.
@@ -141,6 +143,8 @@ enum Target {
     Volume(u8),
     /// Skin Customization...
     SkinCustomization,
+    /// Controls...
+    Controls,
     /// An `EnumPlayerModelParts` toggle, by bit.
     SkinPart(u8),
     /// A vanilla button this client has nothing behind (translation key).
@@ -195,6 +199,7 @@ fn vanilla_geometry(page: Page, layout: Layout) -> Geometry {
                 Target::ResourcePacks,
                 Target::Sounds,
                 Target::SkinCustomization,
+                Target::Controls,
             ];
             for (i, target) in rows.into_iter().enumerate() {
                 let i = i as i32;
@@ -306,6 +311,7 @@ fn geometry(page: Page, layout: Layout, vanilla: bool) -> Geometry {
                     Target::ResourcePacks,
                     Target::Sounds,
                     Target::SkinCustomization,
+                    Target::Controls,
                     Target::Done,
                 ];
                 let gap = 6.0;
@@ -351,6 +357,7 @@ fn inside(rect: [f32; 4], (x, y): (f32, f32)) -> bool {
 pub struct Pause {
     page: Page,
     packs: Option<packs_screen::Screen>,
+    controls: Option<crate::controls_screen::Screen>,
     /// A button took the last press: `GuiButton.playPressSound`.
     pub pressed: bool,
     /// Open animation, 0 to 1.
@@ -376,6 +383,13 @@ impl Pause {
     pub fn open_settings(&mut self) {
         self.page = Page::Settings;
         self.shown = 0.0;
+    }
+
+    /// Straight to Controls (validation captures).
+    pub fn open_controls(&mut self) {
+        self.page = Page::Controls;
+        self.controls = Some(Default::default());
+        self.shown = 1.0;
     }
 
     /// Straight to Skin Customization (validation captures).
@@ -404,6 +418,7 @@ impl Pause {
         self.page = Page::Closed;
         self.drag = None;
         self.packs = None;
+        self.controls = None;
     }
 
     /// Escape: settings back to the menu, the menu back to the game.
@@ -411,12 +426,46 @@ impl Pause {
         self.drag = None;
         self.drag_volume = None;
         self.page = match self.page {
-            Page::Packs | Page::Sounds | Page::Skin => Page::Settings,
+            Page::Packs | Page::Sounds | Page::Skin | Page::Controls => Page::Settings,
             Page::Settings => Page::Menu,
             _ => Page::Closed,
         };
         if self.page != Page::Packs {
             self.packs = None;
+        }
+        if self.page != Page::Controls {
+            self.controls = None;
+        }
+    }
+
+    /// A key while the menu is up: Controls takes it when waiting for one.
+    /// True when used (then it is not Escape's to close with).
+    pub fn key(&mut self, key: winit::keyboard::KeyCode, settings: &mut Settings) -> bool {
+        self.controls
+            .as_mut()
+            .filter(|_| self.page == Page::Controls)
+            .is_some_and(|screen| screen.key(key, settings))
+    }
+
+    fn controls_press(
+        &mut self,
+        layout: Layout,
+        mouse: (f32, f32),
+        settings: &mut Settings,
+    ) -> Click {
+        let screen = self.controls.get_or_insert_with(Default::default);
+        match screen.press(layout, mouse, settings) {
+            crate::controls_screen::Action::Changed => {
+                self.pressed = true;
+                Click::Changed
+            }
+            crate::controls_screen::Action::Done => {
+                self.pressed = true;
+                self.controls = None;
+                self.page = Page::Settings;
+                Click::Nothing
+            }
+            crate::controls_screen::Action::Nothing => Click::Nothing,
         }
     }
 
@@ -424,6 +473,9 @@ impl Pause {
     pub fn scroll(&mut self, layout: Layout, mouse: (f32, f32), notches: i32) {
         if let Some(screen) = self.packs.as_mut() {
             screen.scroll(layout, mouse, notches);
+        }
+        if let Some(screen) = self.controls.as_mut() {
+            screen.scroll(layout, notches);
         }
     }
 
@@ -463,6 +515,9 @@ impl Pause {
     pub fn press(&mut self, layout: Layout, mouse: (f32, f32), settings: &mut Settings) -> Click {
         if self.page == Page::Packs {
             return self.packs_press(layout, mouse, settings);
+        }
+        if self.page == Page::Controls {
+            return self.controls_press(layout, mouse, settings);
         }
         let g = geometry(self.page, layout, settings.toggles.vanilla_menu);
         let Some(target) = g
@@ -506,6 +561,11 @@ impl Pause {
             }
             Target::SkinCustomization => {
                 self.page = Page::Skin;
+                Click::Nothing
+            }
+            Target::Controls => {
+                self.page = Page::Controls;
+                self.controls = Some(Default::default());
                 Click::Nothing
             }
             Target::SkinPart(part) => {
@@ -552,6 +612,12 @@ impl Pause {
     pub fn moved(&mut self, layout: Layout, mouse: (f32, f32), settings: &mut Settings) -> Click {
         if let Some(category) = self.drag_volume {
             return self.moved_volume(layout, mouse, settings, category);
+        }
+        if let Some(screen) = self.controls.as_mut().filter(|s| s.dragging) {
+            return match screen.drag(layout, mouse, settings) {
+                crate::controls_screen::Action::Changed => Click::Changed,
+                _ => Click::Nothing,
+            };
         }
         let Some(slider) = self.drag else {
             return Click::Nothing;
@@ -607,7 +673,11 @@ impl Pause {
 
     /// True when a slider drag ended (save now).
     pub fn release(&mut self) -> bool {
-        let volume = self.drag_volume.take().is_some();
+        let volume = self.drag_volume.take().is_some()
+            | self
+                .controls
+                .as_mut()
+                .is_some_and(|s| std::mem::take(&mut s.dragging));
         self.drag.take().is_some() || volume
     }
 
@@ -618,6 +688,14 @@ impl Pause {
         canvas.overlay();
         if let Some(screen) = self.packs.as_ref().filter(|_| self.page == Page::Packs) {
             screen.draw(canvas, mouse);
+            return;
+        }
+        if let Some(screen) = self
+            .controls
+            .as_ref()
+            .filter(|_| self.page == Page::Controls)
+        {
+            screen.draw(canvas, settings, mouse);
             return;
         }
         if settings.toggles.vanilla_menu {
@@ -686,6 +764,7 @@ impl Pause {
                 }
                 Target::Sounds => button(canvas, rect, "Sounds", hover, false, e),
                 Target::SkinCustomization => button(canvas, rect, "Skin", hover, false, e),
+                Target::Controls => button(canvas, rect, "Keys", hover, false, e),
                 Target::SkinPart(part) => {
                     let label = translate(&format!(
                         "options.modelPart.{}",
@@ -812,6 +891,7 @@ impl Pause {
                 }
                 Target::Sounds => translate("options.sounds"),
                 Target::SkinCustomization => translate("options.skinCustomisation"),
+                Target::Controls => translate("options.controls"),
                 Target::SkinPart(part) => format!(
                     "{}: {}",
                     translate(&format!(

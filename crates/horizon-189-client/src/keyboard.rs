@@ -20,6 +20,33 @@ fn mac_key(key: KeyCode) -> Option<u16> {
         KeyCode::KeyS => 0x01,
         KeyCode::KeyD => 0x02,
         KeyCode::KeyW => 0x0d,
+        KeyCode::KeyF => 0x03,
+        KeyCode::KeyH => 0x04,
+        KeyCode::KeyG => 0x05,
+        KeyCode::KeyZ => 0x06,
+        KeyCode::KeyX => 0x07,
+        KeyCode::KeyC => 0x08,
+        KeyCode::KeyV => 0x09,
+        KeyCode::KeyB => 0x0b,
+        KeyCode::KeyQ => 0x0c,
+        KeyCode::KeyE => 0x0e,
+        KeyCode::KeyR => 0x0f,
+        KeyCode::KeyY => 0x10,
+        KeyCode::KeyT => 0x11,
+        KeyCode::KeyO => 0x1f,
+        KeyCode::KeyU => 0x20,
+        KeyCode::KeyI => 0x22,
+        KeyCode::KeyP => 0x23,
+        KeyCode::KeyL => 0x25,
+        KeyCode::KeyJ => 0x26,
+        KeyCode::KeyK => 0x28,
+        KeyCode::KeyN => 0x2d,
+        KeyCode::KeyM => 0x2e,
+        KeyCode::Tab => 0x30,
+        KeyCode::ArrowLeft => 0x7b,
+        KeyCode::ArrowRight => 0x7c,
+        KeyCode::ArrowDown => 0x7d,
+        KeyCode::ArrowUp => 0x7e,
         KeyCode::Space => 0x31,
         KeyCode::Escape => 0x35,
         KeyCode::SuperRight => 0x36,
@@ -152,20 +179,26 @@ impl Keyboard {
         &self.set
     }
 
-    /// Vanilla default bindings. Left Option also sprints: on macOS Control
-    /// with Space is the input-source shortcut, which swallows jump presses.
-    pub fn keys(&self) -> Keys {
+    /// The movement keys as bound. On the defaults Right Shift also sneaks
+    /// and Right Control and Left Option also sprint: on macOS Control with
+    /// Space is the input-source shortcut, which swallows jump presses.
+    pub fn keys(&self, bindings: &crate::bindings::Bindings) -> Keys {
+        use crate::bindings::Bind;
         let down = |key| self.set.contains(&key);
+        let bound = |bind| down(bindings.key(bind));
+        let sneak_key = bindings.key(Bind::Sneak);
+        let sprint_key = bindings.key(Bind::Sprint);
         Keys {
-            forward: down(KeyCode::KeyW),
-            back: down(KeyCode::KeyS),
-            left: down(KeyCode::KeyA),
-            right: down(KeyCode::KeyD),
-            jump: down(KeyCode::Space),
-            sneak: down(KeyCode::ShiftLeft) || down(KeyCode::ShiftRight),
-            sprint: down(KeyCode::ControlLeft)
-                || down(KeyCode::ControlRight)
-                || down(KeyCode::AltLeft),
+            forward: bound(Bind::Forward),
+            back: bound(Bind::Back),
+            left: bound(Bind::Left),
+            right: bound(Bind::Right),
+            jump: bound(Bind::Jump),
+            sneak: bound(Bind::Sneak)
+                || (sneak_key == KeyCode::ShiftLeft && down(KeyCode::ShiftRight)),
+            sprint: bound(Bind::Sprint)
+                || (sprint_key == KeyCode::ControlLeft
+                    && (down(KeyCode::ControlRight) || down(KeyCode::AltLeft))),
         }
     }
 }
@@ -180,18 +213,27 @@ mod tests {
         keyboard.press(KeyCode::ShiftLeft, false);
         keyboard.press(KeyCode::KeyW, false);
         keyboard.modifiers(ModifiersState::SHIFT);
-        assert!(keyboard.keys().sneak && keyboard.keys().forward);
+        assert!(
+            keyboard.keys(&crate::bindings::Bindings::default()).sneak
+                && keyboard.keys(&crate::bindings::Bindings::default()).forward
+        );
         keyboard.modifiers(ModifiersState::empty());
-        assert!(!keyboard.keys().sneak);
-        assert!(keyboard.keys().forward);
+        assert!(!keyboard.keys(&crate::bindings::Bindings::default()).sneak);
+        assert!(keyboard.keys(&crate::bindings::Bindings::default()).forward);
         // Command drops W, whose key-up AppKit would withhold.
         keyboard.modifiers(ModifiersState::SUPER);
-        assert!(!keyboard.keys().forward);
+        assert!(!keyboard.keys(&crate::bindings::Bindings::default()).forward);
         keyboard.press(KeyCode::KeyW, true);
-        assert!(!keyboard.keys().forward, "auto-repeat is not a press");
+        assert!(
+            !keyboard.keys(&crate::bindings::Bindings::default()).forward,
+            "auto-repeat is not a press"
+        );
         keyboard.press(KeyCode::AltLeft, false);
-        assert!(keyboard.keys().sprint);
+        assert!(keyboard.keys(&crate::bindings::Bindings::default()).sprint);
         keyboard.clear();
-        assert_eq!(keyboard.keys(), Keys::default());
+        assert_eq!(
+            keyboard.keys(&crate::bindings::Bindings::default()),
+            Keys::default()
+        );
     }
 }

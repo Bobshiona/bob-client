@@ -4,9 +4,11 @@
 
 mod arena;
 mod audio;
+mod bindings;
 mod chat;
 mod connection;
 mod container_input;
+mod controls_screen;
 mod debug;
 mod frame_stats;
 mod gameplay;
@@ -65,6 +67,7 @@ use horizon_client_platform::is_quit_shortcut_down;
 /// each other's allocations; it counts them in an `alloc-count` build.
 #[global_allocator]
 static ALLOCATOR: horizon_threads::GameAllocator = horizon_threads::GAME_ALLOCATOR;
+use bindings::Bind;
 use horizon_physics_189::player::{EYE_HEIGHT, Keys};
 use horizon_protocol_47::play::PositionLook;
 use keyboard::Keyboard;
@@ -147,6 +150,7 @@ struct App {
     smoke_settings: bool,
     smoke_sounds: bool,
     smoke_skin: bool,
+    smoke_controls: bool,
     smoke_packs: bool,
     smoke_pack_reload: bool,
     smoke_pause: bool,
@@ -554,9 +558,10 @@ impl App {
         text: Option<&str>,
     ) {
         // `dispatchKeypresses`: F2 works over any screen.
+        let binds = self.settings.bindings;
         if pressed
             && !repeat
-            && key == KeyCode::F2
+            && binds.is(Bind::Screenshot, key)
             && let Some(renderer) = &mut self.renderer
         {
             renderer.screenshot = true;
@@ -608,14 +613,18 @@ impl App {
                 .lock()
                 .is_ok_and(|s| s.inventory.open || s.vitals.health <= 0.0)
         });
+        let chat_key = binds.is(Bind::Chat, key);
+        let command_key = binds.is(Bind::Command, key);
         if pressed
             && !repeat
             && !screen
+            && !self.pause.active()
+            && !self.menu.active()
             && self.network.is_some()
-            && matches!(key, KeyCode::KeyT | KeyCode::Slash)
+            && (chat_key || command_key)
             && !self.modifiers.super_key()
         {
-            self.open_chat(if key == KeyCode::Slash { "/" } else { "" });
+            self.open_chat(if command_key && !chat_key { "/" } else { "" });
             return;
         }
         // Right Shift opens the mod menu over the world; while it
@@ -651,7 +660,9 @@ impl App {
             return;
         }
         if self.pause.active() {
-            if pressed && !repeat && key == KeyCode::Escape {
+            if pressed && !repeat && self.pause.key(key, &mut self.settings) {
+                self.save_settings();
+            } else if pressed && !repeat && key == KeyCode::Escape {
                 self.pause.back();
                 self.save_settings();
             }
@@ -660,17 +671,15 @@ impl App {
             }
             return;
         }
-        if key == KeyCode::Tab {
+        if binds.is(Bind::PlayerList, key) {
             self.tab_held = pressed && !screen;
         }
         if pressed && !repeat {
             let toggles = self.settings.toggles;
-            if toggles.toggle_sprint
-                && matches!(
-                    key,
-                    KeyCode::ControlLeft | KeyCode::ControlRight | KeyCode::AltLeft
-                )
-            {
+            let sprint = binds.is(Bind::Sprint, key)
+                || (binds.is(Bind::Sprint, KeyCode::ControlLeft)
+                    && matches!(key, KeyCode::ControlRight | KeyCode::AltLeft));
+            if toggles.toggle_sprint && sprint {
                 self.sprint_latched = !self.sprint_latched;
             }
         }
@@ -706,7 +715,15 @@ impl App {
                         None => {}
                     }
                 }
-                self.view.key(key, screen, self.modifiers.alt_key());
+                // F5's action follows its binding; F1 and F3 stay put.
+                let view_key = if binds.is(Bind::Perspective, key) {
+                    KeyCode::F5
+                } else if key == KeyCode::F5 {
+                    KeyCode::F24
+                } else {
+                    key
+                };
+                self.view.key(view_key, screen, self.modifiers.alt_key());
             }
             if let Some(network) = &self.network
                 && let Ok(mut state) = network.shared.lock()
@@ -728,9 +745,11 @@ impl App {
                     let hovered = self.renderer.as_ref().and_then(|r| {
                         hud::hovered_slot(&state.inventory, r.layout, self.mouse_gui())
                     });
-                    let digit = hotbar_digit(key);
+                    let digit = binds.hotbar(key);
+                    let inventory_key = binds.is(Bind::Inventory, key);
+                    let drop_key = binds.is(Bind::Drop, key);
                     match (key, hovered, digit) {
-                        (KeyCode::KeyE | KeyCode::Escape, _, _) => {
+                        (_, _, _) if inventory_key || key == KeyCode::Escape => {
                             self.container_pointer.clear();
                             Some(Action::CloseInventory)
                         }
@@ -741,7 +760,7 @@ impl App {
                                 button,
                             })
                         }
-                        (KeyCode::KeyQ, Some(slot), _) => Some(Action::Click {
+                        (_, Some(slot), _) if drop_key => Some(Action::Click {
                             slot,
                             mode: 4,
                             button: u8::from(self.modifiers.control_key()),
@@ -749,25 +768,18 @@ impl App {
                         _ => None,
                     }
                 } else {
-                    match key {
-                        KeyCode::KeyQ => Some(Action::Drop {
+                    // The binding order of Minecraft.runTick: drop, hotbar,
+                    // inventory.
+                    if binds.is(Bind::Drop, key) {
+                        Some(Action::Drop {
                             all: self.modifiers.control_key(),
-                        }),
-                        KeyCode::Digit1 => Some(Action::Select(0)),
-                        KeyCode::Digit2 => Some(Action::Select(1)),
-                        KeyCode::Digit3 => Some(Action::Select(2)),
-                        KeyCode::Digit4 => Some(Action::Select(3)),
-                        KeyCode::Digit5 => Some(Action::Select(4)),
-                        KeyCode::Digit6 => Some(Action::Select(5)),
-                        KeyCode::Digit7 => Some(Action::Select(6)),
-                        KeyCode::Digit8 => Some(Action::Select(7)),
-                        KeyCode::Digit9 => Some(Action::Select(8)),
-                        KeyCode::KeyE if !state.inventory.open => Some(Action::OpenInventory),
-                        KeyCode::KeyE | KeyCode::Escape if state.inventory.open => {
-                            self.container_pointer.clear();
-                            Some(Action::CloseInventory)
-                        }
-                        _ => None,
+                        })
+                    } else if let Some(slot) = binds.hotbar(key) {
+                        Some(Action::Select(slot))
+                    } else if binds.is(Bind::Inventory, key) {
+                        Some(Action::OpenInventory)
+                    } else {
+                        None
                     }
                 };
                 if let Some(action) = action
@@ -1014,7 +1026,8 @@ impl App {
         let now = Instant::now();
         let dt = now.duration_since(self.zoom_at).as_secs_f32().min(0.25);
         self.zoom_at = now;
-        let target = if toggles.zoom && self.captured && self.keyboard.down(KeyCode::KeyC) {
+        let zoom_key = self.settings.bindings.key(Bind::Zoom);
+        let target = if toggles.zoom && self.captured && self.keyboard.down(zoom_key) {
             0.25
         } else {
             1.0
@@ -1206,7 +1219,7 @@ impl App {
             return;
         };
         let keys = if self.captured {
-            let mut keys = self.keyboard.keys();
+            let mut keys = self.keyboard.keys(&self.settings.bindings);
             let toggles = self.settings.toggles;
             if toggles.toggle_sprint {
                 keys.sprint = self.sprint_latched;
@@ -1246,7 +1259,12 @@ impl App {
         // Zoom slows the look with the narrower view.
         let factor = f * f * f * 8.0 * self.zoom;
         let yaw_delta = dx as f32 * factor;
-        let pitch_delta = (-dy) as f32 * factor;
+        let invert = if self.settings.toggles.invert_mouse {
+            -1.0
+        } else {
+            1.0
+        };
+        let pitch_delta = (-dy) as f32 * factor * invert;
         if (yaw_delta == 0.0 && pitch_delta == 0.0)
             || !yaw_delta.is_finite()
             || !pitch_delta.is_finite()
@@ -2016,7 +2034,7 @@ impl ApplicationHandler for App {
                                     || menu.visible()
                                     || pause.active(),
                             );
-                            let keys = self.keyboard.keys();
+                            let keys = self.keyboard.keys(&self.settings.bindings);
                             let buttons = self.metrics.held();
                             let ping = snapshot
                                 .own
@@ -2495,6 +2513,9 @@ impl ApplicationHandler for App {
         if positioned && std::mem::take(&mut self.smoke_skin) {
             self.pause.open_skin();
         }
+        if positioned && std::mem::take(&mut self.smoke_controls) {
+            self.pause.open_controls();
+        }
         if positioned && std::mem::take(&mut self.smoke_packs) {
             self.pause.open_packs(&self.settings);
         }
@@ -2608,22 +2629,6 @@ impl ApplicationHandler for App {
         self.release_cursor();
         self.network.take();
     }
-}
-
-/// The hotbar slot a number key selects.
-fn hotbar_digit(key: KeyCode) -> Option<u8> {
-    Some(match key {
-        KeyCode::Digit1 => 0,
-        KeyCode::Digit2 => 1,
-        KeyCode::Digit3 => 2,
-        KeyCode::Digit4 => 3,
-        KeyCode::Digit5 => 4,
-        KeyCode::Digit6 => 5,
-        KeyCode::Digit7 => 6,
-        KeyCode::Digit8 => 7,
-        KeyCode::Digit9 => 8,
-        _ => return None,
-    })
 }
 
 /// 96% of the window's display refresh period (16 ms at 60 Hz, 8 ms at
@@ -2770,6 +2775,7 @@ fn main() -> Result<(), Box<dyn Error>> {
         smoke_settings: options.smoke_settings,
         smoke_sounds: options.smoke_sounds,
         smoke_skin: options.smoke_skin,
+        smoke_controls: options.smoke_controls,
         smoke_packs: options.smoke_packs,
         smoke_pack_reload: options.smoke_pack_reload,
         smoke_pause: options.smoke_pause,

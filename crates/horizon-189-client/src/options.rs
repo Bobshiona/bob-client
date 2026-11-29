@@ -60,6 +60,8 @@ pub struct Options {
     pub smoke_sounds: bool,
     /// Validation only: open Skin Customization once in the world.
     pub smoke_skin: bool,
+    /// Validation only: open Controls once in the world.
+    pub smoke_controls: bool,
     /// Validation only: open the resource packs screen once in the world.
     pub smoke_packs: bool,
     /// Validation only: select every pack in the folder and reload once in
@@ -339,6 +341,7 @@ impl Options {
                 "--smoke-settings" => options.smoke_settings = true,
                 "--smoke-sounds" => options.smoke_sounds = true,
                 "--smoke-skin" => options.smoke_skin = true,
+                "--smoke-controls" => options.smoke_controls = true,
                 "--smoke-packs" => options.smoke_packs = true,
                 "--smoke-pack-reload" => options.smoke_pack_reload = true,
                 "--smoke-hide-gui" => options.smoke_hide_gui = true,
@@ -439,6 +442,7 @@ impl Options {
             || options.smoke_settings
             || options.smoke_sounds
             || options.smoke_skin
+            || options.smoke_controls
             || options.smoke_packs
             || options.smoke_pack_reload
             || options.smoke_hide_gui
