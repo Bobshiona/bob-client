@@ -459,6 +459,7 @@ pub struct Scene {
     entity_bindings: wgpu::BindGroup,
     sky: crate::sky::Pass,
     weather: Option<crate::weather::Pass>,
+    clouds: Option<crate::clouds::Pass>,
     entity_texture: wgpu::Texture,
     pub skin_base: u32,
     skin_capacity: u32,
@@ -996,6 +997,8 @@ impl Scene {
             registry.weather_images.as_ref(),
             config.format,
         );
+        let clouds =
+            crate::clouds::Pass::new(device, queue, registry.cloud_image.as_ref(), config.format);
         let hand_camera = device.create_buffer(&wgpu::BufferDescriptor {
             label: Some("First-person camera uniform"),
             size: std::mem::size_of::<Uniforms>() as u64,
@@ -1131,6 +1134,7 @@ impl Scene {
             entity_bindings,
             sky,
             weather,
+            clouds,
             entity_texture,
             skin_base,
             skin_capacity: entity_layers,
@@ -1794,6 +1798,8 @@ impl Scene {
         }
         self.weather =
             crate::weather::Pass::new(device, queue, registry.weather_images.as_ref(), format);
+        self.clouds =
+            crate::clouds::Pass::new(device, queue, registry.cloud_image.as_ref(), format);
         self.unicode_slots.clear();
         true
     }
@@ -1918,6 +1924,21 @@ impl Scene {
         let matrix = self.projection(config) * rotation;
         if let Some(weather) = &mut self.weather {
             weather.update(device, queue, vertices, matrix);
+        }
+    }
+
+    /// This frame's clouds, or `None` for none.
+    pub fn set_clouds(
+        &mut self,
+        queue: &wgpu::Queue,
+        config: &wgpu::SurfaceConfiguration,
+        frame: Option<crate::clouds::Frame>,
+    ) {
+        let rotation = Mat4::from_mat3(glam::Mat3::from_mat4(self.view));
+        let matrix = self.projection(config) * rotation;
+        let (fog, fog_end) = (self.fog_colour(), self.fog_end);
+        if let Some(clouds) = &mut self.clouds {
+            clouds.update(queue, frame, matrix, fog, fog_end);
         }
     }
 
@@ -2378,6 +2399,10 @@ impl Scene {
         // After opaque terrain: the sky fills only what is still far plane.
         let sky = self.sky.draw(pass);
         self.draws.set(self.draws.get() + sky);
+        // Clouds over the sky and behind nearer opaque terrain.
+        if let Some(clouds) = &self.clouds {
+            self.draws.set(self.draws.get() + clouds.draw(pass));
+        }
         pass.set_pipeline(&self.pipeline);
         pass.set_bind_group(0, &self.entity_bindings, &[]);
         for key in &self.entity_frame {

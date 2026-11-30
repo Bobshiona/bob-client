@@ -197,6 +197,8 @@ pub struct Video {
     pub gamma: f32,
     /// `mipmapLevels`, 0 (off) to 4.
     pub mipmaps: u8,
+    /// `renderClouds`: 0 off, 1 fast (fancy is not drawn yet).
+    pub clouds: u8,
 }
 
 impl Default for Video {
@@ -213,6 +215,7 @@ impl Default for Video {
             particles: 0,
             gamma: 0.5,
             mipmaps: 4,
+            clouds: 1,
         }
     }
 }
@@ -436,6 +439,7 @@ impl Settings {
                 particles: number("particles").map_or(d.particles, |n| n.clamp(0.0, 2.0) as u8),
                 gamma: number("gamma").map_or(d.gamma, |n| (n as f32).clamp(0.0, 1.0)),
                 mipmaps: number("mipmaps").map_or(d.mipmaps, |n| n.clamp(0.0, 4.0) as u8),
+                clouds: number("clouds").map_or(d.clouds, |n| n.clamp(0.0, 1.0) as u8),
             };
         }
         if let Some(Value::Object(t)) = root.get("toggles") {
@@ -529,6 +533,7 @@ impl Settings {
                 "particles": self.video.particles,
                 "gamma": self.video.gamma,
                 "mipmaps": self.video.mipmaps,
+                "clouds": self.video.clouds,
                 "render_scale": self.video.render_scale,
             },
             "toggles": {

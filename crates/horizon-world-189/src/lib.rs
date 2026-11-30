@@ -384,6 +384,11 @@ impl World {
         self.no_sky = !sky;
     }
 
+    /// Whether the dimension has sky light (`set_sky`).
+    pub fn has_sky(&self) -> bool {
+        !self.no_sky
+    }
+
     /// Block and sky light, with unloaded or open-sky positions fully lit.
     /// Cells above the column's highest light-blocking block see the sky
     /// directly; this corrects light the server sent before a block change,

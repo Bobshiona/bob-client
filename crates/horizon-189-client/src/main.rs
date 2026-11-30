@@ -6,6 +6,7 @@ mod arena;
 mod audio;
 mod bindings;
 mod chat;
+mod clouds;
 mod connection;
 mod container_input;
 mod controls_screen;
@@ -1894,6 +1895,28 @@ impl ApplicationHandler for App {
                                 })
                                 .unwrap_or_default();
                             renderer.set_weather(&rain);
+                            // shouldRenderClouds: render distance 4 and up;
+                            // renderClouds: the surface world only.
+                            let overworld = self
+                                .network
+                                .as_ref()
+                                .and_then(|n| n.world.try_read().ok())
+                                .is_none_or(|world| world.has_sky());
+                            let clouds = (self.settings.video.clouds > 0
+                                && self.view_distance >= 4
+                                && overworld)
+                                .then(|| {
+                                    let celestial =
+                                        sky::celestial_angle(snapshot.time_of_day, partial);
+                                    let colour = clouds::colour(
+                                        celestial,
+                                        snapshot.weather.rain,
+                                        snapshot.weather.thunder,
+                                    );
+                                    let ticks = models::millis() as f64 / 50.0;
+                                    clouds::frame(colour, camera.position, ticks)
+                                });
+                            renderer.set_clouds(clouds);
                         }
                         if let Some(network) = &self.network {
                             network.prioritize(renderer.mesh_view());

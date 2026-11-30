@@ -23,6 +23,7 @@ pub enum Entry {
     Particles,
     Brightness,
     Mipmaps,
+    Clouds,
     Fullbright,
     ScoreboardNumbers,
     Crosshair,
@@ -48,6 +49,7 @@ fn entries() -> Vec<Entry> {
         Entry::Particles,
         Entry::Brightness,
         Entry::Mipmaps,
+        Entry::Clouds,
         Entry::ScoreboardNumbers,
         Entry::Crosshair,
         Entry::BlockOutline,
@@ -103,6 +105,7 @@ impl Entry {
             Entry::Particles => "Particles",
             Entry::Brightness => "Brightness",
             Entry::Mipmaps => "Mipmap Levels",
+            Entry::Clouds => "Clouds",
             Entry::ScoreboardNumbers => "Scoreboard Numbers",
             Entry::VanillaMenu => "Vanilla Menu",
             Entry::Crosshair => "Crosshair",
@@ -124,6 +127,7 @@ impl Entry {
             | Entry::Particles
             | Entry::Brightness
             | Entry::Mipmaps
+            | Entry::Clouds
             | Entry::ScoreboardNumbers
             | Entry::Crosshair
             | Entry::BlockOutline => Category::Visual,
@@ -144,6 +148,7 @@ impl Entry {
             Entry::Particles => "Fewer is faster",
             Entry::Brightness => "Moody to Bright",
             Entry::Mipmaps => "Smoother distant blocks",
+            Entry::Clouds => "Off is faster",
             _ => self.category().title(),
         }
     }
@@ -169,7 +174,8 @@ impl Entry {
             | Entry::FpsLimit
             | Entry::Particles
             | Entry::Brightness
-            | Entry::Mipmaps => {
+            | Entry::Mipmaps
+            | Entry::Clouds => {
                 return None;
             }
         })
@@ -187,6 +193,14 @@ impl Entry {
                 g if g >= 1.0 => "Bright".to_owned(),
                 g => format!("+{}%", (g * 100.0).round() as i32),
             };
+        }
+        if self == Entry::Clouds {
+            return if settings.video.clouds == 0 {
+                "OFF"
+            } else {
+                "Fast"
+            }
+            .to_owned();
         }
         if self == Entry::Mipmaps {
             return match settings.video.mipmaps {
@@ -226,6 +240,7 @@ impl Entry {
             Entry::DynamicFov => t.dynamic_fov = !t.dynamic_fov,
             Entry::Particles => settings.video.particles = (settings.video.particles + 1) % 3,
             Entry::Mipmaps => settings.video.mipmaps = (settings.video.mipmaps + 1) % 5,
+            Entry::Clouds => settings.video.clouds = 1 - settings.video.clouds.min(1),
             Entry::Brightness => {
                 // Moody, +25%, +50%, +75%, Bright.
                 let step = (settings.video.gamma * 4.0).round() as i32 + 1;
