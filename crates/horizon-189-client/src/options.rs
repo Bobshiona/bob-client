@@ -68,6 +68,8 @@ pub struct Options {
     pub smoke_controls: bool,
     /// Validation only: open Chat Settings once in the world.
     pub smoke_chat_settings: bool,
+    /// Validation only: open Video Settings once in the world.
+    pub smoke_video_settings: bool,
     /// Validation only: open the resource packs screen once in the world.
     pub smoke_packs: bool,
     /// Validation only: select every pack in the folder and reload once in
@@ -351,6 +353,7 @@ impl Options {
                 "--smoke-skin" => options.smoke_skin = true,
                 "--smoke-controls" => options.smoke_controls = true,
                 "--smoke-chat-settings" => options.smoke_chat_settings = true,
+                "--smoke-video-settings" => options.smoke_video_settings = true,
                 "--smoke-packs" => options.smoke_packs = true,
                 "--smoke-pack-reload" => options.smoke_pack_reload = true,
                 "--smoke-hide-gui" => options.smoke_hide_gui = true,
@@ -469,6 +472,7 @@ impl Options {
             || options.smoke_skin
             || options.smoke_controls
             || options.smoke_chat_settings
+            || options.smoke_video_settings
             || options.smoke_packs
             || options.smoke_pack_reload
             || options.smoke_hide_gui

@@ -35,6 +35,8 @@ enum Page {
     Controls,
     /// `GuiScreenChatOptions`.
     Chat,
+    /// `GuiVideoSettings`.
+    Video,
 }
 
 /// What a click asked the app to do.
@@ -64,6 +66,10 @@ enum Slider {
     Distance,
     /// Render scale: the world's resolution, 50 to 100%.
     Scale,
+    /// `gammaSetting`, Moody to Bright.
+    Gamma,
+    /// `mipmapLevels`, OFF to 4.
+    Mipmaps,
 }
 
 impl Slider {
@@ -77,6 +83,8 @@ impl Slider {
                     / f32::from(crate::settings::MAX_RENDER_DISTANCE - 2)
             }
             Slider::Scale => f32::from(video.render_scale.saturating_sub(50)) / 50.0,
+            Slider::Gamma => video.gamma,
+            Slider::Mipmaps => f32::from(video.mipmaps) / 4.0,
         }
     }
 
@@ -92,6 +100,10 @@ impl Slider {
             Slider::Scale => {
                 video.render_scale = crate::upscale::percent(50.0 + f64::from(t) * 50.0);
             }
+            // GameSettings.Options.GAMMA: continuous, no step.
+            Slider::Gamma => video.gamma = t,
+            // MIPMAP_LEVELS: whole levels.
+            Slider::Mipmaps => video.mipmaps = (t * 4.0).round() as u8,
         }
     }
 
@@ -121,6 +133,21 @@ impl Slider {
                 video.render_distance
             ),
             Slider::Scale => format!("Render Scale: {}%", video.render_scale),
+            Slider::Gamma => {
+                let value = match video.gamma {
+                    g if g <= 0.0 => translate("options.gamma.min"),
+                    g if g >= 1.0 => translate("options.gamma.max"),
+                    g => format!("+{}%", (g * 100.0) as i32),
+                };
+                format!("{}: {value}", translate("options.gamma"))
+            }
+            Slider::Mipmaps => {
+                let value = match video.mipmaps {
+                    0 => translate("options.off"),
+                    n => n.to_string(),
+                };
+                format!("{}: {value}", translate("options.mipmapLevels"))
+            }
         }
     }
 }
@@ -151,6 +178,14 @@ enum Target {
     Controls,
     /// Chat Settings...
     ChatSettings,
+    /// Video Settings...
+    VideoSettings,
+    /// Clouds: Fast / OFF.
+    Clouds,
+    /// Particles: All / Decreased / Minimal.
+    Particles,
+    /// Max Framerate (this client's frame cap steps).
+    FpsLimit,
     /// One of `GuiScreenChatOptions`' ten, by index in `CHAT_OPTIONS`.
     ChatOption(u8),
     /// An `EnumPlayerModelParts` toggle, by bit.
@@ -164,7 +199,36 @@ enum Target {
 struct Geometry {
     sheet: [f32; 4],
     targets: Vec<(Target, [f32; 4])>,
+    /// The glass sheet's column left edges (labels start there).
+    columns: Vec<f32>,
 }
+
+impl Geometry {
+    /// Where a glass row's label starts: its column's left edge plus padding.
+    fn label_x(&self, rect: [f32; 4]) -> f32 {
+        self.columns
+            .iter()
+            .copied()
+            .filter(|&x| x <= rect[0])
+            .fold(self.sheet[0], f32::max)
+            + PAD
+    }
+}
+
+/// `GuiVideoSettings`' options this client has, in its order.
+const VIDEO_ROWS: [Target; 11] = [
+    Target::Graphics,
+    Target::Slider(Slider::Distance),
+    Target::FpsLimit,
+    Target::Bobbing,
+    Target::GuiScale,
+    Target::Slider(Slider::Gamma),
+    Target::Clouds,
+    Target::Particles,
+    Target::Fullscreen,
+    Target::Slider(Slider::Mipmaps),
+    Target::Slider(Slider::Scale),
+];
 
 const BUTTON_H: f32 = 20.0;
 const ROW_H: f32 = 22.0;
@@ -193,31 +257,40 @@ fn vanilla_geometry(page: Page, layout: Layout) -> Geometry {
     let mut targets = Vec::new();
     match page {
         Page::Settings => {
-            // GuiOptions: two columns of 150, 24 apart, from height/6 - 12.
-            let rows = [
-                Target::Slider(Slider::Fov),
-                Target::Slider(Slider::Sensitivity),
-                Target::Slider(Slider::Distance),
-                Target::GuiScale,
-                Target::Bobbing,
-                Target::Fullscreen,
-                Target::Graphics,
-                Target::MenuStyle,
-                Target::Slider(Slider::Scale),
-                Target::ResourcePacks,
-                Target::Sounds,
-                Target::SkinCustomization,
-                Target::Controls,
-                Target::ChatSettings,
+            // GuiOptions.initGui: FOV (and, here, Menu Style where Difficulty
+            // sits) at height/6 - 12, then the sub-screens two by two from
+            // height/6 + 42; screens this client lacks are disabled.
+            let (left, right) = (w / 2 - 155, w / 2 + 5);
+            targets.push((Target::Slider(Slider::Fov), rect(left, h / 6 - 12, 150)));
+            targets.push((Target::MenuStyle, rect(right, h / 6 - 12, 150)));
+            let pairs = [
+                (
+                    Target::SkinCustomization,
+                    Target::Inert("Super Secret Settings..."),
+                ),
+                (Target::Sounds, Target::Inert("options.stream")),
+                (Target::VideoSettings, Target::Controls),
+                (Target::Inert("options.language"), Target::ChatSettings),
+                (Target::ResourcePacks, Target::Inert("options.snooper.view")),
             ];
-            for (i, target) in rows.into_iter().enumerate() {
+            for (row, (a, b)) in pairs.into_iter().enumerate() {
+                let y = h / 6 + 42 + 24 * row as i32;
+                targets.push((a, rect(left, y, 150)));
+                targets.push((b, rect(right, y, 150)));
+            }
+            targets.push((Target::Done, rect(w / 2 - 100, h / 6 + 168, 200)));
+        }
+        Page::Video => {
+            // GuiVideoSettings: a GuiOptionsRowList from y 32 in slots of 25
+            // (buttons 4 below each slot's top), Done at height - 27.
+            for (i, target) in VIDEO_ROWS.into_iter().enumerate() {
                 let i = i as i32;
                 targets.push((
                     target,
-                    rect(w / 2 - 155 + i % 2 * 160, h / 6 - 12 + 24 * (i >> 1), 150),
+                    rect(w / 2 - 155 + i % 2 * 160, 36 + 25 * (i >> 1), 150),
                 ));
             }
-            targets.push((Target::Done, rect(w / 2 - 100, h / 6 + 168, 200)));
+            targets.push((Target::Done, rect(w / 2 - 100, h - 27, 200)));
         }
         Page::Chat => {
             // GuiScreenChatOptions: ten options two by two, Done below.
@@ -268,6 +341,7 @@ fn vanilla_geometry(page: Page, layout: Layout) -> Geometry {
     Geometry {
         sheet: [0.0, 0.0, w as f32, h as f32],
         targets,
+        columns: vec![0.0],
     }
 }
 
@@ -276,51 +350,63 @@ fn geometry(page: Page, layout: Layout, vanilla: bool) -> Geometry {
         return vanilla_geometry(page, layout);
     }
     match page {
-        Page::Settings | Page::Sounds | Page::Skin | Page::Chat => {
+        Page::Settings | Page::Sounds | Page::Skin | Page::Chat | Page::Video => {
             let rows: Vec<Target> = if page == Page::Sounds {
                 (0..9).map(Target::Volume).collect()
             } else if page == Page::Chat {
                 (0..10).map(Target::ChatOption).collect()
             } else if page == Page::Skin {
                 (0..7).map(Target::SkinPart).collect()
+            } else if page == Page::Video {
+                VIDEO_ROWS.to_vec()
             } else {
                 vec![
                     Target::Slider(Slider::Fov),
                     Target::Slider(Slider::Sensitivity),
-                    Target::Slider(Slider::Distance),
-                    Target::GuiScale,
-                    Target::Bobbing,
-                    Target::Fullscreen,
-                    Target::Graphics,
                     Target::MenuStyle,
-                    Target::Slider(Slider::Scale),
+                    Target::VideoSettings,
                 ]
             };
-            let width = 300.0f32.min(layout.width - 8.0);
             // Rows tighten (never below the GUI-scale picker's 18) to fit short
-            // windows; each control stays centred in its row.
+            // windows; each control stays centred in its row. A list that still
+            // does not fit splits into two columns on a wider sheet.
             let fixed = 34.0 + 8.0 + BUTTON_H + PAD;
-            let row_h = ROW_H
-                .min((layout.height - 4.0 - fixed) / rows.len() as f32)
-                .max(18.0);
+            let room = layout.height - 4.0 - fixed;
+            let columns = if rows.len() as f32 * 18.0 > room {
+                2
+            } else {
+                1
+            };
+            let per_column = rows.len().div_ceil(columns);
+            let width = if columns == 2 { 560.0f32 } else { 300.0 }.min(layout.width - 8.0);
+            let row_h = ROW_H.min(room / per_column as f32).max(18.0);
             let inset = (ROW_H - row_h) / 2.0;
-            let height = fixed + rows.len() as f32 * row_h;
+            let height = fixed + per_column as f32 * row_h;
             let sheet = centred(layout, width, height);
+            let column_w = (width - PAD * (columns as f32 - 1.0)) / columns as f32;
+            let lefts: Vec<f32> = (0..columns)
+                .map(|c| sheet[0] + c as f32 * (column_w + PAD))
+                .collect();
             let mut targets = Vec::new();
             for (index, target) in rows.into_iter().enumerate() {
-                let y = sheet[1] + 34.0 + index as f32 * row_h;
+                let (column, row) = (index / per_column, index % per_column);
+                let right = lefts[column] + column_w;
+                let y = sheet[1] + 34.0 + row as f32 * row_h;
                 let y = y - inset;
                 let rect = match target {
                     Target::Slider(_) | Target::Volume(_) => {
-                        [sheet[2] - PAD - TRACK, y + 4.0, sheet[2] - PAD, y + 18.0]
+                        [right - PAD - TRACK, y + 4.0, right - PAD, y + 18.0]
                     }
                     Target::ChatOption(option) if chat_slider(option) => {
-                        [sheet[2] - PAD - TRACK, y + 4.0, sheet[2] - PAD, y + 18.0]
+                        [right - PAD - TRACK, y + 4.0, right - PAD, y + 18.0]
                     }
-                    Target::GuiScale | Target::ChatOption(0) => {
-                        [sheet[2] - PAD - 70.0, y + 2.0, sheet[2] - PAD, y + 20.0]
-                    }
-                    _ => [sheet[2] - PAD - 18.0, y + 5.0, sheet[2] - PAD, y + 16.0],
+                    Target::GuiScale
+                    | Target::ChatOption(0)
+                    | Target::VideoSettings
+                    | Target::Clouds
+                    | Target::Particles
+                    | Target::FpsLimit => [right - PAD - 70.0, y + 2.0, right - PAD, y + 20.0],
+                    _ => [right - PAD - 18.0, y + 5.0, right - PAD, y + 16.0],
                 };
                 targets.push((target, rect));
             }
@@ -352,7 +438,11 @@ fn geometry(page: Page, layout: Layout, vanilla: bool) -> Geometry {
                     targets.push((target, [x, bottom, x + each, bottom + BUTTON_H]));
                 }
             }
-            Geometry { sheet, targets }
+            Geometry {
+                sheet,
+                targets,
+                columns: lefts,
+            }
         }
         _ => {
             let buttons = [
@@ -372,7 +462,11 @@ fn geometry(page: Page, layout: Layout, vanilla: bool) -> Geometry {
                     (target, [sheet[0] + PAD, y, sheet[2] - PAD, y + BUTTON_H])
                 })
                 .collect();
-            Geometry { sheet, targets }
+            Geometry {
+                sheet,
+                targets,
+                columns: vec![sheet[0]],
+            }
         }
     }
 }
@@ -421,6 +515,12 @@ impl Pause {
         self.shown = 1.0;
     }
 
+    /// Straight to Video Settings (validation captures).
+    pub fn open_video_settings(&mut self) {
+        self.page = Page::Video;
+        self.shown = 1.0;
+    }
+
     /// Straight to Controls (validation captures).
     pub fn open_controls(&mut self) {
         self.page = Page::Controls;
@@ -462,7 +562,9 @@ impl Pause {
         self.drag = None;
         self.drag_volume = None;
         self.page = match self.page {
-            Page::Packs | Page::Sounds | Page::Skin | Page::Controls | Page::Chat => Page::Settings,
+            Page::Packs | Page::Sounds | Page::Skin | Page::Controls | Page::Chat | Page::Video => {
+                Page::Settings
+            }
             Page::Settings => Page::Menu,
             _ => Page::Closed,
         };
@@ -584,7 +686,10 @@ impl Pause {
                 Click::Leave
             }
             Target::Done => {
-                self.page = if matches!(self.page, Page::Sounds | Page::Skin | Page::Chat) {
+                self.page = if matches!(
+                    self.page,
+                    Page::Sounds | Page::Skin | Page::Chat | Page::Video
+                ) {
                     Page::Settings
                 } else {
                     Page::Menu
@@ -602,6 +707,25 @@ impl Pause {
             Target::ChatSettings => {
                 self.page = Page::Chat;
                 Click::Nothing
+            }
+            Target::VideoSettings => {
+                self.page = Page::Video;
+                Click::Nothing
+            }
+            Target::Clouds => {
+                video.clouds = 1 - video.clouds.min(1);
+                Click::Changed
+            }
+            Target::Particles => {
+                video.particles = (video.particles + 1) % 3;
+                Click::Changed
+            }
+            Target::FpsLimit => {
+                let limits = crate::menu::FPS_LIMITS;
+                let fps = &mut settings.toggles.fps_limit;
+                let at = limits.iter().position(|v| v == fps).unwrap_or(0);
+                *fps = limits[(at + 1) % limits.len()];
+                Click::Changed
             }
             Target::ChatOption(option) if chat_slider(option) => {
                 self.drag_chat = Some(option);
@@ -796,6 +920,7 @@ impl Pause {
             Page::Sounds => translate("options.sounds.title"),
             Page::Skin => translate("options.skinCustomisation.title"),
             Page::Chat => translate("options.chat.title"),
+            Page::Video => translate("options.videoTitle"),
             _ => translate("menu.game"),
         };
         canvas.system_text(
@@ -833,12 +958,19 @@ impl Pause {
                 Target::Done => button(canvas, rect, &translate("gui.done"), hover, true, e),
                 Target::Slider(slider) => {
                     let label = slider.label(video, &translate);
-                    glass_slider(canvas, g.sheet[0], rect, &label, slider.get(video), e);
+                    glass_slider(
+                        canvas,
+                        g.label_x(rect) - PAD,
+                        rect,
+                        &label,
+                        slider.get(video),
+                        e,
+                    );
                 }
                 Target::Volume(category) => {
                     let label = volume_label(settings, category, &translate);
                     let level = settings.sound[usize::from(category)];
-                    glass_slider(canvas, g.sheet[0], rect, &label, level, e);
+                    glass_slider(canvas, g.label_x(rect) - PAD, rect, &label, level, e);
                 }
                 Target::Sounds => button(canvas, rect, "Sounds", hover, false, e),
                 Target::SkinCustomization => button(canvas, rect, "Skin", hover, false, e),
@@ -849,14 +981,14 @@ impl Pause {
                     let chat = settings.chat;
                     if chat_slider(option) {
                         let value = *chat_value(&mut settings.chat.clone(), option);
-                        glass_slider(canvas, g.sheet[0], rect, &label, value, e);
+                        glass_slider(canvas, g.label_x(rect) - PAD, rect, &label, value, e);
                     } else if option == 0 {
                         let (name, value) = label.split_once(": ").unwrap_or((&label, ""));
-                        row_label(canvas, g.sheet[0] + PAD, rect, name, e);
+                        row_label(canvas, g.label_x(rect), rect, name, e);
                         button(canvas, rect, value, hover, false, e);
                     } else {
                         let name = label.split_once(": ").map_or(label.as_str(), |(n, _)| n);
-                        row_label(canvas, g.sheet[0] + PAD, rect, name, e);
+                        row_label(canvas, g.label_x(rect), rect, name, e);
                         let on = match option {
                             1 => chat.colors,
                             2 => chat.links,
@@ -871,14 +1003,14 @@ impl Pause {
                         "options.modelPart.{}",
                         SKIN_PARTS[usize::from(part)]
                     ));
-                    row_label(canvas, g.sheet[0] + PAD, rect, &label, e);
+                    row_label(canvas, g.label_x(rect), rect, &label, e);
                     let on = settings.skin_parts & (1 << part) != 0;
                     switch(canvas, rect[0], rect[1], if on { 1.0 } else { 0.0 }, e);
                 }
                 Target::GuiScale => {
                     row_label(
                         canvas,
-                        g.sheet[0] + PAD,
+                        g.label_x(rect),
                         rect,
                         &translate("options.guiScale"),
                         e,
@@ -910,10 +1042,25 @@ impl Pause {
                         ),
                         _ => ("Vanilla Menu".to_owned(), settings.toggles.vanilla_menu),
                     };
-                    row_label(canvas, g.sheet[0] + PAD, rect, &label, e);
+                    row_label(canvas, g.label_x(rect), rect, &label, e);
                     switch(canvas, rect[0], rect[1], if on { 1.0 } else { 0.0 }, e);
                 }
                 Target::ResourcePacks => button(canvas, rect, "Packs", hover, false, e),
+                Target::VideoSettings => {
+                    row_label(
+                        canvas,
+                        g.label_x(rect),
+                        rect,
+                        &translate("options.videoTitle"),
+                        e,
+                    );
+                    button(canvas, rect, "Open", hover, false, e);
+                }
+                Target::Clouds | Target::Particles | Target::FpsLimit => {
+                    let (name, value) = video_choice(target, settings, &translate);
+                    row_label(canvas, g.label_x(rect), rect, &name, e);
+                    button(canvas, rect, &value, hover, false, e);
+                }
                 Target::Inert(_) => {}
             }
         }
@@ -923,7 +1070,15 @@ impl Pause {
     /// default background, a white title, widgets.png buttons and sliders.
     fn draw_vanilla(&self, canvas: &mut Canvas<'_>, settings: &Settings, mouse: (f32, f32)) {
         let (w, h) = (canvas.layout.width, canvas.layout.height);
-        canvas.gradient(0.0, 0.0, w, h, 0xC010_1010, 0xD010_1010);
+        if self.page == Page::Video {
+            // GuiSlot: the darker dirt list between two dirt bands.
+            canvas.dirt(0.0, 0.0, w, h, 64.0 / 255.0);
+            canvas.dirt(0.0, 32.0, w, h - 32.0, 32.0 / 255.0);
+            canvas.gradient(0.0, 32.0, w, 36.0, 0xFF00_0000, 0x0000_0000);
+            canvas.gradient(0.0, h - 36.0, w, h - 32.0, 0x0000_0000, 0xFF00_0000);
+        } else {
+            canvas.gradient(0.0, 0.0, w, h, 0xC010_1010, 0xD010_1010);
+        }
         let res = canvas.res;
         let translate = |key: &str| res.translate(key).to_owned();
         let (title, title_y) = match self.page {
@@ -931,6 +1086,7 @@ impl Pause {
             Page::Sounds => (translate("options.sounds.title"), 15.0),
             Page::Skin => (translate("options.skinCustomisation.title"), 20.0),
             Page::Chat => (translate("options.chat.title"), 20.0),
+            Page::Video => (translate("options.videoTitle"), 5.0),
             _ => (translate("menu.game"), 40.0),
         };
         let (gw, _) = gui_size(canvas.layout);
@@ -980,6 +1136,11 @@ impl Pause {
                 ),
                 Target::MenuStyle => "Menu Style: Vanilla".to_owned(),
                 Target::ResourcePacks => translate("options.resourcepack"),
+                Target::VideoSettings => translate("options.video"),
+                Target::Clouds | Target::Particles | Target::FpsLimit => {
+                    let (name, value) = video_choice(target, settings, &translate);
+                    format!("{name}: {value}")
+                }
                 Target::Slider(slider) => {
                     let text = slider.label(video, &translate);
                     vanilla_slider(canvas, size, slider.get(video), &text, hover);
@@ -1090,6 +1251,42 @@ fn volume_label(settings: &Settings, category: u8, translate: &dyn Fn(&str) -> S
         format!("{}%", (level * 100.0) as i32)
     };
     format!("{}: {value}", translate(&format!("soundCategory.{name}")))
+}
+
+/// A Video Settings choice's name and value, as `GameSettings.getKeyBinding`
+/// words them.
+fn video_choice(
+    target: Target,
+    settings: &Settings,
+    translate: &dyn Fn(&str) -> String,
+) -> (String, String) {
+    let video = &settings.video;
+    match target {
+        Target::Clouds => (
+            translate("options.renderClouds"),
+            translate(if video.clouds == 0 {
+                "options.off"
+            } else {
+                "options.graphics.fast"
+            }),
+        ),
+        Target::Particles => (
+            translate("options.particles"),
+            translate(match video.particles {
+                0 => "options.particles.all",
+                1 => "options.particles.decreased",
+                _ => "options.particles.minimal",
+            }),
+        ),
+        _ => (
+            translate("options.framerateLimit"),
+            match settings.toggles.fps_limit {
+                0 => "VSync".to_owned(),
+                u32::MAX => translate("options.framerateLimit.max"),
+                fps => format!("{fps} fps"),
+            },
+        ),
+    }
 }
 
 /// `GuiScreenChatOptions`' options in order; 3, 5, 6, 7 and 8 slide.
@@ -1236,7 +1433,14 @@ mod tests {
             pause.moved(layout, (fov[0], fov[1]), &mut settings),
             Click::Nothing
         );
-        let distance = rect(Page::Settings, layout, Target::Slider(Slider::Distance));
+        // The rest live on Video Settings, reached from the options.
+        let open = rect(Page::Settings, layout, Target::VideoSettings);
+        assert_eq!(
+            pause.press(layout, centre(open), &mut settings),
+            Click::Nothing
+        );
+        assert_eq!(pause.page, Page::Video);
+        let distance = rect(Page::Video, layout, Target::Slider(Slider::Distance));
         pause.press(layout, (distance[0], distance[1] + 2.0), &mut settings);
         assert_eq!(settings.video.render_distance, 2);
         // The right end is OptiFine's 32 chunks.
@@ -1244,7 +1448,7 @@ mod tests {
         assert_eq!(settings.video.render_distance, 32);
         pause.release();
         // Render scale: the left end is 50%, the middle 75%, steps of 5.
-        let world = rect(Page::Settings, layout, Target::Slider(Slider::Scale));
+        let world = rect(Page::Video, layout, Target::Slider(Slider::Scale));
         pause.press(layout, (world[0], world[1] + 2.0), &mut settings);
         assert_eq!(settings.video.render_scale, 50);
         pause.moved(
@@ -1258,19 +1462,66 @@ mod tests {
             Slider::Scale.label(&settings.video, &|key: &str| key.to_owned()),
             "Render Scale: 75%"
         );
-        let bobbing = rect(Page::Settings, layout, Target::Bobbing);
+        let bobbing = rect(Page::Video, layout, Target::Bobbing);
         pause.press(layout, centre(bobbing), &mut settings);
         assert!(!settings.video.view_bobbing);
-        let scale = rect(Page::Settings, layout, Target::GuiScale);
+        let scale = rect(Page::Video, layout, Target::GuiScale);
         for expected in [1, 2, 3, 4, 0] {
             pause.press(layout, centre(scale), &mut settings);
             assert_eq!(settings.video.gui_scale, expected);
         }
+        // Brightness slides freely; Mipmap Levels snaps to whole levels.
+        let gamma = rect(Page::Video, layout, Target::Slider(Slider::Gamma));
+        pause.press(layout, (gamma[0], gamma[1] + 2.0), &mut settings);
+        assert_eq!(settings.video.gamma, 0.0);
+        pause.release();
+        let mipmaps = rect(Page::Video, layout, Target::Slider(Slider::Mipmaps));
+        pause.press(
+            layout,
+            (
+                mipmaps[0] + (mipmaps[2] - mipmaps[0]) * 0.3,
+                mipmaps[1] + 2.0,
+            ),
+            &mut settings,
+        );
+        assert_eq!(settings.video.mipmaps, 1);
+        pause.release();
+        // Clouds, Particles and Max Framerate cycle.
+        pause.press(
+            layout,
+            centre(rect(Page::Video, layout, Target::Clouds)),
+            &mut settings,
+        );
+        assert_eq!(settings.video.clouds, 0);
+        let particles = rect(Page::Video, layout, Target::Particles);
+        for expected in [1, 2, 0] {
+            pause.press(layout, centre(particles), &mut settings);
+            assert_eq!(settings.video.particles, expected);
+        }
+        let fps = rect(Page::Video, layout, Target::FpsLimit);
+        pause.press(layout, centre(fps), &mut settings);
+        assert_eq!(settings.toggles.fps_limit, 60);
+        // Escape goes back to the options.
+        pause.back();
+        assert_eq!(pause.page, Page::Settings);
         let words = |key: &str| key.to_owned();
         let mut video = Video::default();
         assert_eq!(
             Slider::Fov.label(&video, &words),
             "options.fov: options.fov.min"
+        );
+        // GameSettings.getKeyBinding: GAMMA truncates to whole percent.
+        video.gamma = 0.505;
+        assert_eq!(Slider::Gamma.label(&video, &words), "options.gamma: +50%");
+        video.gamma = 1.0;
+        assert_eq!(
+            Slider::Gamma.label(&video, &words),
+            "options.gamma: options.gamma.max"
+        );
+        video.mipmaps = 0;
+        assert_eq!(
+            Slider::Mipmaps.label(&video, &words),
+            "options.mipmapLevels: options.off"
         );
         assert_eq!(
             Slider::Sensitivity.label(&video, &words),
@@ -1314,7 +1565,7 @@ mod tests {
         assert!(pause.active(), "disabled buttons do nothing");
         pause.press(layout, centre(at(Target::Settings)), &mut settings);
         assert_eq!(pause.page, Page::Settings);
-        // GuiOptions' grid: the 7th row starts the 4th line, left column.
+        // GuiOptions.initGui: FOV and Menu Style on top, then the sub-screens.
         let options = geometry(Page::Settings, layout, true);
         let row = |target| {
             options
@@ -1325,20 +1576,39 @@ mod tests {
                 .1
         };
         assert_eq!(row(Target::Slider(Slider::Fov)), [85.0, 33.0, 235.0, 53.0]);
+        assert_eq!(row(Target::MenuStyle), [245.0, 33.0, 395.0, 53.0]);
+        // height/6 + 90: Video Settings... and Controls...
+        assert_eq!(row(Target::VideoSettings), [85.0, 135.0, 235.0, 155.0]);
+        assert_eq!(row(Target::Controls), [245.0, 135.0, 395.0, 155.0]);
         assert_eq!(
-            row(Target::Slider(Slider::Sensitivity)),
-            [245.0, 33.0, 395.0, 53.0]
+            row(Target::Inert("options.language")),
+            [85.0, 159.0, 235.0, 179.0]
         );
-        assert_eq!(row(Target::Graphics), [85.0, 105.0, 235.0, 125.0]);
-        assert_eq!(row(Target::MenuStyle), [245.0, 105.0, 395.0, 125.0]);
-        // Graphics flips Fancy and Fast.
+        assert_eq!(row(Target::Done), [140.0, 213.0, 340.0, 233.0]);
+        // GuiVideoSettings: slots of 25 from 36, Done at height - 27.
+        pause.press(layout, centre(row(Target::VideoSettings)), &mut settings);
+        assert_eq!(pause.page, Page::Video);
+        let video = geometry(Page::Video, layout, true);
+        let slot = |target| video.targets.iter().find(|(t, _)| *t == target).unwrap().1;
+        assert_eq!(slot(Target::Graphics), [85.0, 36.0, 235.0, 56.0]);
+        assert_eq!(
+            slot(Target::Slider(Slider::Distance)),
+            [245.0, 36.0, 395.0, 56.0]
+        );
+        assert_eq!(
+            slot(Target::Slider(Slider::Scale)),
+            [85.0, 161.0, 235.0, 181.0]
+        );
+        assert_eq!(slot(Target::Done), [140.0, 243.0, 340.0, 263.0]);
+        // Graphics flips Fancy and Fast; Done returns to the options.
         assert!(settings.video.fancy_graphics);
         assert_eq!(
-            pause.press(layout, centre(row(Target::Graphics)), &mut settings),
+            pause.press(layout, centre(slot(Target::Graphics)), &mut settings),
             Click::Changed
         );
         assert!(!settings.video.fancy_graphics);
-        assert_eq!(row(Target::Done), [140.0, 213.0, 340.0, 233.0]);
+        pause.press(layout, centre(slot(Target::Done)), &mut settings);
+        assert_eq!(pause.page, Page::Settings);
         // The vanilla slider's knob rides 4 pixels in from each end.
         let fov = row(Target::Slider(Slider::Fov));
         pause.press(layout, (fov[0] + 4.0, fov[1] + 5.0), &mut settings);
@@ -1361,7 +1631,7 @@ mod tests {
     fn sheets_fit_small_and_large_windows() {
         for size in [(640, 480), (1440, 900), (2880, 1864)] {
             let layout = Layout::new(size, 1.0, 0);
-            for page in [Page::Menu, Page::Settings] {
+            for page in [Page::Menu, Page::Settings, Page::Video, Page::Chat] {
                 let g = geometry(page, layout, false);
                 assert!(g.sheet[2] <= layout.width + 0.5 && g.sheet[3] <= layout.height + 0.5);
                 for (_, r) in &g.targets {
@@ -1384,7 +1654,7 @@ mod tests {
             .iter()
             .find(|(t, _)| *t == Target::Sounds)
             .unwrap();
-        assert_eq!(sounds, [58.0, 148.0, 208.0, 168.0]);
+        assert_eq!(sounds, [58.0, 106.0, 208.0, 126.0]);
         pause.press(layout, centre(sounds), &mut settings);
         assert_eq!(pause.page, Page::Sounds);
         let g = geometry(Page::Sounds, layout, true);
@@ -1441,7 +1711,7 @@ mod tests {
             .iter()
             .find(|(t, _)| *t == Target::SkinCustomization)
             .unwrap();
-        assert_eq!(skin, [218.0, 148.0, 368.0, 168.0]);
+        assert_eq!(skin, [58.0, 82.0, 208.0, 102.0]);
         pause.press(layout, centre(skin), &mut settings);
         assert_eq!(pause.page, Page::Skin);
         let g = geometry(Page::Skin, layout, true);

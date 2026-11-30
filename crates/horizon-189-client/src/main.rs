@@ -153,6 +153,7 @@ struct App {
     smoke_skin: bool,
     smoke_controls: bool,
     smoke_chat_settings: bool,
+    smoke_video_settings: bool,
     smoke_packs: bool,
     smoke_pack_reload: bool,
     smoke_pause: bool,
@@ -2576,6 +2577,9 @@ impl ApplicationHandler for App {
         if positioned && std::mem::take(&mut self.smoke_chat_settings) {
             self.pause.open_chat_settings();
         }
+        if positioned && std::mem::take(&mut self.smoke_video_settings) {
+            self.pause.open_video_settings();
+        }
         if positioned && std::mem::take(&mut self.smoke_packs) {
             self.pause.open_packs(&self.settings);
         }
@@ -2837,6 +2841,7 @@ fn main() -> Result<(), Box<dyn Error>> {
         smoke_skin: options.smoke_skin,
         smoke_controls: options.smoke_controls,
         smoke_chat_settings: options.smoke_chat_settings,
+        smoke_video_settings: options.smoke_video_settings,
         smoke_packs: options.smoke_packs,
         smoke_pack_reload: options.smoke_pack_reload,
         smoke_pause: options.smoke_pause,
