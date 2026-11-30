@@ -3406,3 +3406,36 @@ failed flyover frame p50 at +5.79% (pairs +0.17%, +5.80%, +5.79%) with a video p
 default sampling is unchanged, and the rerun above passed.
 Gate: 362 scoped tests, 13 trace-tool tests, 7 Python gate tests,
 VANILLA_189_REFERENCE_GATE_PASS, WATCHDOG_PASS packets=238 windows=2.
+
+## 108. Clouds (Fast)
+
+Previous commit: 8d3d805573.
+
+- Clouds as `RenderGlobal.renderCloudsFast` draws them: one square 512 blocks across at
+  y 128.33 (`getCloudHeight` plus 0.33), centred on the camera, textured with
+  `environment/clouds` (resource packs included) at eight blocks a texel, drifting 0.03
+  blocks a tick along x, positions wrapped every 2048 blocks. Colour is `World.getCloudColour`
+  (white, darkened by time of day, greyed by rain and thunder) at alpha 0.8, blended, both
+  faces, alpha-tested at 0.1, under the terrain's fog. Drawn after the sky and opaque
+  terrain with a depth test and no depth write, so nearer terrain hides them.
+- Only in the overworld (sky-lit dimension) at render distance 4 and up
+  (`shouldRenderClouds`).
+- Setting (Right Shift menu, Visual): Fast or OFF, default Fast. Fancy (3D) clouds are not
+  drawn yet, so the setting does not offer them.
+- The fog is this client's spherical distance fog (as on terrain); vanilla's GL fog uses eye
+  depth, so clouds overhead are slightly paler here than in vanilla at short render distances.
+- Captures at noon, dusk and midnight: white clouds fading into the fog toward the horizon,
+  grey-blue at dusk, dark at night with the stars hidden behind them.
+- A stone roof left in the reference world by 106's captures was removed (it had hidden the
+  sky in upward captures).
+
+Regressions: `getCloudColour` (noon white, midnight 0.1/0.1/0.15, rain and thunder greying)
+and the placement (height, drift, wrapping including negatives).
+
+Benchmarks: 3-pair trace A/B against 107's build: lobby frame p50 -2.14%, CPU p99 +2.19%;
+flyover frame p50 +4.83%, CPU p99 +11.83%. BENCH_REGRESSION=0. One more draw a frame (lobby
+10.9 to 11.8). The flyover median is close to the limit; its first pair (+44%, both metrics
+far off) overlapped other work on the machine, the other two were +4.8% and -12.0%. Clouds
+OFF removes the draw entirely.
+Gate: 364 scoped tests, 13 trace-tool tests, 7 Python gate tests,
+VANILLA_189_REFERENCE_GATE_PASS, WATCHDOG_PASS packets=238 windows=2.

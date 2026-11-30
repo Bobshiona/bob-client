@@ -208,8 +208,8 @@ pixel-identical. Visible Vsync model measurements are inconclusive; no input lat
 - [x] FOV slider (30-110, Quake Pro) and dynamic FOV with its toggle. (HANDOFF 102)
 - [ ] Complete Video Settings, vanilla and native performance controls. Done: render
       distance, graphics, FPS limit, fullscreen, GUI scale, particles (HANDOFF 105),
-      brightness (HANDOFF 106), mipmap levels (HANDOFF 107). Left: clouds, entity shadows,
-      smooth lighting.
+      brightness (HANDOFF 106), mipmap levels (HANDOFF 107), fast clouds (HANDOFF 108).
+      Left: fancy clouds, entity shadows, smooth lighting.
 - [x] Controls: remapping, sensitivity, invert mouse, reset one or all. (HANDOFF 103)
 - [x] Skin Customization (seven toggles through C15). (HANDOFF 101)
 - [x] Music & Sounds (nine sliders wired to the sound engine). (HANDOFF 97)
