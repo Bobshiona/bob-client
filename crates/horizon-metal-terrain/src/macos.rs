@@ -493,6 +493,7 @@ struct Native {
     texture: Texture,
     texture_source: wgpu::Texture,
     material: Buffer,
+    material_encoder: Retained<ProtocolObject<dyn MTLArgumentEncoder>>,
     slots: Vec<FrameSlot>,
     indices: wgpu::Buffer,
     index_quads: u32,
@@ -679,27 +680,8 @@ pub fn create(
                 .ok_or_else(|| "Native terrain depth state failed".into())
         };
         let depth = [depth_state(true)?, depth_state(false)?];
-        let sampler_descriptor = MTLSamplerDescriptor::new();
-        sampler_descriptor.setSAddressMode(MTLSamplerAddressMode::Repeat);
-        sampler_descriptor.setTAddressMode(MTLSamplerAddressMode::Repeat);
-        sampler_descriptor.setMinFilter(MTLSamplerMinMagFilter::Nearest);
-        sampler_descriptor.setMagFilter(MTLSamplerMinMagFilter::Nearest);
-        sampler_descriptor.setMipFilter(MTLSamplerMipFilter::Linear);
-        sampler_descriptor.setLodMaxClamp(32.0);
-        sampler_descriptor.setSupportArgumentBuffers(true);
-        let sampler = metal
-            .newSamplerStateWithDescriptor(&sampler_descriptor)
-            .ok_or("Native terrain sampler failed")?;
         let material_encoder = solid.newArgumentEncoderWithBufferIndex(0);
-        let material = metal
-            .newBufferWithLength_options(
-                material_encoder.encodedLength(),
-                MTLResourceOptions::StorageModeShared,
-            )
-            .ok_or("Native material allocation failed")?;
-        material_encoder.setArgumentBuffer_offset(Some(&material), 0);
-        material_encoder.setTexture_atIndex(Some(&texture), 0);
-        material_encoder.setSamplerState_atIndex(Some(&sampler), 1);
+        let (sampler, material) = material(&metal, &material_encoder, &texture, 4)?;
         let slots = (0..3)
             .map(|_| {
                 let (commands, container) = command_storage(&metal, &arguments, 1)?;
@@ -731,6 +713,7 @@ pub fn create(
             texture,
             texture_source,
             material,
+            material_encoder,
             slots,
             indices: quad_index_buffer(device, 1),
             index_quads: 1,
@@ -741,11 +724,62 @@ pub fn create(
     }
 }
 
+/// The terrain sampler (TextureUtil's GL_NEAREST_MIPMAP_LINEAR, stopping
+/// `levels` below the full-size image) and a material argument buffer that
+/// holds it with the atlas.
+fn material(
+    metal: &ProtocolObject<dyn MTLDevice>,
+    encoder: &ProtocolObject<dyn MTLArgumentEncoder>,
+    texture: &Texture,
+    levels: u8,
+) -> Result<(Retained<ProtocolObject<dyn MTLSamplerState>>, Buffer), String> {
+    let descriptor = MTLSamplerDescriptor::new();
+    descriptor.setSAddressMode(MTLSamplerAddressMode::Repeat);
+    descriptor.setTAddressMode(MTLSamplerAddressMode::Repeat);
+    descriptor.setMinFilter(MTLSamplerMinMagFilter::Nearest);
+    descriptor.setMagFilter(MTLSamplerMinMagFilter::Nearest);
+    descriptor.setMipFilter(MTLSamplerMipFilter::Linear);
+    descriptor.setLodMaxClamp(f32::from(levels));
+    descriptor.setSupportArgumentBuffers(true);
+    let sampler = metal
+        .newSamplerStateWithDescriptor(&descriptor)
+        .ok_or("Native terrain sampler failed")?;
+    let material = metal
+        .newBufferWithLength_options(
+            encoder.encodedLength(),
+            MTLResourceOptions::StorageModeShared,
+        )
+        .ok_or("Native material allocation failed")?;
+    // SAFETY: the buffer was just allocated at the encoder's length and no
+    // GPU work has seen it; the texture and sampler outlive it (the frame
+    // slots retain all three).
+    unsafe {
+        encoder.setArgumentBuffer_offset(Some(&material), 0);
+        encoder.setTexture_atIndex(Some(texture), 0);
+        encoder.setSamplerState_atIndex(Some(&sampler), 1);
+    }
+    Ok((sampler, material))
+}
+
 impl TerrainEncoder for Native {
     fn take_occluded(&mut self) -> u32 {
         self.completed_culled
             .swap(0, Ordering::AcqRel)
             .min(u64::from(u32::MAX)) as u32
+    }
+
+    fn set_mipmaps(&mut self, levels: u8) -> Result<(), String> {
+        // A new buffer rather than rewriting the old one, which frames in
+        // flight still read.
+        let (sampler, material) = material(
+            &self.device,
+            &self.material_encoder,
+            &self.texture,
+            levels.min(4),
+        )?;
+        self.sampler = sampler;
+        self.material = material;
+        Ok(())
     }
 
     fn encode(

@@ -164,6 +164,9 @@ pub trait TerrainEncoder {
     /// Commands the occlusion test has dropped since the last call, over
     /// completed GPU work (wait for it first for an exact count).
     fn take_occluded(&mut self) -> u32;
+    /// `mipmapLevels`: how many levels below the full-size one terrain
+    /// samples (0 for none). Frames already recorded keep the old sampler.
+    fn set_mipmaps(&mut self, levels: u8) -> Result<(), String>;
 }
 pub fn create(
     device: &wgpu::Device,

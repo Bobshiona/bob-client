@@ -339,6 +339,7 @@ impl App {
             renderer.set_view_distance(video.render_distance);
             renderer.set_gui_scale(video.gui_scale);
             renderer.set_render_scale(video.render_scale);
+            renderer.set_mipmaps(video.mipmaps);
             if renderer.window.fullscreen().is_some() != video.fullscreen {
                 renderer.window.set_fullscreen(
                     video
@@ -882,8 +883,13 @@ impl App {
                 } else if self.menu.editing {
                     self.menu.press(mouse, &self.hud_rects);
                 } else {
+                    let video = self.settings.video;
                     let click = self.menu.click(layout, mouse, &mut self.settings);
                     if click != menu::Click::Nothing {
+                        // Mipmap Levels reaches the renderer here.
+                        if self.settings.video != video {
+                            self.apply_video();
+                        }
                         self.save_settings();
                     }
                     if click == menu::Click::Disconnect {
@@ -1392,6 +1398,7 @@ impl ApplicationHandler for App {
                     registry.set_fancy_graphics(self.settings.video.fancy_graphics);
                 }
                 renderer.set_render_scale(self.settings.video.render_scale);
+                renderer.set_mipmaps(self.settings.video.mipmaps);
                 if let Some(mut config) = self.server.clone() {
                     config.skin_parts = self.settings.skin_parts;
                     config.chat = (self.settings.chat.visibility, self.settings.chat.colors);
@@ -2860,6 +2867,9 @@ fn main() -> Result<(), Box<dyn Error>> {
             }
             if let Some(gamma) = options.smoke_gamma {
                 settings.video.gamma = gamma;
+            }
+            if let Some(levels) = options.smoke_mipmaps {
+                settings.video.mipmaps = levels;
             }
             if options.fast_graphics {
                 settings.video.fancy_graphics = false;

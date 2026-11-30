@@ -195,6 +195,8 @@ pub struct Video {
     pub particles: u8,
     /// `gammaSetting`, 0 (Moody) to 1 (Bright).
     pub gamma: f32,
+    /// `mipmapLevels`, 0 (off) to 4.
+    pub mipmaps: u8,
 }
 
 impl Default for Video {
@@ -210,6 +212,7 @@ impl Default for Video {
             render_scale: 100,
             particles: 0,
             gamma: 0.5,
+            mipmaps: 4,
         }
     }
 }
@@ -432,6 +435,7 @@ impl Settings {
                     .map_or(d.render_scale, crate::upscale::percent),
                 particles: number("particles").map_or(d.particles, |n| n.clamp(0.0, 2.0) as u8),
                 gamma: number("gamma").map_or(d.gamma, |n| (n as f32).clamp(0.0, 1.0)),
+                mipmaps: number("mipmaps").map_or(d.mipmaps, |n| n.clamp(0.0, 4.0) as u8),
             };
         }
         if let Some(Value::Object(t)) = root.get("toggles") {
@@ -524,6 +528,7 @@ impl Settings {
                 "fancy_graphics": self.video.fancy_graphics,
                 "particles": self.video.particles,
                 "gamma": self.video.gamma,
+                "mipmaps": self.video.mipmaps,
                 "render_scale": self.video.render_scale,
             },
             "toggles": {

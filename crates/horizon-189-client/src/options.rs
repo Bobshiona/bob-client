@@ -50,6 +50,8 @@ pub struct Options {
     pub smoke_pitch: Option<f32>,
     /// Validation only: the Brightness setting, 0 (Moody) to 1 (Bright).
     pub smoke_gamma: Option<f32>,
+    /// Validation only: Mipmap Levels, 0 to 4.
+    pub smoke_mipmaps: Option<u8>,
     /// Create or refresh the app in Applications from this program.
     pub install: bool,
     /// Validation only: show the launcher (signed out, no updates).
@@ -145,6 +147,7 @@ pub const HELP: &str = "Horizon 1.8.9\n\
     --smoke-settings              With --smoke-frames, open the settings screen\n\
     --smoke-pitch DEGREES         With --smoke-frames, look down (or up, negative) once in the world\n\
     --smoke-gamma 0..1            With --smoke-frames, set Brightness (0 Moody, 1 Bright)\n\
+    --smoke-mipmaps 0..4          With --smoke-frames, set Mipmap Levels\n\
     --pvp-hud                     Show passive FPS and left/right CPS\n\
     --fast-graphics               Graphics: Fast (opaque leaves) for this run\n\
     --render-scale PERCENT        World resolution, 50-100% of the window\n\
@@ -384,6 +387,13 @@ impl Options {
                     }
                     options.smoke_gamma = Some(gamma);
                 }
+                "--smoke-mipmaps" => {
+                    let levels: u8 = value()?.parse()?;
+                    if levels > 4 {
+                        return Err("--smoke-mipmaps must be between 0 and 4".into());
+                    }
+                    options.smoke_mipmaps = Some(levels);
+                }
                 "--no-view-bobbing" => options.view_bobbing = false,
                 "--gui-scale" => {
                     let scale: u32 = value()?.parse()?;
@@ -452,6 +462,7 @@ impl Options {
             || options.bench
             || options.smoke_pitch.is_some()
             || options.smoke_gamma.is_some()
+            || options.smoke_mipmaps.is_some()
             || options.smoke_launcher
             || options.smoke_settings
             || options.smoke_sounds
@@ -708,6 +719,8 @@ mod tests {
         let tilted = parse(&["--smoke-frames", "10", "--smoke-pitch", "30"]).expect("pitch");
         assert_eq!(tilted.smoke_pitch, Some(30.0));
         assert!(parse(&["--smoke-frames", "10", "--smoke-gamma", "1.5"]).is_err());
+        assert!(parse(&["--smoke-frames", "10", "--smoke-mipmaps", "5"]).is_err());
+        assert!(parse(&["--smoke-mipmaps", "2"]).is_err());
         assert_eq!(
             parse(&["--smoke-frames", "10", "--smoke-gamma", "0.25"])
                 .expect("gamma")

@@ -63,6 +63,7 @@ pub struct Renderer {
     /// Render scale (percent): the world draws at this share of the drawable's
     /// size (`world_config`) and is stretched over it; the interface stays sharp.
     render_scale: u8,
+    mipmaps: u8,
     world_config: wgpu::SurfaceConfiguration,
     upscale: crate::upscale::Upscale,
     /// Full-resolution depth for the inventory's player model when the world's
@@ -203,6 +204,7 @@ impl Renderer {
             skins: Default::default(),
             skin_images: Default::default(),
             render_scale: crate::upscale::MAX_PERCENT,
+            mipmaps: 4,
             world_config,
             upscale,
             interface_depth: None,
@@ -257,6 +259,14 @@ impl Renderer {
             );
         }
         scene.set_inventory_model(&self.device, &self.queue, &vertices, clip)
+    }
+
+    /// `mipmapLevels`, 0 to 4; kept for a scene built later.
+    pub fn set_mipmaps(&mut self, levels: u8) {
+        self.mipmaps = levels;
+        if let Some(scene) = &mut self.scene {
+            scene.set_mipmaps(levels);
+        }
     }
 
     pub fn set_view_distance(&mut self, chunks: u8) {
@@ -971,6 +981,7 @@ impl Renderer {
                         scene.adopt(old);
                     }
                     scene.set_camera(&self.queue, &self.world_config, self.pose, self.fov);
+                    scene.set_mipmaps(self.mipmaps);
                     for (uuid, image) in &self.skin_images {
                         if let Some(binding) = self.skins.get(uuid) {
                             scene.upload_skin(&self.queue, binding.skin, image);

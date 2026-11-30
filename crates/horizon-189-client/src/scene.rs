@@ -451,7 +451,10 @@ pub struct Scene {
     animated: Vec<Animated>,
     blend: Vec<u8>,
     origin: [i64; 3],
-    bindings: wgpu::BindGroup,
+    /// One per Mipmap Levels setting (0 to 4): the sampler stops at that level.
+    bindings: Vec<wgpu::BindGroup>,
+    /// The Mipmap Levels setting, an index into `bindings`.
+    mipmaps: usize,
     terrain_bindings: Option<wgpu::BindGroup>,
     entity_bindings: wgpu::BindGroup,
     sky: crate::sky::Pass,
@@ -901,33 +904,40 @@ impl Scene {
                 1
             }
         );
-        let sampler = device.create_sampler(&wgpu::SamplerDescriptor {
-            label: Some("Legacy terrain sampler"),
-            address_mode_u: wgpu::AddressMode::Repeat,
-            address_mode_v: wgpu::AddressMode::Repeat,
-            mag_filter: wgpu::FilterMode::Nearest,
-            min_filter: wgpu::FilterMode::Nearest,
-            mipmap_filter: wgpu::MipmapFilterMode::Linear,
-            ..Default::default()
-        });
-        let bindings = device.create_bind_group(&wgpu::BindGroupDescriptor {
-            label: Some("Legacy terrain resources"),
-            layout: &layout,
-            entries: &[
-                wgpu::BindGroupEntry {
-                    binding: 0,
-                    resource: camera.as_entire_binding(),
-                },
-                wgpu::BindGroupEntry {
-                    binding: 1,
-                    resource: wgpu::BindingResource::TextureView(&texture_view),
-                },
-                wgpu::BindGroupEntry {
-                    binding: 2,
-                    resource: wgpu::BindingResource::Sampler(&sampler),
-                },
-            ],
-        });
+        // TextureUtil: GL_NEAREST_MIPMAP_LINEAR, with `mipmapLevels` levels
+        // below the full-size one (none at 0).
+        let bindings = (0..MIP_LEVELS)
+            .map(|levels| {
+                let sampler = device.create_sampler(&wgpu::SamplerDescriptor {
+                    label: Some("Legacy terrain sampler"),
+                    address_mode_u: wgpu::AddressMode::Repeat,
+                    address_mode_v: wgpu::AddressMode::Repeat,
+                    mag_filter: wgpu::FilterMode::Nearest,
+                    min_filter: wgpu::FilterMode::Nearest,
+                    mipmap_filter: wgpu::MipmapFilterMode::Linear,
+                    lod_max_clamp: levels as f32,
+                    ..Default::default()
+                });
+                device.create_bind_group(&wgpu::BindGroupDescriptor {
+                    label: Some("Legacy terrain resources"),
+                    layout: &layout,
+                    entries: &[
+                        wgpu::BindGroupEntry {
+                            binding: 0,
+                            resource: camera.as_entire_binding(),
+                        },
+                        wgpu::BindGroupEntry {
+                            binding: 1,
+                            resource: wgpu::BindingResource::TextureView(&texture_view),
+                        },
+                        wgpu::BindGroupEntry {
+                            binding: 2,
+                            resource: wgpu::BindingResource::Sampler(&sampler),
+                        },
+                    ],
+                })
+            })
+            .collect();
         let entity_size = crate::models::LAYER_SIZE;
         let skin_base = registry.entity_textures.len() as u32;
         let entity_layers = (skin_base + 256 + BANNER_LAYERS + UNICODE_LAYERS)
@@ -1116,6 +1126,7 @@ impl Scene {
             blend: Vec::new(),
             origin: [0; 3],
             bindings,
+            mipmaps: MIP_LEVELS as usize - 1,
             terrain_bindings,
             entity_bindings,
             sky,
@@ -2330,6 +2341,20 @@ impl Scene {
         }
     }
 
+    /// `mipmapLevels`, 0 to 4: how far down the mip chain terrain samples.
+    pub fn set_mipmaps(&mut self, levels: u8) {
+        let levels = usize::from(levels).min(self.bindings.len() - 1);
+        if levels == self.mipmaps {
+            return;
+        }
+        self.mipmaps = levels;
+        if let Some(native) = &mut self.native
+            && let Err(error) = native.set_mipmaps(levels as u8)
+        {
+            eprintln!("NATIVE_MIPMAPS_FAILED {error}");
+        }
+    }
+
     /// Draw calls since the last call, for the benchmark.
     pub fn take_draws(&self) -> u32 {
         self.draws.replace(0)
@@ -2337,7 +2362,7 @@ impl Scene {
 
     pub fn draw(&self, pass: &mut wgpu::RenderPass<'_>) {
         pass.set_pipeline(&self.pipeline);
-        pass.set_bind_group(0, &self.bindings, &[]);
+        pass.set_bind_group(0, &self.bindings[self.mipmaps], &[]);
         if let Some(fixture) = &self.fixture {
             pass.set_vertex_buffer(0, fixture.buffer.slice(..));
             self.draws.set(self.draws.get() + 1);
@@ -2367,7 +2392,7 @@ impl Scene {
             self.draws.set(self.draws.get() + 1);
             pass.draw(0..self.entity_count, 0..1);
         }
-        pass.set_bind_group(0, &self.bindings, &[]);
+        pass.set_bind_group(0, &self.bindings[self.mipmaps], &[]);
         if !self.native_active && columns > 0 {
             pass.set_vertex_buffer(1, self.bases.slice(..));
             self.draw_terrain(pass, 2, (0..columns).rev());
