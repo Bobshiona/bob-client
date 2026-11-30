@@ -1069,9 +1069,13 @@ impl App {
                 self.next_frame = now;
             }
         }
-        if toggles.fullbright != self.fullbright {
+        let gamma = self.settings.video.gamma.to_bits();
+        if toggles.fullbright != self.fullbright
+            || gamma != terrain::GAMMA.load(std::sync::atomic::Ordering::Relaxed)
+        {
             self.fullbright = toggles.fullbright;
             terrain::FULLBRIGHT.store(self.fullbright, std::sync::atomic::Ordering::Relaxed);
+            terrain::GAMMA.store(gamma, std::sync::atomic::Ordering::Relaxed);
             if let Some(network) = &self.network
                 && let Ok(mut shared) = network.shared.lock()
             {
@@ -2853,6 +2857,9 @@ fn main() -> Result<(), Box<dyn Error>> {
             );
             if options.smoke_vanilla_menu {
                 settings.toggles.vanilla_menu = true;
+            }
+            if let Some(gamma) = options.smoke_gamma {
+                settings.video.gamma = gamma;
             }
             if options.fast_graphics {
                 settings.video.fancy_graphics = false;

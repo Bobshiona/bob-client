@@ -775,6 +775,10 @@ fn position_random(x: i32, y: i32, z: i32) -> i64 {
 /// mods set it, so every level renders near full light.
 pub static FULLBRIGHT: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
 
+/// `gammaSetting` (Brightness: 0 Moody to 1 Bright) as `f32` bits; this
+/// client starts at the middle.
+pub static GAMMA: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(0x3f00_0000);
+
 /// Player heads with an owner near the camera, drawn each frame with the
 /// owner's skin once it loads (`TileEntitySkullRenderer` asks the
 /// `SkinManager`; until then the default skin).
@@ -953,8 +957,16 @@ fn brightness(level: u8) -> f32 {
         let gamma = 10.0;
         return (floor * (1.0 - gamma) + lifted * gamma).clamp(0.0, 1.0) * 0.96 + 0.03;
     }
+    let gamma = f32::from_bits(GAMMA.load(std::sync::atomic::Ordering::Relaxed));
+    lightmap(base, gamma)
+}
+
+/// `updateLightmap`: the level's value bent toward 1 - (1 - v)^4 by the
+/// Brightness setting, then the 0.96 scale and 0.03 floor.
+fn lightmap(base: f32, gamma: f32) -> f32 {
+    let gamma = gamma.clamp(0.0, 1.0);
     let lifted = 1.0 - (1.0 - base).powi(4);
-    (base * 0.5 + lifted * 0.5) * 0.96 + 0.03
+    (base * (1.0 - gamma) + lifted * gamma) * 0.96 + 0.03
 }
 
 #[derive(Clone, Copy)]
@@ -3235,5 +3247,10 @@ mod tests {
         assert_eq!(((1.0 - r) * 255.0) as usize, 173);
         assert!(matches!(climate(129), Climate::Normal(0.8, 0.4)));
         assert!(brightness(15) > 0.98 && brightness(0) < 0.05);
+        // Brightness: Moody keeps the table's value, Bright lifts the dim
+        // levels; full light and darkness stay put.
+        assert!(lightmap(0.3, 1.0) > lightmap(0.3, 0.5) && lightmap(0.3, 0.5) > lightmap(0.3, 0.0));
+        assert_eq!(lightmap(1.0, 0.0), lightmap(1.0, 1.0));
+        assert_eq!(lightmap(0.0, 0.0), lightmap(0.0, 1.0));
     }
 }

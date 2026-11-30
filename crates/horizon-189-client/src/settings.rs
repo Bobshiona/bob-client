@@ -193,6 +193,8 @@ pub struct Video {
     pub render_scale: u8,
     /// `particleSetting`: 0 all, 1 decreased, 2 minimal.
     pub particles: u8,
+    /// `gammaSetting`, 0 (Moody) to 1 (Bright).
+    pub gamma: f32,
 }
 
 impl Default for Video {
@@ -207,6 +209,7 @@ impl Default for Video {
             fancy_graphics: true,
             render_scale: 100,
             particles: 0,
+            gamma: 0.5,
         }
     }
 }
@@ -428,6 +431,7 @@ impl Settings {
                 render_scale: number("render_scale")
                     .map_or(d.render_scale, crate::upscale::percent),
                 particles: number("particles").map_or(d.particles, |n| n.clamp(0.0, 2.0) as u8),
+                gamma: number("gamma").map_or(d.gamma, |n| (n as f32).clamp(0.0, 1.0)),
             };
         }
         if let Some(Value::Object(t)) = root.get("toggles") {
@@ -519,6 +523,7 @@ impl Settings {
                 "fullscreen": self.video.fullscreen,
                 "fancy_graphics": self.video.fancy_graphics,
                 "particles": self.video.particles,
+                "gamma": self.video.gamma,
                 "render_scale": self.video.render_scale,
             },
             "toggles": {

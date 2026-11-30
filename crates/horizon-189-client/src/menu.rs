@@ -21,6 +21,7 @@ pub enum Entry {
     KeepChunks,
     DynamicFov,
     Particles,
+    Brightness,
     Fullbright,
     ScoreboardNumbers,
     Crosshair,
@@ -44,6 +45,7 @@ fn entries() -> Vec<Entry> {
         Entry::KeepChunks,
         Entry::DynamicFov,
         Entry::Particles,
+        Entry::Brightness,
         Entry::ScoreboardNumbers,
         Entry::Crosshair,
         Entry::BlockOutline,
@@ -97,6 +99,7 @@ impl Entry {
             Entry::KeepChunks => "Keep Chunks",
             Entry::DynamicFov => "Dynamic FOV",
             Entry::Particles => "Particles",
+            Entry::Brightness => "Brightness",
             Entry::ScoreboardNumbers => "Scoreboard Numbers",
             Entry::VanillaMenu => "Vanilla Menu",
             Entry::Crosshair => "Crosshair",
@@ -116,6 +119,7 @@ impl Entry {
             | Entry::KeepChunks
             | Entry::DynamicFov
             | Entry::Particles
+            | Entry::Brightness
             | Entry::ScoreboardNumbers
             | Entry::Crosshair
             | Entry::BlockOutline => Category::Visual,
@@ -134,6 +138,7 @@ impl Entry {
             Entry::KeepChunks => "Past the server's distance",
             Entry::DynamicFov => "Sprint, speed and bow zoom",
             Entry::Particles => "Fewer is faster",
+            Entry::Brightness => "Moody to Bright",
             _ => self.category().title(),
         }
     }
@@ -154,7 +159,11 @@ impl Entry {
             Entry::ScoreboardNumbers => t.scoreboard_numbers,
             Entry::VanillaMenu => t.vanilla_menu,
             Entry::MetalHud => t.metal_hud,
-            Entry::Crosshair | Entry::BlockOutline | Entry::FpsLimit | Entry::Particles => {
+            Entry::Crosshair
+            | Entry::BlockOutline
+            | Entry::FpsLimit
+            | Entry::Particles
+            | Entry::Brightness => {
                 return None;
             }
         })
@@ -164,6 +173,14 @@ impl Entry {
         if self == Entry::BlockOutline {
             let styles = crate::outline::STYLES;
             return styles[usize::from(settings.toggles.outline) % styles.len()].to_owned();
+        }
+        if self == Entry::Brightness {
+            // GameSettings.getKeyBinding for GAMMA.
+            return match settings.video.gamma {
+                g if g <= 0.0 => "Moody".to_owned(),
+                g if g >= 1.0 => "Bright".to_owned(),
+                g => format!("+{}%", (g * 100.0).round() as i32),
+            };
         }
         if self == Entry::Particles {
             return ["All", "Decreased", "Minimal"][usize::from(settings.video.particles.min(2))]
@@ -196,6 +213,11 @@ impl Entry {
             Entry::KeepChunks => t.keep_chunks = !t.keep_chunks,
             Entry::DynamicFov => t.dynamic_fov = !t.dynamic_fov,
             Entry::Particles => settings.video.particles = (settings.video.particles + 1) % 3,
+            Entry::Brightness => {
+                // Moody, +25%, +50%, +75%, Bright.
+                let step = (settings.video.gamma * 4.0).round() as i32 + 1;
+                settings.video.gamma = (step % 5) as f32 / 4.0;
+            }
             Entry::ScoreboardNumbers => t.scoreboard_numbers = !t.scoreboard_numbers,
             Entry::VanillaMenu => t.vanilla_menu = !t.vanilla_menu,
             Entry::MetalHud => t.metal_hud = !t.metal_hud,
