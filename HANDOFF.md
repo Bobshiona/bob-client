@@ -3473,3 +3473,35 @@ p99 +3.26%; flyover frame p50 +2.40%, CPU p99
 -1.16%. BENCH_REGRESSION=0. (Menus only; no world-path change.)
 Gate: 364 scoped tests, 13 trace-tool tests, 7 Python gate tests,
 VANILLA_189_REFERENCE_GATE_PASS, WATCHDOG_PASS packets=238 windows=2.
+
+## 110. Entity shadows
+
+Previous commit: 3ac7b487d8.
+
+- Entity shadows as `Render.renderShadow` draws them (checked against `biv`): `misc/shadow`
+  (clamped, as its .mcmeta asks) laid on the tops of full blocks in the entity's footprint,
+  from its feet down to one shadow size below, where the light there
+  (`getLightFromNeighbors`) is above 3. Opacity is (1 - squared distance / 256) times the
+  renderer's `shadowOpaque`, so shadows are gone at 16 blocks; each quad's alpha is that
+  minus half the height above the block, times 0.5 and the light's brightness; quads sit 1/64
+  above the block; the entity pass's alpha test (0.1) applies. Invisible entities cast none.
+- Sizes from `RenderManager`: players and most mobs 0.5; pig, sheep, cow, mooshroom, squid
+  and cave spider 0.7; chicken, rabbit, silverfish and endermite 0.3; ocelot 0.4; horse 0.75;
+  bat 0.25; spider and wither 1.0; giant 3.0; slimes and magma cubes 0.25 a size; items and
+  experience orbs 0.15 at 0.75; boats, minecarts, primed TNT, ender crystals and falling
+  blocks 0.5; mob children half. Armor stands, projectiles, frames and knots cast none.
+- The client's own body casts one in third person (it is drawn then), not in first person.
+- Entity Shadows on Video Settings (ON by default, as vanilla).
+- `isFullCube` is approximated by this client's full-block flag plus glass, leaves, ice and
+  slime; light has no night darkening yet (as terrain).
+- Capture: a villager two blocks ahead at noon, a soft disc under its feet.
+
+Regressions: a quad's corners, UVs and alpha at the block top; fading to nothing two blocks
+up; the size table (player, cow, calf, item, armor stand, size-4 slime); brightness ends.
+
+Benchmarks: 3-pair trace A/B against 109's build: lobby frame p50 -0.58%, CPU
+p99 -0.10%; flyover frame p50 -3.99%, CPU p99
+-3.01%. BENCH_REGRESSION=0. Lobby draws a frame 11.9 to
+12.4.
+Gate: 366 scoped tests, 13 trace-tool tests, 7 Python gate tests,
+VANILLA_189_REFERENCE_GATE_PASS, WATCHDOG_PASS packets=238 windows=2.

@@ -209,8 +209,8 @@ pixel-identical. Visible Vsync model measurements are inconclusive; no input lat
 - [ ] Complete Video Settings, vanilla and native performance controls. Done: render
       distance, graphics, FPS limit, fullscreen, GUI scale, particles (HANDOFF 105),
       brightness (HANDOFF 106), mipmap levels (HANDOFF 107), fast clouds (HANDOFF 108),
-      the Video Settings page and GuiOptions layout (HANDOFF 109). Left: fancy clouds, entity
-      shadows, smooth lighting.
+      the Video Settings page and GuiOptions layout (HANDOFF 109), entity shadows (HANDOFF
+      110). Left: fancy clouds, smooth lighting.
 - [x] Controls: remapping, sensitivity, invert mouse, reset one or all. (HANDOFF 103)
 - [x] Skin Customization (seven toggles through C15). (HANDOFF 101)
 - [x] Music & Sounds (nine sliders wired to the sound engine). (HANDOFF 97)
