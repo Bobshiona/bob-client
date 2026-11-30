@@ -460,6 +460,7 @@ pub struct Scene {
     sky: crate::sky::Pass,
     weather: Option<crate::weather::Pass>,
     clouds: Option<crate::clouds::Pass>,
+    shadows: Option<crate::shadows::Pass>,
     entity_texture: wgpu::Texture,
     pub skin_base: u32,
     skin_capacity: u32,
@@ -999,6 +1000,8 @@ impl Scene {
         );
         let clouds =
             crate::clouds::Pass::new(device, queue, registry.cloud_image.as_ref(), config.format);
+        let shadows =
+            crate::shadows::Pass::new(device, queue, registry.shadow_image.as_ref(), config.format);
         let hand_camera = device.create_buffer(&wgpu::BufferDescriptor {
             label: Some("First-person camera uniform"),
             size: std::mem::size_of::<Uniforms>() as u64,
@@ -1135,6 +1138,7 @@ impl Scene {
             sky,
             weather,
             clouds,
+            shadows,
             entity_texture,
             skin_base,
             skin_capacity: entity_layers,
@@ -1800,6 +1804,8 @@ impl Scene {
             crate::weather::Pass::new(device, queue, registry.weather_images.as_ref(), format);
         self.clouds =
             crate::clouds::Pass::new(device, queue, registry.cloud_image.as_ref(), format);
+        self.shadows =
+            crate::shadows::Pass::new(device, queue, registry.shadow_image.as_ref(), format);
         self.unicode_slots.clear();
         true
     }
@@ -1924,6 +1930,21 @@ impl Scene {
         let matrix = self.projection(config) * rotation;
         if let Some(weather) = &mut self.weather {
             weather.update(device, queue, vertices, matrix);
+        }
+    }
+
+    /// This frame's entity shadows, relative to the camera.
+    pub fn set_shadows(
+        &mut self,
+        device: &wgpu::Device,
+        queue: &wgpu::Queue,
+        config: &wgpu::SurfaceConfiguration,
+        vertices: &[crate::shadows::ShadowVertex],
+    ) {
+        let rotation = Mat4::from_mat3(glam::Mat3::from_mat4(self.view));
+        let matrix = self.projection(config) * rotation;
+        if let Some(shadows) = &mut self.shadows {
+            shadows.update(device, queue, vertices, matrix);
         }
     }
 
@@ -2417,6 +2438,11 @@ impl Scene {
             self.draws.set(self.draws.get() + 1);
             pass.draw(0..self.entity_count, 0..1);
         }
+        // Shadows after the entities, as doRenderShadowAndFire follows doRender.
+        if let Some(shadows) = &self.shadows {
+            self.draws.set(self.draws.get() + shadows.draw(pass));
+        }
+        pass.set_pipeline(&self.pipeline);
         pass.set_bind_group(0, &self.bindings[self.mipmaps], &[]);
         if !self.native_active && columns > 0 {
             pass.set_vertex_buffer(1, self.bases.slice(..));

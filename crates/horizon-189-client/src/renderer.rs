@@ -415,6 +415,12 @@ impl Renderer {
     }
 
     /// This frame's sky, after `set_pose`.
+    pub fn set_shadows(&mut self, vertices: &[crate::shadows::ShadowVertex]) {
+        if let Some(scene) = &mut self.scene {
+            scene.set_shadows(&self.device, &self.queue, &self.world_config, vertices);
+        }
+    }
+
     pub fn set_clouds(&mut self, frame: Option<crate::clouds::Frame>) {
         if let Some(scene) = &mut self.scene {
             scene.set_clouds(&self.queue, &self.world_config, frame);

@@ -186,6 +186,8 @@ enum Target {
     Particles,
     /// Max Framerate (this client's frame cap steps).
     FpsLimit,
+    /// Entity Shadows: ON / OFF.
+    EntityShadows,
     /// One of `GuiScreenChatOptions`' ten, by index in `CHAT_OPTIONS`.
     ChatOption(u8),
     /// An `EnumPlayerModelParts` toggle, by bit.
@@ -216,7 +218,7 @@ impl Geometry {
 }
 
 /// `GuiVideoSettings`' options this client has, in its order.
-const VIDEO_ROWS: [Target; 11] = [
+const VIDEO_ROWS: [Target; 12] = [
     Target::Graphics,
     Target::Slider(Slider::Distance),
     Target::FpsLimit,
@@ -227,6 +229,7 @@ const VIDEO_ROWS: [Target; 11] = [
     Target::Particles,
     Target::Fullscreen,
     Target::Slider(Slider::Mipmaps),
+    Target::EntityShadows,
     Target::Slider(Slider::Scale),
 ];
 
@@ -771,6 +774,10 @@ impl Pause {
                 video.fullscreen = !video.fullscreen;
                 Click::Changed
             }
+            Target::EntityShadows => {
+                video.entity_shadows = !video.entity_shadows;
+                Click::Changed
+            }
             Target::Graphics => {
                 video.fancy_graphics = !video.fancy_graphics;
                 Click::Changed
@@ -1024,9 +1031,16 @@ impl Pause {
                     };
                     button(canvas, rect, &value, hover, false, e);
                 }
-                Target::Bobbing | Target::Fullscreen | Target::Graphics | Target::MenuStyle => {
+                Target::Bobbing
+                | Target::Fullscreen
+                | Target::Graphics
+                | Target::MenuStyle
+                | Target::EntityShadows => {
                     let (label, on) = match target {
                         Target::Bobbing => (translate("options.viewBobbing"), video.view_bobbing),
+                        Target::EntityShadows => {
+                            (translate("options.entityShadows"), video.entity_shadows)
+                        }
                         Target::Fullscreen => (translate("options.fullscreen"), video.fullscreen),
                         Target::Graphics => (
                             format!(
@@ -1124,6 +1138,11 @@ impl Pause {
                     "{}: {}",
                     translate("options.fullscreen"),
                     on_off(video.fullscreen)
+                ),
+                Target::EntityShadows => format!(
+                    "{}: {}",
+                    translate("options.entityShadows"),
+                    on_off(video.entity_shadows)
                 ),
                 Target::Graphics => format!(
                     "{}: {}",
@@ -1595,9 +1614,10 @@ mod tests {
             slot(Target::Slider(Slider::Distance)),
             [245.0, 36.0, 395.0, 56.0]
         );
+        assert_eq!(slot(Target::EntityShadows), [85.0, 161.0, 235.0, 181.0]);
         assert_eq!(
             slot(Target::Slider(Slider::Scale)),
-            [85.0, 161.0, 235.0, 181.0]
+            [245.0, 161.0, 395.0, 181.0]
         );
         assert_eq!(slot(Target::Done), [140.0, 243.0, 340.0, 263.0]);
         // Graphics flips Fancy and Fast; Done returns to the options.

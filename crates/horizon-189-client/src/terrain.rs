@@ -414,6 +414,8 @@ pub struct Registry {
     pub weather_images: Option<[Vec<u8>; 2]>,
     /// `environment/clouds`: width, height and RGBA.
     pub cloud_image: Option<(u32, u32, Vec<u8>)>,
+    /// `misc/shadow`: width, height and RGBA.
+    pub shadow_image: Option<(u32, u32, Vec<u8>)>,
     pub glyphs: [u8; 256],
     /// Interface sheets, fonts and language.
     pub gui: crate::ui::Resources,
@@ -1392,6 +1394,11 @@ impl Registry {
             .ok()
             .filter(|image| image.width > 0 && image.height > 0)
             .map(|image| (image.width, image.height, image.rgba));
+        let shadow_image = assets
+            .texture_at_vanilla_size("minecraft:misc/shadow")
+            .ok()
+            .filter(|image| image.width > 0 && image.height > 0)
+            .map(|image| (image.width, image.height, image.rgba));
         let mut glyphs = [6u8; 256];
         for source in crate::models::SOURCES {
             let mut canvas = vec![0u8; size * size * 4];
@@ -1574,6 +1581,7 @@ impl Registry {
             banner_images,
             weather_images,
             cloud_image,
+            shadow_image,
             glyphs,
             gui,
             item_meshes,

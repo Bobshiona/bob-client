@@ -199,6 +199,8 @@ pub struct Video {
     pub mipmaps: u8,
     /// `renderClouds`: 0 off, 1 fast (fancy is not drawn yet).
     pub clouds: u8,
+    /// `entityShadows`.
+    pub entity_shadows: bool,
 }
 
 impl Default for Video {
@@ -216,6 +218,7 @@ impl Default for Video {
             gamma: 0.5,
             mipmaps: 4,
             clouds: 1,
+            entity_shadows: true,
         }
     }
 }
@@ -440,6 +443,7 @@ impl Settings {
                 gamma: number("gamma").map_or(d.gamma, |n| (n as f32).clamp(0.0, 1.0)),
                 mipmaps: number("mipmaps").map_or(d.mipmaps, |n| n.clamp(0.0, 4.0) as u8),
                 clouds: number("clouds").map_or(d.clouds, |n| n.clamp(0.0, 1.0) as u8),
+                entity_shadows: flag("entity_shadows", d.entity_shadows),
             };
         }
         if let Some(Value::Object(t)) = root.get("toggles") {
@@ -534,6 +538,7 @@ impl Settings {
                 "gamma": self.video.gamma,
                 "mipmaps": self.video.mipmaps,
                 "clouds": self.video.clouds,
+                "entity_shadows": self.video.entity_shadows,
                 "render_scale": self.video.render_scale,
             },
             "toggles": {

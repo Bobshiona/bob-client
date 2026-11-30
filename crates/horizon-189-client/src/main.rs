@@ -45,6 +45,7 @@ mod scheduling;
 mod scoreboard;
 mod screenshot;
 mod settings;
+mod shadows;
 mod skins;
 mod sky;
 mod status;
@@ -2058,6 +2059,25 @@ impl ApplicationHandler for App {
                             self.fail(event_loop, error);
                             return;
                         }
+                        // Render.doRenderShadowAndFire for what was drawn.
+                        let mut shadow_quads = Vec::new();
+                        if self.settings.video.entity_shadows
+                            && let Some(world) =
+                                self.network.as_ref().and_then(|n| n.world.try_read().ok())
+                        {
+                            shadows::vertices(
+                                &world,
+                                entities
+                                    .iter()
+                                    .map(|(_, e)| e)
+                                    .chain(renderer.own_body.as_ref().map(|(_, e)| e)),
+                                partial,
+                                camera.position,
+                                |at| terrain::light_at(&world, at),
+                                &mut shadow_quads,
+                            );
+                        }
+                        renderer.set_shadows(&shadow_quads);
                         // GuiInventory's player model.
                         let model = snapshot
                             .as_ref()
