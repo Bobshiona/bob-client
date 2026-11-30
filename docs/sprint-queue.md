@@ -207,11 +207,11 @@ pixel-identical. Visible Vsync model measurements are inconclusive; no input lat
       multiplayer), Disconnect to the launcher.
 - [x] FOV slider (30-110, Quake Pro) and dynamic FOV with its toggle. (HANDOFF 102)
 - [ ] Complete Video Settings, vanilla and native performance controls.
-- [ ] Controls: remapping, sensitivity, invert mouse, reset one or all.
+- [x] Controls: remapping, sensitivity, invert mouse, reset one or all. (HANDOFF 103)
 - [x] Skin Customization (seven toggles through C15). (HANDOFF 101)
 - [x] Music & Sounds (nine sliders wired to the sound engine). (HANDOFF 97)
-- [ ] Multiplayer Settings (chat visibility, colors, links, opacity, scale, sizes, reduced
-      debug info).
+- [x] Multiplayer Settings (chat visibility, colors, links, opacity, scale, sizes, reduced
+      debug info). (HANDOFF 104)
 - [ ] Language (async hot reload, C15) and the Resource Packs screen. The packs screen is
       done (HANDOFF 94, 95).
 

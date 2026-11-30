@@ -3293,3 +3293,65 @@ Regressions: world FOV with Dynamic FOV off, on land and in water; the setting's
 round trip; F3+T and F3+S.
 Gate: 358 scoped tests, 13 trace-tool tests, 7 Python gate tests,
 VANILLA_189_REFERENCE_GATE_PASS, WATCHDOG_PASS packets=238 windows=2.
+
+## 103. Controls
+
+Previous commit: 0aa0f3d016. Sprint row 3.1.
+
+- `GuiControls` with `GuiKeyBindingList` (vanilla look in both menu styles): Invert Mouse and
+  Sensitivity on top; the bindings by category in a scrolling list (Movement, Inventory,
+  Multiplayer, Miscellaneous, then this client's Zoom), each with its key button (red when two
+  share a key, "> W <" while waiting) and Reset; Reset Keys and Done below. Clicking a key
+  button takes the next key; Escape or a click cancels. Mouse buttons keep attack, use and
+  pick block.
+- Rebindable: forward, left, back, right, jump, sneak, sprint, drop, inventory, hotbar 1-9,
+  chat, command, player list, screenshot, perspective and zoom. Movement reads the bound keys
+  (on the defaults Right Shift still sneaks, Right Control and Left Option still sprint);
+  everything that tested a fixed key now asks the bindings. The held-key reconcile knows the
+  macOS codes of every letter, Tab and the arrows, so rebound keys keep their lost-key-up
+  protection.
+- Saved as `keys` (LWJGL names, as `options.txt` shows them) and `invert_mouse`.
+- Chat no longer opens behind the pause menu or the mod menu.
+
+Regressions: binding defaults, names and the settings round trip, conflicts; rebinding,
+Escape, per-row and full reset, scrolling limits.
+
+## 104. Chat Settings
+
+Previous commit: 103's.
+
+- `GuiScreenChatOptions`: Chat (Shown, Commands Only, Hidden), Colors, Web Links, Prompt on
+  Links, Opacity, Scale, Focused and Unfocused Height, Width, Reduced Debug Info; two by two,
+  Done at height/6 + 120. Chat mode and colours go to the server in C15 (now carrying the real
+  values instead of fixed "shown, colours on"); Hidden also stops the chat drawing and opening.
+- `GuiNewChat` follows them: lines wrap at `getChatWidth / getChatScale`, draw scaled from
+  (2, height - 28) with the opacity factor, the line counts come from the two heights
+  (defaults 180 and 90 pixels, 20 and 10 lines), Colors off strips the codes, Web Links off
+  makes links do nothing, and Reduced Debug Info hides F3's coordinates and the hitboxes.
+
+Regressions: the page's geometry, visibility cycling, the width slider at 40 px, the default
+heights, the round trip, C15's chat bytes.
+
+## 105. Particles setting, F11
+
+Previous commit: 104's.
+
+- Particles (Right Shift menu, Visual): All, Decreased, Minimal, filtered as
+  `RenderGlobal.spawnEntityFX` does: Minimal spawns none, Decreased drops one in three.
+  Server particles marked long-distance ignore it, as in vanilla; explosion and crit
+  particles are filtered; block-break debris is not (vanilla adds it directly).
+- F11 toggles fullscreen over any screen and saves it.
+
+Regressions: the filter's rates.
+
+Benchmarks for 103-105: the trace A/B could not be run cleanly. A video was playing
+(WindowServer 50-60%, video decode 27%, the browser 30-55%), and the same build's CPU p50 ranged
+from 200 to 1,400 us between runs. Six A/Bs failed on different metrics each time (flyover
+p50 +8.3% / +7.5%; flyover CPU p99 +83%; lobby p50 +7.1% / +5.6% / +11.4%), and a null A/B
+(one build against itself) swung up to 10% a pair. A direct alternating bench on the
+reference server earlier showed the Controls build no slower (frame p50 430 against 441 us).
+None of 103-105 touches the render path. A later 3-pair trace A/B (102's build against
+105's, same video load at about 75% idle) passed: lobby frame p50 -1.79%, CPU p99 -4.45%;
+flyover frame p50 -0.55%, CPU p99 +0.06%. BENCH_REGRESSION=0.
+Gate: 362 scoped tests, 13 trace-tool tests, 7 Python gate tests,
+VANILLA_189_REFERENCE_GATE_PASS, WATCHDOG_PASS packets=238 windows=2.
