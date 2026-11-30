@@ -3355,3 +3355,27 @@ None of 103-105 touches the render path. A later 3-pair trace A/B (102's build a
 flyover frame p50 -0.55%, CPU p99 +0.06%. BENCH_REGRESSION=0.
 Gate: 362 scoped tests, 13 trace-tool tests, 7 Python gate tests,
 VANILLA_189_REFERENCE_GATE_PASS, WATCHDOG_PASS packets=238 windows=2.
+
+## 106. Brightness
+
+Previous commit: 1a472250e7.
+
+- Brightness (Right Shift menu, Visual): Moody, +25%, +50%, +75%, Bright, labelled as
+  `GameSettings` labels GAMMA. It is `updateLightmap`'s gamma: each light level's value is
+  bent toward 1 - (1 - v)^4 by the setting, then scaled by 0.96 and lifted by 0.03. The
+  client used a fixed 0.5 before, so the default (+50%) looks as it did; vanilla starts at
+  Moody. Full light and darkness do not move, so open daylight looks the same at every
+  setting; shade, caves and torch-lit areas change. Changing it re-meshes, as Fullbright does,
+  and entities read the same table.
+- `--smoke-gamma 0..1` sets it for validation captures.
+- Captures (night, under a stone roof): the shaded grass is clearly darker at Moody and
+  lighter at Bright; open sky and the lit horizon are unchanged.
+
+Regressions: the lightmap ends and order (Moody < +50% < Bright at a middle level; equal at
+full light and at darkness) and the flag's range.
+
+Benchmarks: 3-pair trace A/B against 105's build: lobby frame p50 +1.09%, CPU
+p99 +7.24%; flyover frame p50 +1.05%, CPU p99
++5.10%. BENCH_REGRESSION=0.
+Gate: 362 scoped tests, 13 trace-tool tests, 7 Python gate tests,
+VANILLA_189_REFERENCE_GATE_PASS, WATCHDOG_PASS packets=238 windows=2.

@@ -206,7 +206,9 @@ pixel-identical. Visible Vsync model measurements are inconclusive; no input lat
 - [ ] ESC menu: Back to Game, Achievements, Statistics (S37), Options, Open to LAN (disabled in
       multiplayer), Disconnect to the launcher.
 - [x] FOV slider (30-110, Quake Pro) and dynamic FOV with its toggle. (HANDOFF 102)
-- [ ] Complete Video Settings, vanilla and native performance controls.
+- [ ] Complete Video Settings, vanilla and native performance controls. Done: render
+      distance, graphics, FPS limit, fullscreen, GUI scale, particles (HANDOFF 105),
+      brightness (HANDOFF 106). Left: clouds, entity shadows, mipmaps, smooth lighting.
 - [x] Controls: remapping, sensitivity, invert mouse, reset one or all. (HANDOFF 103)
 - [x] Skin Customization (seven toggles through C15). (HANDOFF 101)
 - [x] Music & Sounds (nine sliders wired to the sound engine). (HANDOFF 97)
