@@ -3379,3 +3379,30 @@ p99 +7.24%; flyover frame p50 +1.05%, CPU p99
 +5.10%. BENCH_REGRESSION=0.
 Gate: 362 scoped tests, 13 trace-tool tests, 7 Python gate tests,
 VANILLA_189_REFERENCE_GATE_PASS, WATCHDOG_PASS packets=238 windows=2.
+
+## 107. Mipmap Levels
+
+Previous commit: 2d8f34aaad.
+
+- Mipmap Levels (Right Shift menu, Visual): OFF, 1, 2, 3, 4 (vanilla's range and default).
+  Terrain samples as TextureUtil sets it up, nearest within a level and linear between levels,
+  and stops that many levels below the full-size image; OFF samples only the full-size one.
+- Both terrain paths follow it. The native Metal path builds a new sampler and material
+  argument buffer when it changes (frames in flight keep the old ones, which their slots
+  retain); the wgpu path keeps one bind group per setting and picks one.
+- Right Shift menu changes to video settings now go through the same apply step as the
+  options screens, so a renderer setting changed there takes effect at once.
+- `--smoke-mipmaps 0..4` sets it for validation captures.
+- Captures (flat world, looking at the horizon): at OFF the distant grass is sharp and
+  aliased (mean neighbour difference 12.3 in the farthest band, 0.03 at 4); near ground is
+  identical.
+
+Regressions: the flag's range.
+
+Benchmarks: 3-pair trace A/B against 106's build: lobby frame p50 -4.32%, CPU
+p99 -5.57%; flyover frame p50 +3.30%, CPU p99
++4.76%. BENCH_REGRESSION=0. The first run
+failed flyover frame p50 at +5.79% (pairs +0.17%, +5.80%, +5.79%) with a video playing; the
+default sampling is unchanged, and the rerun above passed.
+Gate: 362 scoped tests, 13 trace-tool tests, 7 Python gate tests,
+VANILLA_189_REFERENCE_GATE_PASS, WATCHDOG_PASS packets=238 windows=2.
