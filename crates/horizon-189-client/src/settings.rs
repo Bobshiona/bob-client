@@ -191,6 +191,8 @@ pub struct Video {
     /// Render scale, percent of the window's pixels the world draws at (50 to
     /// 100 in steps of 5); the interface always draws at full resolution.
     pub render_scale: u8,
+    /// `particleSetting`: 0 all, 1 decreased, 2 minimal.
+    pub particles: u8,
 }
 
 impl Default for Video {
@@ -204,6 +206,7 @@ impl Default for Video {
             fullscreen: false,
             fancy_graphics: true,
             render_scale: 100,
+            particles: 0,
         }
     }
 }
@@ -424,6 +427,7 @@ impl Settings {
                 fancy_graphics: flag("fancy_graphics", d.fancy_graphics),
                 render_scale: number("render_scale")
                     .map_or(d.render_scale, crate::upscale::percent),
+                particles: number("particles").map_or(d.particles, |n| n.clamp(0.0, 2.0) as u8),
             };
         }
         if let Some(Value::Object(t)) = root.get("toggles") {
@@ -514,6 +518,7 @@ impl Settings {
                 "view_bobbing": self.video.view_bobbing,
                 "fullscreen": self.video.fullscreen,
                 "fancy_graphics": self.video.fancy_graphics,
+                "particles": self.video.particles,
                 "render_scale": self.video.render_scale,
             },
             "toggles": {

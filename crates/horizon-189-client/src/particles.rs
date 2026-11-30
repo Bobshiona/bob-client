@@ -141,6 +141,8 @@ struct Emitter {
 }
 
 pub struct Particles {
+    /// `particleSetting` (Particles: All, Decreased, Minimal).
+    pub setting: u8,
     particles: Vec<Particle>,
     emitters: Vec<Emitter>,
     seed: u64,
@@ -151,6 +153,7 @@ pub struct Particles {
 impl Default for Particles {
     fn default() -> Self {
         Self {
+            setting: 0,
             particles: Vec::new(),
             emitters: Vec::new(),
             seed: 0x2545_F491_4F6C_DD1D,
@@ -174,11 +177,23 @@ impl Particles {
             * (std::f64::consts::TAU * self.random()).cos()
     }
 
+    /// `RenderGlobal.spawnEntityFX` for a particle not spawned at any
+    /// range: Minimal spawns none, Decreased one in three fewer.
+    fn allowed(&mut self) -> bool {
+        match self.setting {
+            0 => true,
+            1 => self.random() * 3.0 >= 1.0,
+            _ => false,
+        }
+    }
+
     pub fn event(&mut self, event: &Event, camera: [f64; 3]) {
         match event {
             Event::Explosion(e) => {
                 let at = e.position.map(f64::from);
-                self.visual(if e.strength >= 2.0 { 2 } else { 1 }, at, [0.0; 3]);
+                if self.allowed() {
+                    self.visual(if e.strength >= 2.0 { 2 } else { 1 }, at, [0.0; 3]);
+                }
                 for &block in e.blocks.iter().take(MAX_PARTICLES / 2) {
                     let point = block.map(|v| f64::from(v) + self.random());
                     let delta: [f64; 3] = std::array::from_fn(|a| point[a] - at[a]);
@@ -189,8 +204,12 @@ impl Particles {
                     let speed = 0.5 / (distance / f64::from(e.strength) + 0.1)
                         * (self.random() * self.random() + 0.3);
                     let motion = delta.map(|v| v / distance * speed);
-                    self.visual(0, std::array::from_fn(|a| (point[a] + at[a]) / 2.0), motion);
-                    self.visual(11, point, motion);
+                    if self.allowed() {
+                        self.visual(0, std::array::from_fn(|a| (point[a] + at[a]) / 2.0), motion);
+                    }
+                    if self.allowed() {
+                        self.visual(11, point, motion);
+                    }
                 }
             }
             Event::Particle(p) => {
@@ -205,15 +224,21 @@ impl Particles {
                 {
                     return;
                 }
+                // handleParticles: long-distance particles ignore the
+                // setting (ignoreRange), the rest are filtered per particle.
                 if p.count == 0 {
-                    self.visual(p.id, at, p.offset.map(|v| f64::from(v * p.speed)));
+                    if p.long_distance || self.allowed() {
+                        self.visual(p.id, at, p.offset.map(|v| f64::from(v * p.speed)));
+                    }
                 } else {
                     for _ in 0..p.count.min(MAX_PARTICLES as i32) {
                         let position = std::array::from_fn(|a| {
                             at[a] + self.gaussian() * f64::from(p.offset[a])
                         });
                         let speed = std::array::from_fn(|_| self.gaussian() * f64::from(p.speed));
-                        self.visual(p.id, position, speed);
+                        if p.long_distance || self.allowed() {
+                            self.visual(p.id, position, speed);
+                        }
                     }
                 }
             }
@@ -352,6 +377,11 @@ impl Particles {
 
     /// `EntityCritFX` (and its magic variant) at `at` with `speed`.
     fn crit(&mut self, at: [f64; 3], speed: [f64; 3], magic: bool) {
+        // EntityParticleEmitter spawns through spawnParticle, so the
+        // setting applies.
+        if !self.allowed() {
+            return;
+        }
         if self.particles.len() >= MAX_PARTICLES {
             self.particles.remove(0);
         }
@@ -803,5 +833,16 @@ mod tests {
             particles.tick(&[], Some(&World::default()));
         }
         assert_eq!(particles.len(), 0);
+    }
+
+    #[test]
+    fn the_particle_setting_filters_like_spawn_entity_fx() {
+        let mut particles = Particles::default();
+        assert!((0..100).all(|_| particles.allowed()));
+        particles.setting = 2;
+        assert!((0..100).all(|_| !particles.allowed()));
+        particles.setting = 1;
+        let kept = (0..3000).filter(|_| particles.allowed()).count();
+        assert!((1800..2200).contains(&kept), "about two in three: {kept}");
     }
 }

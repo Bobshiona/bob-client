@@ -576,6 +576,13 @@ impl App {
         {
             renderer.screenshot = true;
         }
+        // Minecraft.toggleFullscreen: F11 over any screen, saved.
+        if pressed && !repeat && key == KeyCode::F11 && self.renderer.is_some() {
+            self.settings.video.fullscreen = !self.settings.video.fullscreen;
+            self.apply_video();
+            self.save_settings();
+            return;
+        }
         if self.launcher_shown() {
             if pressed {
                 if key == KeyCode::KeyQ && self.modifiers.super_key() {
@@ -1690,6 +1697,7 @@ impl ApplicationHandler for App {
                     }
                 }
                 if let Some(snapshot) = &snapshot {
+                    self.particles.setting = self.settings.video.particles;
                     for event in &snapshot.visuals {
                         self.particles.event(
                             event,

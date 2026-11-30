@@ -20,6 +20,7 @@ pub enum Entry {
     RawInput,
     KeepChunks,
     DynamicFov,
+    Particles,
     Fullbright,
     ScoreboardNumbers,
     Crosshair,
@@ -42,6 +43,7 @@ fn entries() -> Vec<Entry> {
         Entry::Fullbright,
         Entry::KeepChunks,
         Entry::DynamicFov,
+        Entry::Particles,
         Entry::ScoreboardNumbers,
         Entry::Crosshair,
         Entry::BlockOutline,
@@ -94,6 +96,7 @@ impl Entry {
             Entry::Fullbright => "Fullbright",
             Entry::KeepChunks => "Keep Chunks",
             Entry::DynamicFov => "Dynamic FOV",
+            Entry::Particles => "Particles",
             Entry::ScoreboardNumbers => "Scoreboard Numbers",
             Entry::VanillaMenu => "Vanilla Menu",
             Entry::Crosshair => "Crosshair",
@@ -112,6 +115,7 @@ impl Entry {
             Entry::Fullbright
             | Entry::KeepChunks
             | Entry::DynamicFov
+            | Entry::Particles
             | Entry::ScoreboardNumbers
             | Entry::Crosshair
             | Entry::BlockOutline => Category::Visual,
@@ -129,6 +133,7 @@ impl Entry {
             Entry::MetalHud => "GPU stats, next launch",
             Entry::KeepChunks => "Past the server's distance",
             Entry::DynamicFov => "Sprint, speed and bow zoom",
+            Entry::Particles => "Fewer is faster",
             _ => self.category().title(),
         }
     }
@@ -149,7 +154,9 @@ impl Entry {
             Entry::ScoreboardNumbers => t.scoreboard_numbers,
             Entry::VanillaMenu => t.vanilla_menu,
             Entry::MetalHud => t.metal_hud,
-            Entry::Crosshair | Entry::BlockOutline | Entry::FpsLimit => return None,
+            Entry::Crosshair | Entry::BlockOutline | Entry::FpsLimit | Entry::Particles => {
+                return None;
+            }
         })
     }
 
@@ -157,6 +164,10 @@ impl Entry {
         if self == Entry::BlockOutline {
             let styles = crate::outline::STYLES;
             return styles[usize::from(settings.toggles.outline) % styles.len()].to_owned();
+        }
+        if self == Entry::Particles {
+            return ["All", "Decreased", "Minimal"][usize::from(settings.video.particles.min(2))]
+                .to_owned();
         }
         if self == Entry::Crosshair {
             return CROSSHAIRS[usize::from(settings.toggles.crosshair) % CROSSHAIRS.len()]
@@ -184,6 +195,7 @@ impl Entry {
             Entry::Fullbright => t.fullbright = !t.fullbright,
             Entry::KeepChunks => t.keep_chunks = !t.keep_chunks,
             Entry::DynamicFov => t.dynamic_fov = !t.dynamic_fov,
+            Entry::Particles => settings.video.particles = (settings.video.particles + 1) % 3,
             Entry::ScoreboardNumbers => t.scoreboard_numbers = !t.scoreboard_numbers,
             Entry::VanillaMenu => t.vanilla_menu = !t.vanilla_menu,
             Entry::MetalHud => t.metal_hud = !t.metal_hud,
