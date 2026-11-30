@@ -9,6 +9,7 @@ use std::{
     io::Read,
     sync::{
         Arc,
+        atomic::{AtomicBool, Ordering},
         mpsc::{self, Receiver, SyncSender},
     },
     time::Duration,
@@ -76,12 +77,49 @@ pub struct Loaded {
 }
 
 pub struct Loader {
-    requests: SyncSender<(u128, Descriptor)>,
-    pub results: Receiver<Result<Loaded, (u128, String)>>,
+    requests: SyncSender<Request>,
+    results: Receiver<Completed>,
     // Rebuilt and probed for every player each frame: `Keys`, not SipHash.
-    seen: HashMap<u128, Arc<Profile>, Keys>,
+    seen: HashMap<u128, Seen, Keys>,
     active: std::collections::HashSet<u128, Keys>,
-    retry: HashMap<u128, std::time::Instant, Keys>,
+    retry: HashMap<u128, Backoff, Keys>,
+}
+
+struct Seen {
+    profile: Arc<Profile>,
+    descriptor: Option<Descriptor>,
+    ticket: Arc<AtomicBool>,
+}
+
+struct Backoff {
+    profile: Arc<Profile>,
+    descriptor: Option<Descriptor>,
+    until: std::time::Instant,
+}
+
+impl Drop for Seen {
+    fn drop(&mut self) {
+        // Cancellation is one-way: a rejoin or replacement gets a new ticket.
+        self.ticket.store(false, Ordering::Release);
+    }
+}
+
+struct Request {
+    uuid: u128,
+    descriptor: Descriptor,
+    ticket: Arc<AtomicBool>,
+}
+
+impl Request {
+    fn is_current(&self) -> bool {
+        self.ticket.load(Ordering::Acquire)
+    }
+}
+
+struct Completed {
+    uuid: u128,
+    ticket: Arc<AtomicBool>,
+    result: Result<Loaded, String>,
 }
 
 fn cdn(value: &str) -> Option<String> {
@@ -194,7 +232,7 @@ fn normalize_skin(image: Texture) -> Texture {
 
 impl Loader {
     pub fn new() -> std::io::Result<Self> {
-        let (requests, inbox) = mpsc::sync_channel::<(u128, Descriptor)>(128);
+        let (requests, inbox) = mpsc::sync_channel::<Request>(128);
         let (send, results) = mpsc::sync_channel(128);
         std::thread::Builder::new()
             .name("Legacy skins".into())
@@ -205,18 +243,35 @@ impl Loader {
                     .timeout_read(Duration::from_secs(5))
                     .redirects(0)
                     .build();
-                for (uuid, request) in inbox {
-                    let result = fetch(&agent, &request.skin, true).map(|skin| Loaded {
-                        uuid,
+                for request in inbox {
+                    if !request.is_current() {
+                        continue;
+                    }
+                    let result = fetch(&agent, &request.descriptor.skin, true).map(|skin| Loaded {
+                        uuid: request.uuid,
                         skin,
-                        cape: request
-                            .cape
-                            .as_deref()
-                            .and_then(|url| fetch(&agent, url, false).ok()),
-                        slim: request.slim,
+                        cape: if request.is_current() {
+                            request
+                                .descriptor
+                                .cape
+                                .as_deref()
+                                .and_then(|url| fetch(&agent, url, false).ok())
+                        } else {
+                            None
+                        },
+                        slim: request.descriptor.slim,
                     });
-                    let result = result.map_err(|error| (uuid, error));
-                    if send.send(result).is_err() {
+                    if !request.is_current() {
+                        continue;
+                    }
+                    if send
+                        .send(Completed {
+                            uuid: request.uuid,
+                            ticket: request.ticket,
+                            result,
+                        })
+                        .is_err()
+                    {
                         break;
                     }
                 }
@@ -229,6 +284,32 @@ impl Loader {
             retry: Default::default(),
         })
     }
+    /// Retire every request from a finished world/connection. In-flight HTTP
+    /// remains bounded by its timeout; queued work is skipped by the worker.
+    pub fn reset(&mut self) {
+        self.seen.clear();
+        self.active.clear();
+        self.retry.clear();
+        while self.results.try_recv().is_ok() {}
+    }
+
+    pub fn poll_result(&mut self) -> Option<Result<Loaded, (u128, String)>> {
+        while let Ok(completed) = self.results.try_recv() {
+            if !self.active.contains(&completed.uuid)
+                || !self
+                    .seen
+                    .get(&completed.uuid)
+                    .is_some_and(|seen| Arc::ptr_eq(&seen.ticket, &completed.ticket))
+            {
+                continue;
+            }
+            if completed.result.is_err() {
+                self.failed(completed.uuid);
+            }
+            return Some(completed.result.map_err(|error| (completed.uuid, error)));
+        }
+        None
+    }
     pub fn retain(&mut self, uuids: impl Iterator<Item = u128>) {
         self.active.clear();
         self.active.extend(uuids);
@@ -239,36 +320,72 @@ impl Loader {
     pub fn is_active(&self, uuid: u128) -> bool {
         self.active.contains(&uuid)
     }
-    pub fn failed(&mut self, uuid: u128) {
-        self.seen.remove(&uuid);
-        self.retry
-            .insert(uuid, std::time::Instant::now() + Duration::from_secs(30));
+    fn failed(&mut self, uuid: u128) {
+        if let Some(seen) = self.seen.remove(&uuid) {
+            self.retry.insert(
+                uuid,
+                Backoff {
+                    profile: seen.profile.clone(),
+                    descriptor: seen.descriptor.clone(),
+                    until: std::time::Instant::now() + Duration::from_secs(30),
+                },
+            );
+        }
     }
     pub fn request(&mut self, uuid: u128, profile: &Arc<Profile>) {
-        if self
-            .retry
-            .get(&uuid)
-            .is_some_and(|at| *at > std::time::Instant::now())
-        {
+        if self.retry.get(&uuid).is_some_and(|old| {
+            (Arc::ptr_eq(&old.profile, profile) || old.profile == *profile)
+                && old.until > std::time::Instant::now()
+        }) {
             return;
         }
-        self.retry.remove(&uuid);
         if self.seen.len() >= 128 && !self.seen.contains_key(&uuid) {
             return;
         }
         if self
             .seen
             .get(&uuid)
-            .is_some_and(|old| Arc::ptr_eq(old, profile))
+            .is_some_and(|old| Arc::ptr_eq(&old.profile, profile) || old.profile == *profile)
         {
             return;
         }
-        let Some(request) = descriptor(profile) else {
-            self.seen.insert(uuid, profile.clone());
+        let descriptor = descriptor(profile);
+        // Heads and player-list entries can carry separate profile Arcs for
+        // the same texture. Do not continually cancel their shared download.
+        if self
+            .seen
+            .get(&uuid)
+            .is_some_and(|old| old.descriptor == descriptor)
+            || self.retry.get(&uuid).is_some_and(|old| {
+                old.descriptor == descriptor && old.until > std::time::Instant::now()
+            })
+        {
+            return;
+        }
+        self.retry.remove(&uuid);
+        // Invalidate the old identity even when the queue is full or the new
+        // profile has no texture. Its delayed result must never become current.
+        self.seen.remove(&uuid);
+        let ticket = Arc::new(AtomicBool::new(true));
+        let seen = Seen {
+            profile: profile.clone(),
+            descriptor: descriptor.clone(),
+            ticket: ticket.clone(),
+        };
+        let Some(descriptor) = descriptor else {
+            self.seen.insert(uuid, seen);
             return;
         };
-        if self.requests.try_send((uuid, request)).is_ok() {
-            self.seen.insert(uuid, profile.clone());
+        if self
+            .requests
+            .try_send(Request {
+                uuid,
+                descriptor,
+                ticket,
+            })
+            .is_ok()
+        {
+            self.seen.insert(uuid, seen);
         }
     }
 }
@@ -276,6 +393,188 @@ impl Loader {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    fn fixture(capacity: usize) -> (Loader, Receiver<Request>, SyncSender<Completed>) {
+        let (requests, inbox) = mpsc::sync_channel(capacity);
+        let (send, results) = mpsc::sync_channel(16);
+        (
+            Loader {
+                requests,
+                results,
+                seen: Default::default(),
+                active: Default::default(),
+                retry: Default::default(),
+            },
+            inbox,
+            send,
+        )
+    }
+
+    fn textured_profile(name: &str) -> Arc<Profile> {
+        let hash = name.bytes().fold(0u64, |value, byte| {
+            value.wrapping_mul(31).wrapping_add(u64::from(byte))
+        });
+        Arc::new(Profile {
+            name: name.into(),
+            properties: vec![horizon_protocol_47::player_list::Property {
+                name: "textures".into(),
+                value: STANDARD.encode(format!(
+                    r#"{{"textures":{{"SKIN":{{"url":"https://textures.minecraft.net/texture/{hash:064x}"}}}}}}"#,
+                )),
+                signature: None,
+            }],
+        })
+    }
+
+    fn completed(request: &Request, slim: bool) -> Completed {
+        Completed {
+            uuid: request.uuid,
+            ticket: request.ticket.clone(),
+            result: Ok(Loaded {
+                uuid: request.uuid,
+                skin: Texture {
+                    width: 1,
+                    height: 1,
+                    rgba: vec![255; 4],
+                },
+                cape: None,
+                slim,
+            }),
+        }
+    }
+
+    #[test]
+    fn stale_skin_cannot_replace_a_new_profile_for_the_same_uuid() {
+        let (mut loader, inbox, send) = fixture(4);
+        loader.retain(std::iter::once(1));
+        loader.request(1, &textured_profile("Before"));
+        let old = inbox.recv_timeout(Duration::from_secs(1)).unwrap();
+        loader.request(1, &textured_profile("After"));
+        let new = inbox.recv_timeout(Duration::from_secs(1)).unwrap();
+        assert!(!old.is_current());
+        assert!(send.send(completed(&old, false)).is_ok());
+        assert!(loader.poll_result().is_none());
+        assert!(send.send(completed(&new, true)).is_ok());
+        assert!(loader.poll_result().unwrap().unwrap().slim);
+        assert!(
+            send.send(Completed {
+                uuid: 1,
+                ticket: old.ticket,
+                result: Err("late failure".into())
+            })
+            .is_ok()
+        );
+        assert!(loader.poll_result().is_none());
+        assert!(!loader.retry.contains_key(&1));
+    }
+
+    #[test]
+    fn equivalent_head_profiles_share_requests_and_failure_backoff() {
+        let (mut loader, inbox, send) = fixture(4);
+        let profile = textured_profile("Player");
+        let mut head = profile.as_ref().clone();
+        head.name = "Head alias".into();
+        let head = Arc::new(head);
+        loader.retain(std::iter::once(1));
+        loader.request(1, &profile);
+        let request = inbox.recv_timeout(Duration::from_secs(1)).unwrap();
+        loader.request(1, &head);
+        assert!(inbox.try_recv().is_err());
+        assert!(request.is_current());
+        assert!(
+            send.send(Completed {
+                uuid: 1,
+                ticket: request.ticket,
+                result: Err("failed".into()),
+            })
+            .is_ok()
+        );
+        assert!(loader.poll_result().unwrap().is_err());
+        loader.request(1, &head);
+        assert!(inbox.try_recv().is_err());
+        loader.request(1, &textured_profile("A different texture"));
+        assert!(inbox.try_recv().is_ok());
+    }
+
+    #[test]
+    fn reset_and_rejoin_retire_old_requests_even_with_the_same_profile_arc() {
+        let (mut loader, inbox, send) = fixture(4);
+        let profile = textured_profile("Returning");
+        loader.retain(std::iter::once(1));
+        loader.request(1, &profile);
+        let old = inbox.recv_timeout(Duration::from_secs(1)).unwrap();
+        assert!(old.is_current());
+        loader.reset();
+        assert!(!old.is_current());
+        assert!(!loader.is_active(1));
+        loader.retain(std::iter::once(1));
+        loader.request(1, &profile);
+        let new = inbox.recv_timeout(Duration::from_secs(1)).unwrap();
+        assert!(new.is_current());
+        assert!(send.send(completed(&old, false)).is_ok());
+        assert!(loader.poll_result().is_none());
+        assert!(send.send(completed(&new, true)).is_ok());
+        assert!(loader.poll_result().unwrap().unwrap().slim);
+
+        // A temporary removal within one world must also retire its request.
+        loader.retain(std::iter::empty());
+        assert!(!new.is_current());
+        loader.retain(std::iter::once(1));
+        loader.request(1, &profile);
+        let rejoined = inbox.recv_timeout(Duration::from_secs(1)).unwrap();
+        assert!(send.send(completed(&new, false)).is_ok());
+        assert!(loader.poll_result().is_none());
+        assert!(send.send(completed(&rejoined, true)).is_ok());
+        assert!(loader.poll_result().unwrap().unwrap().slim);
+    }
+
+    #[test]
+    fn replacement_without_textures_or_queue_space_rejects_the_old_skin() {
+        let (mut loader, inbox, send) = fixture(1);
+        loader.retain([1, 2].into_iter());
+        loader.request(1, &textured_profile("Old"));
+        let old = inbox.recv_timeout(Duration::from_secs(1)).unwrap();
+        loader.request(2, &textured_profile("Queue occupant"));
+        let replacement = textured_profile("New");
+        loader.request(1, &replacement);
+        assert!(send.send(completed(&old, false)).is_ok());
+        assert!(loader.poll_result().is_none());
+        let _ = inbox.recv_timeout(Duration::from_secs(1)).unwrap();
+        loader.request(1, &replacement);
+        let new = inbox.recv_timeout(Duration::from_secs(1)).unwrap();
+        loader.request(
+            1,
+            &Arc::new(Profile {
+                name: "No texture".into(),
+                properties: vec![],
+            }),
+        );
+        assert!(send.send(completed(&new, false)).is_ok());
+        assert!(loader.poll_result().is_none());
+    }
+
+    #[test]
+    fn only_the_current_failure_backs_off_and_a_changed_profile_can_retry() {
+        let (mut loader, inbox, send) = fixture(2);
+        let profile = textured_profile("First");
+        loader.retain(std::iter::once(1));
+        loader.request(1, &profile);
+        let request = inbox.recv_timeout(Duration::from_secs(1)).unwrap();
+        assert!(
+            send.send(Completed {
+                uuid: 1,
+                ticket: request.ticket,
+                result: Err("failed".into())
+            })
+            .is_ok()
+        );
+        assert!(loader.poll_result().unwrap().is_err());
+        assert!(loader.retry.contains_key(&1));
+        loader.request(1, &profile);
+        assert!(inbox.try_recv().is_err());
+        loader.request(1, &textured_profile("Changed"));
+        assert_eq!(inbox.try_recv().unwrap().uuid, 1);
+    }
 
     #[test]
     fn profile_lookups_keep_the_textures_property() {

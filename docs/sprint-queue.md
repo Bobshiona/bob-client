@@ -199,6 +199,9 @@ pixel-identical. Visible Vsync model measurements are inconclusive; no input lat
 - [x] Heart symbols and bold formatting on Hypixel nametags and holograms. (HANDOFF 99)
 - [x] Tab-list health objectives as hearts. (HANDOFF 100; the change blink is open)
 - [ ] Full chunk, entity and skin-cache cleanup on every lobby or server transfer.
+      Background draft HANDOFF 111 fences obsolete skin downloads and failures; CPU checks
+      pass. Mesh world-generation fencing and world-epoch render cleanup remain open.
+      Full graphics/reference/performance validation is pending; the draft is not pushed.
 
 ## Phase 3: Complete vanilla ESC menu, every option, function keys
 

@@ -503,7 +503,7 @@ impl Renderer {
         for head in heads {
             self.skin_loader.request(head.uuid, &head.profile);
         }
-        while let Ok(result) = self.skin_loader.results.try_recv() {
+        while let Some(result) = self.skin_loader.poll_result() {
             match result {
                 Ok(loaded) => {
                     if !self.skin_loader.is_active(loaded.uuid) {
@@ -533,8 +533,7 @@ impl Renderer {
                         self.skin_images.insert(loaded.uuid, loaded);
                     }
                 }
-                Err((uuid, error)) => {
-                    self.skin_loader.failed(uuid);
+                Err((_, error)) => {
                     eprintln!("SKIN_LOAD_FAILED {error}");
                 }
             }
@@ -804,7 +803,7 @@ impl Renderer {
         self.pose = PositionLook::default();
         self.skins.clear();
         self.skin_images.clear();
-        self.skin_loader.retain(std::iter::empty());
+        self.skin_loader.reset();
         if let Some(scene) = &mut self.scene {
             scene.clear_world();
             scene.set_camera(&self.queue, &self.world_config, self.pose, self.fov);

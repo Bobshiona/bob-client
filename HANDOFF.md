@@ -3505,3 +3505,39 @@ p99 -0.10%; flyover frame p50 -3.99%, CPU p99
 12.4.
 Gate: 366 scoped tests, 13 trace-tool tests, 7 Python gate tests,
 VANILLA_189_REFERENCE_GATE_PASS, WATCHDOG_PASS packets=238 windows=2.
+
+## 111. Background correctness pass: skin completion ownership (draft, not pushed)
+
+Parent: 259c376810 (Claude's Entity Shadows checkpoint). Work branch:
+codex/nov30-correctness. The owner waived feature freeze on November 30 but is using the
+laptop: no mouse/screen control, game windows, captures or graphics benchmarks this pass.
+The older native-facing checkout and its dirty work remain untouched.
+
+- Each asynchronous skin request owns a unique cancellation ticket. Removing a player,
+  replacing its texture descriptor, or resetting the loader retires the old ticket. The worker
+  skips cancelled queued requests and discards obsolete completions; an in-flight HTTP call
+  still has its existing bounded timeout.
+- Only the currently registered ticket for an active UUID can upload a skin/cape or establish
+  retry backoff. A late failure cannot remove a newer request or delay its replacement.
+- Equivalent player/head texture descriptors share the pending request and backoff even with
+  separate profile Arcs or names, avoiding continual cancellation of the same download.
+- Renderer.clear_world now resets the loader's requests, retry state and completed queue as
+  well as its existing skin bindings/images. World/respawn packet semantics are unchanged.
+
+Four regressions reproduced the old completion-acceptance failure before the fix. Seven skin
+tests now pass (five new), without HTTP or GPU use. The CPU-only suite passes 382 tests across
+the 1.8.9 client/protocol/auth/world/assets/physics/platform/threads/trace packages; 13 tests
+are ignored, not counted as passes. Seven Python benchmark-loader tests, formatting, strict
+Clippy in default and alloc-count modes, layer/public-tree and added-line privacy checks pass.
+The ARM64 default release build also passes; its binary and SHA-256 are sealed in the private
+November 30 validation directory outside this repository. Final documentation scans pass.
+
+Not a release seal: owned-jar/Metal ignored tests, managed vanilla reference gate, Watchdog,
+inspected captures and three paired performance runs remain required before
+pushing. They were deliberately not launched while the owner uses the laptop. No FPS/latency
+or complete lobby-transfer-cleanup claim is made.
+
+Exact next correctness task: fence mesh jobs/results by world generation, then clear render
+and skin state on a changed world_epoch. App currently resets only particles for that epoch;
+MeshUpdate carries origin but no world generation. Clearing the renderer alone can let an
+old queued mesh repopulate it. Preserve vanilla's same-dimension respawn world retention.
