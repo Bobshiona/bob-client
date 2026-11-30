@@ -3439,3 +3439,37 @@ far off) overlapped other work on the machine, the other two were +4.8% and -12.
 OFF removes the draw entirely.
 Gate: 364 scoped tests, 13 trace-tool tests, 7 Python gate tests,
 VANILLA_189_REFERENCE_GATE_PASS, WATCHDOG_PASS packets=238 windows=2.
+
+## 109. Video Settings page; Options as GuiOptions
+
+Previous commit: f67c40229c.
+
+- Options now follows `GuiOptions.initGui` (checked against `axn`): FOV at height/6 - 12 with
+  Menu Style where Difficulty sits, then Skin Customization / Super Secret Settings, Music &
+  Sounds / Broadcast Settings, Video Settings / Controls, Language / Chat Settings, Resource
+  Packs / Snooper Settings from height/6 + 42, Done at height/6 + 168. Screens this client
+  does not have are drawn disabled. Sensitivity stays on Controls (as in vanilla) and on the
+  glass Options sheet.
+- Video Settings follows `GuiVideoSettings` (`ayb`): the title at y 5, a GuiOptionsRowList
+  from y 32 in slots of 25 over the dirt list background between dirt bands, Done at
+  height - 27. Options in vanilla's order, those this client has: Graphics, Render Distance,
+  Max Framerate (this client's caps: VSync, 60 to 360, Unlimited), View Bobbing, GUI Scale,
+  Brightness (a free slider, labelled with vanilla's truncation), Clouds, Particles,
+  Fullscreen, Mipmap Levels (snaps to whole levels), then Render Scale. Not yet there:
+  Smooth Lighting, 3D Anaglyph, VSync as its own switch, Alternate Blocks, VBOs, Entity
+  Shadows.
+- The glass menu has the same split: Options keeps FOV, Sensitivity, Menu Style and an Open
+  button for Video Settings. A glass list too long for the window at the minimum row height
+  splits into two columns on a wider sheet.
+- `--smoke-video-settings` opens it for captures. Captures: vanilla Options, vanilla Video
+  Settings, glass Options and glass Video Settings at 960x600.
+
+Regressions: both layouts' rectangles, every new control's effect, Escape and Done back to
+Options, labels (Brightness +50% / Bright, Mipmap OFF), sheets fitting at 640x480 to
+2880x1864 including Video and Chat.
+
+Benchmarks: 3-pair trace A/B against 108's build: lobby frame p50 +1.62%, CPU
+p99 +3.26%; flyover frame p50 +2.40%, CPU p99
+-1.16%. BENCH_REGRESSION=0. (Menus only; no world-path change.)
+Gate: 364 scoped tests, 13 trace-tool tests, 7 Python gate tests,
+VANILLA_189_REFERENCE_GATE_PASS, WATCHDOG_PASS packets=238 windows=2.
