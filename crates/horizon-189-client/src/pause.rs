@@ -33,6 +33,8 @@ enum Page {
     Skin,
     /// `GuiControls`.
     Controls,
+    /// `GuiScreenChatOptions`.
+    Chat,
 }
 
 /// What a click asked the app to do.
@@ -48,6 +50,8 @@ pub enum Click {
     Packs,
     /// A skin part was toggled: save and tell the server (C15).
     SkinParts,
+    /// Chat visibility or colours changed: save and tell the server (C15).
+    ChatSettings,
     /// Open Resource Pack Folder.
     OpenFolder,
     Nothing,
@@ -145,6 +149,10 @@ enum Target {
     SkinCustomization,
     /// Controls...
     Controls,
+    /// Chat Settings...
+    ChatSettings,
+    /// One of `GuiScreenChatOptions`' ten, by index in `CHAT_OPTIONS`.
+    ChatOption(u8),
     /// An `EnumPlayerModelParts` toggle, by bit.
     SkinPart(u8),
     /// A vanilla button this client has nothing behind (translation key).
@@ -200,6 +208,7 @@ fn vanilla_geometry(page: Page, layout: Layout) -> Geometry {
                 Target::Sounds,
                 Target::SkinCustomization,
                 Target::Controls,
+                Target::ChatSettings,
             ];
             for (i, target) in rows.into_iter().enumerate() {
                 let i = i as i32;
@@ -209,6 +218,17 @@ fn vanilla_geometry(page: Page, layout: Layout) -> Geometry {
                 ));
             }
             targets.push((Target::Done, rect(w / 2 - 100, h / 6 + 168, 200)));
+        }
+        Page::Chat => {
+            // GuiScreenChatOptions: ten options two by two, Done below.
+            for option in 0..10u8 {
+                let i = i32::from(option);
+                targets.push((
+                    Target::ChatOption(option),
+                    rect(w / 2 - 155 + i % 2 * 160, h / 6 + 24 * (i >> 1), 150),
+                ));
+            }
+            targets.push((Target::Done, rect(w / 2 - 100, h / 6 + 120, 200)));
         }
         Page::Skin => {
             // GuiCustomizeSkin: the seven parts two by two, Done below.
@@ -256,9 +276,11 @@ fn geometry(page: Page, layout: Layout, vanilla: bool) -> Geometry {
         return vanilla_geometry(page, layout);
     }
     match page {
-        Page::Settings | Page::Sounds | Page::Skin => {
+        Page::Settings | Page::Sounds | Page::Skin | Page::Chat => {
             let rows: Vec<Target> = if page == Page::Sounds {
                 (0..9).map(Target::Volume).collect()
+            } else if page == Page::Chat {
+                (0..10).map(Target::ChatOption).collect()
             } else if page == Page::Skin {
                 (0..7).map(Target::SkinPart).collect()
             } else {
@@ -292,7 +314,12 @@ fn geometry(page: Page, layout: Layout, vanilla: bool) -> Geometry {
                     Target::Slider(_) | Target::Volume(_) => {
                         [sheet[2] - PAD - TRACK, y + 4.0, sheet[2] - PAD, y + 18.0]
                     }
-                    Target::GuiScale => [sheet[2] - PAD - 70.0, y + 2.0, sheet[2] - PAD, y + 20.0],
+                    Target::ChatOption(option) if chat_slider(option) => {
+                        [sheet[2] - PAD - TRACK, y + 4.0, sheet[2] - PAD, y + 18.0]
+                    }
+                    Target::GuiScale | Target::ChatOption(0) => {
+                        [sheet[2] - PAD - 70.0, y + 2.0, sheet[2] - PAD, y + 20.0]
+                    }
                     _ => [sheet[2] - PAD - 18.0, y + 5.0, sheet[2] - PAD, y + 16.0],
                 };
                 targets.push((target, rect));
@@ -312,6 +339,7 @@ fn geometry(page: Page, layout: Layout, vanilla: bool) -> Geometry {
                     Target::Sounds,
                     Target::SkinCustomization,
                     Target::Controls,
+                    Target::ChatSettings,
                     Target::Done,
                 ];
                 let gap = 6.0;
@@ -365,6 +393,8 @@ pub struct Pause {
     drag: Option<Slider>,
     /// The sound level slider being dragged.
     drag_volume: Option<u8>,
+    /// The chat slider being dragged.
+    drag_chat: Option<u8>,
     /// The second option leaves for the launcher rather than quitting.
     pub leave_to_launcher: bool,
 }
@@ -383,6 +413,12 @@ impl Pause {
     pub fn open_settings(&mut self) {
         self.page = Page::Settings;
         self.shown = 0.0;
+    }
+
+    /// Straight to Chat Settings (validation captures).
+    pub fn open_chat_settings(&mut self) {
+        self.page = Page::Chat;
+        self.shown = 1.0;
     }
 
     /// Straight to Controls (validation captures).
@@ -426,7 +462,7 @@ impl Pause {
         self.drag = None;
         self.drag_volume = None;
         self.page = match self.page {
-            Page::Packs | Page::Sounds | Page::Skin | Page::Controls => Page::Settings,
+            Page::Packs | Page::Sounds | Page::Skin | Page::Controls | Page::Chat => Page::Settings,
             Page::Settings => Page::Menu,
             _ => Page::Closed,
         };
@@ -548,7 +584,7 @@ impl Pause {
                 Click::Leave
             }
             Target::Done => {
-                self.page = if matches!(self.page, Page::Sounds | Page::Skin) {
+                self.page = if matches!(self.page, Page::Sounds | Page::Skin | Page::Chat) {
                     Page::Settings
                 } else {
                     Page::Menu
@@ -562,6 +598,25 @@ impl Pause {
             Target::SkinCustomization => {
                 self.page = Page::Skin;
                 Click::Nothing
+            }
+            Target::ChatSettings => {
+                self.page = Page::Chat;
+                Click::Nothing
+            }
+            Target::ChatOption(option) if chat_slider(option) => {
+                self.drag_chat = Some(option);
+                self.moved(layout, mouse, settings)
+            }
+            Target::ChatOption(option) => {
+                let chat = &mut settings.chat;
+                match option {
+                    0 => chat.visibility = (chat.visibility + 1) % 3,
+                    1 => chat.colors = !chat.colors,
+                    2 => chat.links = !chat.links,
+                    4 => chat.links_prompt = !chat.links_prompt,
+                    _ => chat.reduced_debug = !chat.reduced_debug,
+                }
+                Click::ChatSettings
             }
             Target::Controls => {
                 self.page = Page::Controls;
@@ -612,6 +667,27 @@ impl Pause {
     pub fn moved(&mut self, layout: Layout, mouse: (f32, f32), settings: &mut Settings) -> Click {
         if let Some(category) = self.drag_volume {
             return self.moved_volume(layout, mouse, settings, category);
+        }
+        if let Some(option) = self.drag_chat {
+            let vanilla = settings.toggles.vanilla_menu;
+            let g = geometry(self.page, layout, vanilla);
+            let target = Target::ChatOption(option);
+            let Some(&(_, rect)) = g.targets.iter().find(|(t, _)| *t == target) else {
+                return Click::Nothing;
+            };
+            let t = if vanilla {
+                (mouse.0 - (rect[0] + 4.0)) / (rect[2] - rect[0] - 8.0)
+            } else {
+                (mouse.0 - rect[0]) / (rect[2] - rect[0])
+            };
+            let value = chat_value(&mut settings.chat, option);
+            let before = *value;
+            *value = t.clamp(0.0, 1.0);
+            return if *value == before {
+                Click::Nothing
+            } else {
+                Click::Changed
+            };
         }
         if let Some(screen) = self.controls.as_mut().filter(|s| s.dragging) {
             return match screen.drag(layout, mouse, settings) {
@@ -674,6 +750,7 @@ impl Pause {
     /// True when a slider drag ended (save now).
     pub fn release(&mut self) -> bool {
         let volume = self.drag_volume.take().is_some()
+            | self.drag_chat.take().is_some()
             | self
                 .controls
                 .as_mut()
@@ -718,6 +795,7 @@ impl Pause {
             Page::Settings => translate("options.title"),
             Page::Sounds => translate("options.sounds.title"),
             Page::Skin => translate("options.skinCustomisation.title"),
+            Page::Chat => translate("options.chat.title"),
             _ => translate("menu.game"),
         };
         canvas.system_text(
@@ -765,6 +843,29 @@ impl Pause {
                 Target::Sounds => button(canvas, rect, "Sounds", hover, false, e),
                 Target::SkinCustomization => button(canvas, rect, "Skin", hover, false, e),
                 Target::Controls => button(canvas, rect, "Keys", hover, false, e),
+                Target::ChatSettings => button(canvas, rect, "Chat", hover, false, e),
+                Target::ChatOption(option) => {
+                    let label = chat_label(&settings.chat, option, &translate);
+                    let chat = settings.chat;
+                    if chat_slider(option) {
+                        let value = *chat_value(&mut settings.chat.clone(), option);
+                        glass_slider(canvas, g.sheet[0], rect, &label, value, e);
+                    } else if option == 0 {
+                        let (name, value) = label.split_once(": ").unwrap_or((&label, ""));
+                        row_label(canvas, g.sheet[0] + PAD, rect, name, e);
+                        button(canvas, rect, value, hover, false, e);
+                    } else {
+                        let name = label.split_once(": ").map_or(label.as_str(), |(n, _)| n);
+                        row_label(canvas, g.sheet[0] + PAD, rect, name, e);
+                        let on = match option {
+                            1 => chat.colors,
+                            2 => chat.links,
+                            4 => chat.links_prompt,
+                            _ => chat.reduced_debug,
+                        };
+                        switch(canvas, rect[0], rect[1], if on { 1.0 } else { 0.0 }, e);
+                    }
+                }
                 Target::SkinPart(part) => {
                     let label = translate(&format!(
                         "options.modelPart.{}",
@@ -829,6 +930,7 @@ impl Pause {
             Page::Settings => (translate("options.title"), 15.0),
             Page::Sounds => (translate("options.sounds.title"), 15.0),
             Page::Skin => (translate("options.skinCustomisation.title"), 20.0),
+            Page::Chat => (translate("options.chat.title"), 20.0),
             _ => (translate("menu.game"), 40.0),
         };
         let (gw, _) = gui_size(canvas.layout);
@@ -892,6 +994,19 @@ impl Pause {
                 Target::Sounds => translate("options.sounds"),
                 Target::SkinCustomization => translate("options.skinCustomisation"),
                 Target::Controls => translate("options.controls"),
+                Target::ChatSettings => {
+                    translate("options.chat.title")
+                        .trim_end_matches('.')
+                        .to_owned()
+                        + "..."
+                }
+                Target::ChatOption(option) if chat_slider(option) => {
+                    let text = chat_label(&settings.chat, option, &translate);
+                    let value = *chat_value(&mut settings.chat.clone(), option);
+                    vanilla_slider(canvas, size, value, &text, hover);
+                    continue;
+                }
+                Target::ChatOption(option) => chat_label(&settings.chat, option, &translate),
                 Target::SkinPart(part) => format!(
                     "{}: {}",
                     translate(&format!(
@@ -975,6 +1090,66 @@ fn volume_label(settings: &Settings, category: u8, translate: &dyn Fn(&str) -> S
         format!("{}%", (level * 100.0) as i32)
     };
     format!("{}: {value}", translate(&format!("soundCategory.{name}")))
+}
+
+/// `GuiScreenChatOptions`' options in order; 3, 5, 6, 7 and 8 slide.
+fn chat_slider(option: u8) -> bool {
+    matches!(option, 3 | 5..=8)
+}
+
+/// The value a chat slider moves.
+fn chat_value(chat: &mut crate::settings::ChatOptions, option: u8) -> &mut f32 {
+    match option {
+        3 => &mut chat.opacity,
+        5 => &mut chat.scale,
+        6 => &mut chat.focused,
+        7 => &mut chat.unfocused,
+        _ => &mut chat.width,
+    }
+}
+
+/// `GameSettings.getKeyBinding` for the chat options.
+fn chat_label(
+    chat: &crate::settings::ChatOptions,
+    option: u8,
+    translate: &dyn Fn(&str) -> String,
+) -> String {
+    let on_off = |on: bool| translate(if on { "options.on" } else { "options.off" });
+    let named = |key: &str, value: String| format!("{}: {value}", translate(key));
+    let height = |f: f32| format!("{}px", (f * 160.0 + 20.0).floor() as i32);
+    match option {
+        0 => named(
+            "options.chat.visibility",
+            translate(match chat.visibility {
+                0 => "options.chat.visibility.full",
+                1 => "options.chat.visibility.system",
+                _ => "options.chat.visibility.hidden",
+            }),
+        ),
+        1 => named("options.chat.color", on_off(chat.colors)),
+        2 => named("options.chat.links", on_off(chat.links)),
+        3 => named(
+            "options.chat.opacity",
+            if chat.opacity <= 0.0 {
+                translate("options.off")
+            } else {
+                format!("{}%", (chat.opacity * 90.0 + 10.0) as i32)
+            },
+        ),
+        4 => named("options.chat.links.prompt", on_off(chat.links_prompt)),
+        5 => named(
+            "options.chat.scale",
+            if chat.scale <= 0.0 {
+                translate("options.off")
+            } else {
+                format!("{}%", (chat.scale * 100.0) as i32)
+            },
+        ),
+        6 => named("options.chat.height.focused", height(chat.focused)),
+        7 => named("options.chat.height.unfocused", height(chat.unfocused)),
+        8 => named("options.chat.width", format!("{}px", chat.box_width())),
+        _ => named("options.reducedDebugInfo", on_off(chat.reduced_debug)),
+    }
 }
 
 /// `EnumPlayerModelParts` by bit, as their translation keys name them.
@@ -1295,5 +1470,58 @@ mod tests {
             .unwrap()
             .1;
         assert!(skin[0] >= glass.sheet[0] && skin[2] <= glass.sheet[2]);
+    }
+
+    #[test]
+    fn chat_settings_follow_gui_screen_chat_options() {
+        let layout = Layout::new((854, 480), 1.0, 2);
+        let mut settings = Settings::default();
+        settings.toggles.vanilla_menu = true;
+        let mut pause = Pause::default();
+        pause.open_settings();
+        let g = geometry(Page::Settings, layout, true);
+        let chat = g
+            .targets
+            .iter()
+            .find(|(t, _)| *t == Target::ChatSettings)
+            .unwrap()
+            .1;
+        pause.press(layout, centre(chat), &mut settings);
+        assert_eq!(pause.page, Page::Chat);
+        let g = geometry(Page::Chat, layout, true);
+        let at = |t: Target| g.targets.iter().find(|(x, _)| *x == t).unwrap().1;
+        assert_eq!(at(Target::ChatOption(0)), [58.0, 40.0, 208.0, 60.0]);
+        assert_eq!(at(Target::ChatOption(9)), [218.0, 136.0, 368.0, 156.0]);
+        assert_eq!(at(Target::Done), [113.0, 160.0, 313.0, 180.0]);
+        // Visibility cycles Shown, Commands Only, Hidden.
+        let words = |key: &str| key.to_owned();
+        assert_eq!(
+            chat_label(&settings.chat, 0, &words),
+            "options.chat.visibility: options.chat.visibility.full"
+        );
+        let visibility = at(Target::ChatOption(0));
+        assert_eq!(
+            pause.press(layout, centre(visibility), &mut settings),
+            Click::ChatSettings
+        );
+        assert_eq!(settings.chat.visibility, 1);
+        // Width at its left end: 40 pixels.
+        let width = at(Target::ChatOption(8));
+        pause.press(layout, (width[0] + 4.0, width[1] + 5.0), &mut settings);
+        assert_eq!(settings.chat.box_width(), 40);
+        assert_eq!(
+            chat_label(&settings.chat, 8, &words),
+            "options.chat.width: 40px"
+        );
+        assert!(pause.release());
+        // The default unfocused height is vanilla's 90 pixels, ten lines.
+        let d = crate::settings::ChatOptions::default();
+        assert_eq!(
+            chat_label(&d, 7, &words),
+            "options.chat.height.unfocused: 90px"
+        );
+        assert_eq!((d.lines(false), d.lines(true)), (10, 20));
+        let back = Settings::parse(&settings.to_json());
+        assert_eq!(back.chat, settings.chat);
     }
 }

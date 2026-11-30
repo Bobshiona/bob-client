@@ -151,6 +151,7 @@ struct App {
     smoke_sounds: bool,
     smoke_skin: bool,
     smoke_controls: bool,
+    smoke_chat_settings: bool,
     smoke_packs: bool,
     smoke_pack_reload: bool,
     smoke_pause: bool,
@@ -297,6 +298,7 @@ impl App {
             eprintln!("NETWORK_RECONNECTING");
             let mut config = config;
             config.skin_parts = self.settings.skin_parts;
+            config.chat = (self.settings.chat.visibility, self.settings.chat.colors);
             match network::Network::start(config, registry) {
                 Ok(network) => self.network = Some(network),
                 Err(error) => self.disconnected(event_loop, error.to_string()),
@@ -355,6 +357,14 @@ impl App {
                 self.save_settings();
             }
             pause::Click::Mods => self.menu.toggle(),
+            pause::Click::ChatSettings => {
+                self.save_settings();
+                if let Some(network) = &self.network
+                    && let Ok(mut shared) = network.shared.lock()
+                {
+                    shared.chat = Some((self.settings.chat.visibility, self.settings.chat.colors));
+                }
+            }
             pause::Click::SkinParts => {
                 self.save_settings();
                 if let Some(network) = &self.network
@@ -622,6 +632,7 @@ impl App {
             && !self.menu.active()
             && self.network.is_some()
             && (chat_key || command_key)
+            && self.settings.chat.visibility != 2
             && !self.modifiers.super_key()
         {
             self.open_chat(if command_key && !chat_key { "/" } else { "" });
@@ -1372,6 +1383,7 @@ impl ApplicationHandler for App {
                 renderer.set_render_scale(self.settings.video.render_scale);
                 if let Some(mut config) = self.server.clone() {
                     config.skin_parts = self.settings.skin_parts;
+                    config.chat = (self.settings.chat.visibility, self.settings.chat.colors);
                     let Some(registry) = renderer.registry.clone() else {
                         self.fail(event_loop, "Connected viewport requires owned assets");
                         return;
@@ -1652,6 +1664,7 @@ impl ApplicationHandler for App {
                 }
                 let registry = self.renderer.as_ref().and_then(|r| r.registry.clone());
                 if let (Some(snapshot), Some(registry)) = (&snapshot, &registry) {
+                    self.chat.options = self.settings.chat;
                     for event in &snapshot.inbox {
                         match event {
                             network::ChatEvent::Message(message) => {
@@ -1894,8 +1907,9 @@ impl ApplicationHandler for App {
                         let first_person = self.view.perspective == 0;
                         renderer.names = world_gui;
                         // `doRenderEntity` skips the debug box when debug info is reduced.
-                        renderer.hitboxes = self.view.hitboxes
-                            && !snapshot.as_ref().is_some_and(|s| s.reduced_debug);
+                        let reduced = self.settings.chat.reduced_debug
+                            || snapshot.as_ref().is_some_and(|s| s.reduced_debug);
+                        renderer.hitboxes = self.view.hitboxes && !reduced;
                         renderer.own_body = snapshot
                             .as_ref()
                             .filter(|s| !first_person && s.game_mode != 3)
@@ -2128,7 +2142,8 @@ impl ApplicationHandler for App {
                                     pitch: pose.pitch,
                                     here,
                                     looking_at,
-                                    reduced: snapshot.reduced_debug,
+                                    reduced: snapshot.reduced_debug
+                                        || self.settings.chat.reduced_debug,
                                     build: updater::BUILD.unwrap_or("dev"),
                                     cpu: &cpu,
                                     display,
@@ -2516,6 +2531,9 @@ impl ApplicationHandler for App {
         if positioned && std::mem::take(&mut self.smoke_controls) {
             self.pause.open_controls();
         }
+        if positioned && std::mem::take(&mut self.smoke_chat_settings) {
+            self.pause.open_chat_settings();
+        }
         if positioned && std::mem::take(&mut self.smoke_packs) {
             self.pause.open_packs(&self.settings);
         }
@@ -2776,6 +2794,7 @@ fn main() -> Result<(), Box<dyn Error>> {
         smoke_sounds: options.smoke_sounds,
         smoke_skin: options.smoke_skin,
         smoke_controls: options.smoke_controls,
+        smoke_chat_settings: options.smoke_chat_settings,
         smoke_packs: options.smoke_packs,
         smoke_pack_reload: options.smoke_pack_reload,
         smoke_pause: options.smoke_pause,

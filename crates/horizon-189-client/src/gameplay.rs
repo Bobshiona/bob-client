@@ -1807,6 +1807,7 @@ mod tests {
                 autopilot_fly: false,
                 view_distance: 2,
                 skin_parts: 0x7f,
+                chat: (0, true),
             },
             registry,
         )

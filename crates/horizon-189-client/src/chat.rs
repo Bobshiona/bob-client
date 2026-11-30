@@ -10,14 +10,8 @@ use horizon_protocol_47::{
 use std::{collections::VecDeque, sync::Arc};
 use winit::keyboard::{KeyCode, ModifiersState};
 
-/// `getChatWidth` at the default chat width of 1.0.
-const WIDTH: i32 = 320;
 const MAX_LINES: usize = 100;
 const MAX_HISTORY: usize = 100;
-/// `getLineCount`: unfocused (height 90) and focused (height 180) lines.
-const UNFOCUSED_LINES: usize = 10;
-const FOCUSED_LINES: usize = 20;
-
 struct Line {
     text: String,
     tags: Vec<u16>,
@@ -44,6 +38,8 @@ pub enum Request {
 
 #[derive(Default)]
 pub struct Chat {
+    /// Chat Settings, as the window last set them.
+    pub options: crate::settings::ChatOptions,
     lines: VecDeque<Line>,
     sent: Vec<String>,
     pub open: bool,
@@ -66,12 +62,37 @@ fn allowed(c: char) -> bool {
     c != '§' && c >= ' ' && c != '\u{7f}'
 }
 
+/// The text and its tags without `§` codes (Colors off).
+fn without_codes(text: &str, tags: &[u16]) -> (String, Vec<u16>) {
+    let (mut out, mut kept) = (String::new(), Vec::new());
+    let mut chars = text
+        .chars()
+        .zip(tags.iter().copied().chain(std::iter::repeat(0)));
+    while let Some((c, tag)) = chars.next() {
+        if c == '§' {
+            chars.next();
+            continue;
+        }
+        out.push(c);
+        kept.push(tag);
+    }
+    (out, kept)
+}
+
 impl Chat {
     /// `setChatLine`: wrap at the chat width, newest first, keep 100 lines.
     pub fn receive(&mut self, res: &Resources, message: &Formatted, tick: f64) {
         eprintln!("[CHAT] {}", strip(&message.text));
         let events = Arc::new(message.events.clone());
-        for (text, tags) in res.wrap(&message.text, &message.tags, WIDTH) {
+        // setChatLine wraps at getChatWidth / getChatScale; without Colors
+        // the formatting codes go (GuiUtilRenderComponents).
+        let width = (self.options.box_width() as f32 / self.options.scale.max(0.01)).floor() as i32;
+        let (text, tags) = if self.options.colors {
+            (message.text.clone(), message.tags.clone())
+        } else {
+            without_codes(&message.text, &message.tags)
+        };
+        for (text, tags) in res.wrap(&text, &tags, width) {
             if self.open && self.scroll > 0 {
                 self.scrolled = true;
                 self.scroll_by(1);
@@ -122,12 +143,9 @@ impl Chat {
         self.scrolled = false;
     }
 
+    /// `getLineCount`: the focused or unfocused height in lines.
     fn line_count(&self) -> usize {
-        if self.open {
-            FOCUSED_LINES
-        } else {
-            UNFOCUSED_LINES
-        }
+        self.options.lines(self.open)
     }
 
     /// `GuiNewChat.scroll`.
@@ -295,8 +313,8 @@ impl Chat {
             KeyCode::Tab => return self.complete(),
             KeyCode::ArrowUp => self.recall(-1),
             KeyCode::ArrowDown => self.recall(1),
-            KeyCode::PageUp => self.scroll_by(FOCUSED_LINES as i32 - 1),
-            KeyCode::PageDown => self.scroll_by(-(FOCUSED_LINES as i32 - 1)),
+            KeyCode::PageUp => self.scroll_by(self.line_count() as i32 - 1),
+            KeyCode::PageDown => self.scroll_by(-(self.line_count() as i32 - 1)),
             KeyCode::Backspace => {
                 let to = if line {
                     0
@@ -420,9 +438,11 @@ impl Chat {
         if !self.open {
             return None;
         }
-        let x = mouse.0 - 3.0;
-        let y = height - mouse.1 - 27.0;
-        if x < 0.0 || y < 0.0 || x > WIDTH as f32 {
+        let scale = self.options.scale.max(0.01);
+        let x = ((mouse.0 - 3.0) / scale).floor();
+        let y = ((height - mouse.1 - 27.0) / scale).floor();
+        let width = (self.options.box_width() as f32 / scale).floor();
+        if x < 0.0 || y < 0.0 || x > width {
             return None;
         }
         let shown = self.line_count().min(self.lines.len());
@@ -463,6 +483,8 @@ impl Chat {
                 self.set_text(&text);
                 Request::None
             }
+            // Web Links off: links do nothing (handleComponentClick).
+            Click::OpenUrl(_) if !self.options.links => Request::None,
             Click::OpenUrl(url) => Request::Copy(url),
         }
     }
@@ -480,6 +502,16 @@ impl Chat {
     pub fn draw(&mut self, canvas: &mut Canvas<'_>, tick: f64, mouse: (f32, f32)) {
         let (w, h) = (canvas.layout.width, canvas.layout.height);
         let base = h - 28.0;
+        // drawChat: Hidden draws nothing; the lines draw from (2, base),
+        // scaled, as wide as getChatWidth / getChatScale.
+        if self.options.visibility == 2 {
+            return;
+        }
+        let scale = self.options.scale.max(0.01);
+        let width = (self.options.box_width() as f32 / scale).ceil();
+        let opacity = self.options.opacity * 0.9 + 0.1;
+        let (left, bottom) = (2.0 / scale, base / scale);
+        canvas.scale = scale;
         let visible = self.line_count();
         let mut drawn = 0;
         for (index, line) in self
@@ -499,13 +531,15 @@ impl Chat {
             } else {
                 (255.0 * fade * fade) as u32
             };
+            let alpha = (alpha as f32 * opacity) as u32;
             drawn += 1;
             if alpha > 3 {
-                let y = base - index as f32 * 9.0;
-                canvas.rect(2.0, y - 9.0, 2.0 + WIDTH as f32 + 4.0, y, (alpha / 2) << 24);
-                canvas.text(&line.text, 2.0, y - 8.0, 0x00FF_FFFF | alpha << 24, true);
+                let y = bottom - index as f32 * 9.0;
+                canvas.rect(left, y - 9.0, left + width + 4.0, y, (alpha / 2) << 24);
+                canvas.text(&line.text, left, y - 8.0, 0x00FF_FFFF | alpha << 24, true);
             }
         }
+        canvas.scale = 1.0;
         if self.open {
             let total = self.lines.len();
             let full = (total * 9 + total) as f32;

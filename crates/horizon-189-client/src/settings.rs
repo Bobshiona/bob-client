@@ -122,6 +122,56 @@ pub struct Toggles {
 /// The largest render distance in chunks (OptiFine's 32; vanilla stops at 16).
 pub const MAX_RENDER_DISTANCE: u8 = 32;
 
+/// `GuiScreenChatOptions`' settings, as `GameSettings` keeps them.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct ChatOptions {
+    /// `EnumChatVisibility`: 0 shown, 1 commands only, 2 hidden.
+    pub visibility: u8,
+    pub colors: bool,
+    pub links: bool,
+    pub links_prompt: bool,
+    pub opacity: f32,
+    pub scale: f32,
+    pub focused: f32,
+    pub unfocused: f32,
+    pub width: f32,
+    pub reduced_debug: bool,
+}
+
+impl Default for ChatOptions {
+    fn default() -> Self {
+        Self {
+            visibility: 0,
+            colors: true,
+            links: true,
+            links_prompt: true,
+            opacity: 1.0,
+            scale: 1.0,
+            focused: 1.0,
+            unfocused: 0.443_661_96,
+            width: 1.0,
+            reduced_debug: false,
+        }
+    }
+}
+
+impl ChatOptions {
+    /// `GuiNewChat.calculateChatboxWidth`.
+    pub fn box_width(&self) -> i32 {
+        (self.width * 280.0 + 40.0).floor() as i32
+    }
+
+    /// `calculateChatboxHeight` / 9: the lines shown, focused or not.
+    pub fn lines(&self, focused: bool) -> usize {
+        let fraction = if focused {
+            self.focused
+        } else {
+            self.unfocused
+        };
+        ((fraction * 160.0 + 20.0).floor() as usize) / 9
+    }
+}
+
 /// Vanilla's video and control options the settings screen edits.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Video {
@@ -199,6 +249,8 @@ pub struct Settings {
     pub skin_parts: u8,
     /// `key_*`: the Controls screen's bindings.
     pub bindings: crate::bindings::Bindings,
+    /// Chat Settings.
+    pub chat: ChatOptions,
     path: Option<PathBuf>,
 }
 
@@ -222,6 +274,7 @@ impl Default for Settings {
             sound: [1.0; 9],
             skin_parts: 0x7f,
             bindings: crate::bindings::Bindings::default(),
+            chat: ChatOptions::default(),
             video: Video::default(),
             path: None,
         }
@@ -296,6 +349,33 @@ impl Settings {
                     settings.sound[index] = (level as f32).clamp(0.0, 1.0);
                 }
             }
+        }
+        if let Some(Value::Object(chat)) = root.get("chat") {
+            let d = ChatOptions::default();
+            let flag = |key: &str, default: bool| {
+                chat.get(key).and_then(Value::as_bool).unwrap_or(default)
+            };
+            let level = |key: &str, default: f32| {
+                chat.get(key)
+                    .and_then(Value::as_f64)
+                    .filter(|v| v.is_finite())
+                    .map_or(default, |v| (v as f32).clamp(0.0, 1.0))
+            };
+            settings.chat = ChatOptions {
+                visibility: chat
+                    .get("visibility")
+                    .and_then(Value::as_u64)
+                    .map_or(d.visibility, |v| v.min(2) as u8),
+                colors: flag("colors", d.colors),
+                links: flag("links", d.links),
+                links_prompt: flag("links_prompt", d.links_prompt),
+                opacity: level("opacity", d.opacity),
+                scale: level("scale", d.scale),
+                focused: level("focused", d.focused),
+                unfocused: level("unfocused", d.unfocused),
+                width: level("width", d.width),
+                reduced_debug: flag("reduced_debug", d.reduced_debug),
+            };
         }
         if let Some(Value::Object(keys)) = root.get("keys") {
             settings.bindings = crate::bindings::Bindings::from_pairs(
@@ -403,6 +483,18 @@ impl Settings {
             "servers": servers,
             "resource_packs": self.resource_packs,
             "skin_parts": self.skin_parts,
+            "chat": {
+                "visibility": self.chat.visibility,
+                "colors": self.chat.colors,
+                "links": self.chat.links,
+                "links_prompt": self.chat.links_prompt,
+                "opacity": self.chat.opacity,
+                "scale": self.chat.scale,
+                "focused": self.chat.focused,
+                "unfocused": self.chat.unfocused,
+                "width": self.chat.width,
+                "reduced_debug": self.chat.reduced_debug,
+            },
             "keys": self
                 .bindings
                 .to_pairs()
