@@ -551,6 +551,17 @@ impl Scene {
         Mat4::perspective_infinite_reverse_rh(fov.to_radians(), aspect, 0.05)
     }
 
+    fn camera_view(eye: Vec3, yaw: f32, pitch: f32) -> Mat4 {
+        let (sy, cy) = yaw.to_radians().sin_cos();
+        let (sp, cp) = pitch.to_radians().sin_cos();
+        // A target computed as eye + direction loses small components at
+        // large world coordinates. A fixed Y up vector also degenerates at
+        // vertical pitch. Use an orthogonal orientation directly instead.
+        let direction = Vec3::new(-sy * cp, -sp, cy * cp);
+        let up = Vec3::new(-sy * sp, cp, cy * sp);
+        Mat4::look_to_rh(eye, direction, up)
+    }
+
     #[cfg(test)]
     pub fn new(
         device: &wgpu::Device,
@@ -1988,10 +1999,7 @@ impl Scene {
             (pose.position[1] - self.origin[1] as f64) as f32,
             (pose.position[2] - self.origin[2] as f64) as f32,
         );
-        let (sy, cy) = pose.yaw.to_radians().sin_cos();
-        let (sp, cp) = pose.pitch.to_radians().sin_cos();
-        self.view =
-            self.effects * Mat4::look_at_rh(eye, eye + Vec3::new(-sy * cp, -sp, cy * cp), Vec3::Y);
+        self.view = self.effects * Self::camera_view(eye, pose.yaw, pose.pitch);
         self.eye = eye;
         self.fov = fov;
         self.write_camera(queue, config);
@@ -2497,6 +2505,40 @@ mod tests {
         assert_eq!(&half[..3], &[200, 100, 50]);
         assert_eq!(half[3], 64);
         assert_eq!(to_srgb(to_linear(173)), 173);
+    }
+
+    #[test]
+    fn camera_view_stays_finite_at_vertical_pitch_and_large_server_coordinates() {
+        let far = Vec3::new(442_397.3, 92.0, 442_513.1);
+        let pitch = 90f32.to_radians();
+        let old = Mat4::look_at_rh(
+            far,
+            far + Vec3::new(0.0, -pitch.sin(), pitch.cos()),
+            Vec3::Y,
+        );
+        assert!(
+            !old.is_finite(),
+            "the previous camera must reproduce the failure"
+        );
+        for eye in [Vec3::ZERO, far, -far] {
+            for yaw in [0.0, 45.0, 90.0, 180.0, 270.0] {
+                for pitch in [-90.0, -89.9999, 0.0, 89.9999, 90.0] {
+                    let view = Scene::camera_view(eye, yaw, pitch);
+                    assert!(view.is_finite(), "eye={eye:?} yaw={yaw} pitch={pitch}");
+                    assert!((view.determinant() - 1.0).abs() < 1e-5);
+                    let projection = Scene::world_projection(70.0, 1.6);
+                    assert!((projection * view).is_finite());
+                }
+            }
+        }
+        for yaw in [0f32, 45.0, 180.0] {
+            for pitch in [-60f32, 0.0, 60.0] {
+                let (sy, cy) = yaw.to_radians().sin_cos();
+                let (sp, cp) = pitch.to_radians().sin_cos();
+                let old = Mat4::look_at_rh(Vec3::ZERO, Vec3::new(-sy * cp, -sp, cy * cp), Vec3::Y);
+                assert!(Scene::camera_view(Vec3::ZERO, yaw, pitch).abs_diff_eq(old, 1e-5));
+            }
+        }
     }
 
     #[test]

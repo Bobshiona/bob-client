@@ -3541,3 +3541,28 @@ Exact next correctness task: fence mesh jobs/results by world generation, then c
 and skin state on a changed world_epoch. App currently resets only particles for that epoch;
 MeshUpdate carries origin but no world generation. Clearing the renderer alone can let an
 old queued mesh repopulate it. Preserve vanilla's same-dimension respawn world retention.
+
+## 112. Minemen camera failure and owner design interview (local draft)
+
+Reported error: "Invalid native terrain frame". The owner's game log has positions around
+442,397 / 442,513. At such coordinates, the old float camera target `eye + direction` rounds
+away horizontal components near vertical pitch. The remaining direction is parallel to the
+fixed Y up vector, producing a non-finite view/frustum and the native validation failure.
+An offline regression reproduces that mathematical failure. This matches the reported error;
+the exact live-game pose was not captured, so the live fix remains to be confirmed.
+
+The camera now uses look_to_rh with an analytic pitch/yaw up vector. Tests verify finite,
+orthonormal views at positive/negative large coordinates, vertical/near-vertical pitch and
+multiple yaw angles, and retain the prior orientation for ordinary views. The targeted test
+and all 231 non-ignored client tests pass (13 ignored); strict alloc-count Clippy and formatting
+and ARM64 default release build pass. Full graphics/reference/performance validation remains
+pending. The change is not in
+the installed app and must not be described as a confirmed live-server fix yet.
+
+Owner-approved redesign is in docs/bob-ui-direction.md: custom asymmetric Bob mod menu,
+search/categories/compact cards, charcoal/burnt-orange/cream, Competitive and expressive Bob
+presets. Preserve vanilla ESC layouts and keep unsupported controls visibly disabled. Audit
+window/display sizing, Controls and Resource Packs. Keep the launcher identity but make it
+more playful; fix boot typography/spacing/clipping. Earlier Apple/glass proposals are rejected.
+A standalone interactive review concept is saved outside git in the November 30 validation
+directory; it has not been opened on the owner's screen. No redesign has been shipped yet.

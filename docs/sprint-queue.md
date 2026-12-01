@@ -231,6 +231,11 @@ pixel-identical. Visible Vsync model measurements are inconclusive; no input lat
 ## Phase 4: Metal-native Right Shift menu, HUD editor, PvP mods, unified launcher
 
 ### 4.1 Visual and interaction engine
+Owner update November 30: the Apple/glass proposal below is superseded by
+`docs/bob-ui-direction.md`: custom Bob typography/asymmetry, restrained animation,
+search/categories/compact cards, and vanilla ESC controls. Do not implement the old glass
+treatment. The remaining interview choices and visual review precede the redesign.
+
 - [ ] Floating modal (~76% x 78%, 18 px corners, top-lit border, soft shadow) over the world.
 - [ ] Half-resolution dual-Kawase blur only while open.
 - [ ] Instanced SDF rounded-rect pipeline, batched glyphs, critically damped springs at the
