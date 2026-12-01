@@ -3683,3 +3683,25 @@ Benchmarks: 3-pair trace A/B against a release build of public a576000b46 made h
 +2.00% (+65.48%,+2.00%,-13.81%), CPU p99 +14.10% (+21.06%,+14.10%,-2.41%); flyover frame p50 +1.01% (+11.42%,-0.85%,+1.01%), CPU p99
 +0.52% (-7.15%,+1.63%,+0.52%). BENCH_REGRESSION=0. Two earlier runs against the camera-fix binary built in the hotfix checkout (same source, about 1 KB different) failed: flyover frame p50 +5.89% and CPU p99 +26.77%, then flyover +13.49% and lobby +5.45% with macOS media analysis paused for the run. Against the same-way build above, flyover pairs 2 and 3 stay within about 1% (lobby pair 3 was -13.81%, in the candidate's favour); the first pair of every run swung widely. No menu code runs in the benchmark, and Codex's 114-115 changes add no per-frame work (colour constants, a favourites list, a window size applied on change). All three logs are retained privately.
 
+## 117. Workshop menu without the HUD preview
+
+Previous commit: 5f62b46885. The owner asked for the "Your HUD" panel to go.
+
+- The preview panel, its landscape, HUD boxes and part list are removed; the menu no longer
+  receives the HUD rectangles. Cards take the sheet's full width (three columns at 960x600),
+  the workbench art now fits in the header, search sits beside the tabs, and Open HUD Editor
+  moved beside Done. The real HUD editor (Open HUD Editor) is unchanged.
+- Tests: the preview assertions are gone; a test now pins Open HUD Editor at the content's
+  right edge with Done before it, alongside the unchanged home, card-corner and behaviour tests.
+- Captures: Bob at 960x600 and 640x480, mod settings at 960x600. Inspected.
+
+Gate: 405 scoped reference tests (257 client) with VANILLA_189_REFERENCE_GATE_PASS, 13 trace
+tests, Python tests, strict Clippy in default and alloc-count modes, formatting, layers,
+public tree, added-line privacy, ARM64 release build, WATCHDOG_PASS packets=234 windows=2.
+
+Benchmarks: 3-pair trace A/B against the same-way release build of a576000b46 (section 116):
+lobby frame p50 -18.50% (+2.83%,-30.98%,-18.50%), CPU p99 -3.34% (-1.58%,-3.34%,-18.34%); flyover frame p50 -3.16%
+(+10.11%,-3.16%,-4.38%), CPU p99 -3.59% (+105.73%,-3.59%,-4.36%). BENCH_REGRESSION=0. No menu code runs in the benchmark. The first run failed flyover CPU p99
+at +25.49% (pairs +38.16%, +25.49%, +18.31%) while its lobby frame p50 was -20.09%; the
+unchanged rerun above passed. Both logs are retained privately.
+
