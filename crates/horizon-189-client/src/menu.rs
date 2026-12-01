@@ -329,8 +329,6 @@ pub struct Geometry {
     pub cards: Vec<(Entry, [f32; 4])>,
     pub rows: usize,
     pub visible: usize,
-    /// The live HUD preview, when the sheet is wide enough for it.
-    pub preview: Option<[f32; 4]>,
     pub edit: [f32; 4],
     pub packs: [f32; 4],
     pub done: [f32; 4],
@@ -369,12 +367,8 @@ pub fn geometry(
     let x0 = ((layout.width - width) / 2.0).floor();
     let y0 = ((layout.height - height) / 2.0).floor();
     let (x1, y1) = (x0 + width, y0 + height);
-    let preview = (width >= 440.0).then(|| {
-        let w = (width * 0.3).clamp(120.0, 180.0).floor();
-        [x1 - PAD - w, y0 + PAD, x1 - PAD, y1 - FOOTER - 4.0]
-    });
     let left = x0 + NAV_W + 6.0;
-    let right = preview.map_or(x1 - PAD, |p| p[0] - PAD - 6.0);
+    let right = x1 - PAD;
     let home = [x0 + 5.0, y0 + PAD, x0 + NAV_W - 5.0, y0 + PAD + 20.0];
     let packs = [x0 + 5.0, home[3] + 6.0, x0 + NAV_W - 5.0, home[3] + 26.0];
     let tabs_y = y0 + HEADER + 2.0;
@@ -426,16 +420,8 @@ pub fn geometry(
         (MenuPreset::Competitive, [left, by, left + 70.0, by + 20.0]),
         (MenuPreset::Bob, [left + 74.0, by, left + 114.0, by + 20.0]),
     ];
-    let (edit, done) = match preview {
-        Some(p) => (
-            [p[0], by, p[2], by + 20.0],
-            [right - 48.0, by, right, by + 20.0],
-        ),
-        None => {
-            let edit = [right - 92.0, by, right, by + 20.0];
-            (edit, [edit[0] - 52.0, by, edit[0] - 4.0, by + 20.0])
-        }
-    };
+    let edit = [right - 92.0, by, right, by + 20.0];
+    let done = [edit[0] - 52.0, by, edit[0] - 4.0, by + 20.0];
     Geometry {
         sheet: [x0, y0, x1, y1],
         home,
@@ -447,7 +433,6 @@ pub fn geometry(
         cards,
         rows,
         visible,
-        preview,
         edit,
         packs,
         done,
@@ -486,19 +471,6 @@ fn icon_of(entry: Entry) -> art::Icon {
         Entry::Mipmaps | Entry::Clouds => Icon::Layers,
         Entry::ScoreboardNumbers => Icon::Sliders,
         Entry::Crosshair => Icon::Gear,
-    }
-}
-
-/// Short labels for the HUD preview's boxes.
-fn hud_label(kind: HudKind) -> &'static str {
-    match kind {
-        HudKind::Keystrokes => "WASD",
-        HudKind::Cps => "CPS",
-        HudKind::Fps => "FPS",
-        HudKind::Armor => "Armor",
-        HudKind::Potions => "Potions",
-        HudKind::Coordinates => "XYZ",
-        HudKind::Ping => "Ping",
     }
 }
 
@@ -815,7 +787,7 @@ impl Menu {
             self.scroll = 0;
             return Click::Back;
         }
-        if inside(g.edit, mouse) || g.preview.is_some_and(|p| inside(p, mouse)) {
+        if inside(g.edit, mouse) {
             self.open = false;
             self.editing = true;
             return Click::EditHud;
@@ -859,13 +831,7 @@ impl Menu {
         self.drag.take().is_some()
     }
 
-    pub fn draw(
-        &self,
-        canvas: &mut Canvas<'_>,
-        settings: &Settings,
-        mouse: (f32, f32),
-        hud: &[(HudKind, [f32; 4])],
-    ) {
+    pub fn draw(&self, canvas: &mut Canvas<'_>, settings: &Settings, mouse: (f32, f32)) {
         if self.editing {
             let w = canvas.layout.width;
             let label = "Drag to move  ·  Scroll to resize  ·  Right Shift to finish";
@@ -988,9 +954,6 @@ impl Menu {
             self.draw_detail(canvas, settings, entry, &g, mouse, e);
         } else {
             self.draw_cards(canvas, settings, &g, mouse, e);
-        }
-        if let Some(p) = g.preview {
-            self.draw_preview(canvas, settings, p, hud, hover(p), e);
         }
         for (preset, rect) in g.presets {
             let chosen = settings.menu_preset == preset;
@@ -1245,95 +1208,6 @@ impl Menu {
             }
         }
     }
-
-    /// "Your HUD": the real HUD's rectangles from this frame, laid over a
-    /// small pixel landscape in the screen's proportions.
-    fn draw_preview(
-        &self,
-        canvas: &mut Canvas<'_>,
-        settings: &Settings,
-        p: [f32; 4],
-        hud: &[(HudKind, [f32; 4])],
-        hovered: bool,
-        e: f32,
-    ) {
-        let c = |color: u32| fade(color, e);
-        let (screen_w, screen_h) = (canvas.layout.width.max(1.0), canvas.layout.height.max(1.0));
-        art::panel(canvas, p, 0xFF2B_2530, hovered, e);
-        let banner = [p[0] + 6.0, p[1] + 6.0, p[2] - 6.0, p[1] + 20.0];
-        centered_text(canvas, "YOUR HUD", banner, BODY + 1.0, c(art::LIGHT));
-        let mid = ((p[0] + p[2]) / 2.0).floor();
-        art::ornament(canvas, mid - 36.0, p[1] + 10.0, 6.0, e);
-        art::ornament(canvas, mid + 30.0, p[1] + 10.0, 6.0, e);
-        let room = [p[0] + 6.0, p[1] + 24.0, p[2] - 6.0, p[3] - 18.0];
-        // The screen in its own proportions at the top, the HUD's parts under it.
-        let fit = ((room[2] - room[0]) / screen_w).min((room[3] - room[1]) * 0.6 / screen_h);
-        let (w, h) = (screen_w * fit, screen_h * fit);
-        let sx = (room[0] + (room[2] - room[0] - w) / 2.0).floor();
-        let sy = room[1];
-        let horizon = sy + h * 0.62;
-        canvas.gradient(sx, sy, sx + w, horizon, c(0xFF5B_4E8C), c(0xFFE8_9A7A));
-        canvas.rect(
-            sx + w * 0.62,
-            sy + h * 0.22,
-            sx + w * 0.72,
-            sy + h * 0.34,
-            c(0xFFFF_E7A8),
-        );
-        canvas.rect(sx, horizon, sx + w, sy + h, c(art::GREEN));
-        canvas.rect(sx, horizon, sx + w, horizon + 2.0, c(art::LIME));
-        canvas.rect(sx, horizon + h * 0.12, sx + w, sy + h, c(0xFF3B_6C1A));
-        for &(kind, r) in hud {
-            let box_ = [
-                sx + r[0] * fit,
-                sy + r[1] * fit,
-                (sx + r[2] * fit).max(sx + r[0] * fit + 6.0),
-                (sy + r[3] * fit).max(sy + r[1] * fit + 5.0),
-            ];
-            canvas.rect(box_[0], box_[1], box_[2], box_[3], c(0x9910_0C08));
-            let selected = self.selected_hud() == Some(kind);
-            style::brackets(
-                canvas,
-                box_,
-                c(if selected { art::PURPLE } else { art::LIME }),
-            );
-            let label = hud_label(kind);
-            if canvas.system_width(label, SMALL - 1.0, Weight::Semibold) <= box_[2] - box_[0] - 2.0
-            {
-                centered_text(canvas, label, box_, SMALL - 1.0, c(art::LIGHT));
-            }
-        }
-        let mut y = sy + h + 8.0;
-        for kind in HudKind::ALL {
-            if y + 10.0 > room[3] {
-                break;
-            }
-            let on = settings.hud(kind).enabled;
-            let dot = if on { art::LIME } else { 0xFF5A_5060 };
-            canvas.rect(sx + 2.0, y + 2.0, sx + 8.0, y + 8.0, c(dot));
-            fit_text(
-                canvas,
-                kind.title(),
-                [sx + 13.0, y, sx + w, y + 10.0],
-                SMALL,
-                Weight::Semibold,
-                c(if on { art::LIGHT } else { art::MUTED }),
-            );
-            y += 12.0;
-        }
-        let note = if hovered {
-            "Click to edit"
-        } else {
-            "Live layout"
-        };
-        centered_text(
-            canvas,
-            note,
-            [p[0], p[3] - 16.0, p[2], p[3] - 4.0],
-            SMALL,
-            c(if hovered { art::LIME } else { art::SHADE }),
-        );
-    }
 }
 
 fn inset(r: [f32; 4], pad: f32) -> [f32; 4] {
@@ -1507,7 +1381,6 @@ mod tests {
                         assert!(width <= 640.0 && g.sheet[3] - g.sheet[1] <= 380.0);
                         // Centred: the same margin on both sides.
                         assert!((g.sheet[0] - (layout.width - g.sheet[2])).abs() <= 1.0);
-                        assert_eq!(g.preview.is_some(), width >= 440.0);
                         if layout.width == 320.0 && layout.height == 240.0 {
                             assert_eq!(g.sheet, [8.0, 8.0, 312.0, 232.0]);
                             // No room beside the tabs: search moves up by the title.
@@ -1521,7 +1394,6 @@ mod tests {
                             assert_eq!(lefts.len(), 3, "three illustrated columns");
                         }
                         let mut controls = vec![g.edit, g.packs, g.done, g.search, g.home];
-                        controls.extend(g.preview);
                         controls.extend(g.presets.iter().map(|(_, r)| *r));
                         controls.extend(g.rail.iter().map(|(_, r)| *r));
                         for (_, r) in &g.cards {
@@ -1771,10 +1643,9 @@ mod tests {
     }
 
     #[test]
-    fn home_resets_the_view_and_the_hud_preview_opens_the_editor() {
+    fn home_resets_the_view_and_tall_cards_keep_corners_apart() {
         let wide = Layout::new((1440, 900), 1.0, 2);
         let mut settings = Settings::default();
-        let original = settings.clone();
         let mut menu = Menu::default();
         menu.toggle();
         menu.category = Category::Visual;
@@ -1786,13 +1657,9 @@ mod tests {
             (menu.category, menu.query.as_str(), menu.selected),
             (Category::All, "", None)
         );
-        let preview = g.preview.expect("a 720-wide GUI has room for the preview");
-        assert_eq!(
-            menu.click(wide, centre(preview), &mut settings),
-            Click::EditHud
-        );
-        assert!(menu.editing && !menu.open);
-        assert_eq!(settings, original);
+        // The cards use the whole sheet: the editor button sits beside Done.
+        assert_eq!(g.edit[2], g.content[2]);
+        assert!(g.done[2] <= g.edit[0]);
         // Tall illustrated cards keep the star and the switch in opposite
         // corners, clear of the body.
         settings.menu_preset = MenuPreset::Bob;

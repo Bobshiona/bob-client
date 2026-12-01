@@ -2317,7 +2317,7 @@ impl ApplicationHandler for App {
                                     );
                                 }
                                 if menu.visible() {
-                                    menu.draw(canvas, settings, mouse, rects);
+                                    menu.draw(canvas, settings, mouse);
                                 }
                                 pause.draw(canvas, settings, mouse);
                             });
