@@ -3705,3 +3705,24 @@ lobby frame p50 -18.50% (+2.83%,-30.98%,-18.50%), CPU p99 -3.34% (-1.58%,-3.34%,
 at +25.49% (pairs +38.16%, +25.49%, +18.31%) while its lobby frame p50 was -20.09%; the
 unchanged rerun above passed. Both logs are retained privately.
 
+## 118. Launcher labels readable over the panorama
+
+Previous commit: e57892c37c.
+
+- The launcher's page labels (Home, Servers, News, Mods, Settings) sat straight on the live
+  island scene and washed out over the tree canopy and the sky. Each now has a 72% black
+  plate behind it, sized to the label in the pixel font, the same treatment vanilla gives chat.
+- Not done, noted for later: night darkening and smooth lighting. Terrain vertices are 96
+  bits with every bit used and light baked into the colour; separating sky and block light
+  needs a wider vertex (about a third more terrain memory and bandwidth) or less colour
+  precision. Left until it can be benchmarked properly.
+- Capture: the launcher at 960x600, inspected with a 2x crop of the page list.
+
+Gate: 405 scoped reference tests (257 client) with VANILLA_189_REFERENCE_GATE_PASS, 13 trace
+tests, Python tests, strict Clippy in default and alloc-count modes, formatting, layers,
+public tree, added-line privacy, ARM64 release build, WATCHDOG_PASS packets=234 windows=2.
+
+Benchmarks: 3-pair trace A/B against the same-way release build of a576000b46: lobby frame
+p50 +0.73%, CPU p99 +8.22%; flyover frame p50 +1.20%, CPU p99 +8.76%. BENCH_REGRESSION=0.
+The launcher does not run in the benchmark.
+
