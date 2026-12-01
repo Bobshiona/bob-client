@@ -824,6 +824,15 @@ impl Launcher {
             } else {
                 0xFFD0_D0D0
             };
+            // A chat-style plate keeps the label readable over any panorama.
+            let w = mc_width(canvas, page.label(), 1.0);
+            canvas.rect(
+                r[0] + 26.0,
+                r[1] + 4.0,
+                r[0] + 34.0 + w,
+                r[1] + 18.0,
+                0xB800_0000,
+            );
             mc(canvas, page.label(), r[0] + 30.0, r[1] + 7.0, 1.0, color);
             mc(
                 canvas,
