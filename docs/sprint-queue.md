@@ -279,3 +279,12 @@ treatment. The remaining interview choices and visual review precede the redesig
 - [ ] 5.3 PGO build script trained on the packet-trace benchmark.
 - [ ] 5.4 Multi-account switcher (Keychain, no token logging) and launcher screenshot gallery.
 - [ ] 5.5 Production `Bob Client.app`, stable signing, SHA-256 verified updates with rollback.
+
+
+### November 30 crash hotfix seal
+
+ff74f951b9 / 0f4a5b3a8e: stale skin completions retired and large-coordinate vertical camera
+basis fixed. HANDOFF 113 records the full reference/render/performance/Watchdog gate.
+Three-pair frame p50 -2.09% / +1.63%, CPU p99 +0.16% / +0.52%; no median regression.
+Watchdog partner timing is derived from the recorded first absolute pose, preserving all
+packet checks and the requirement for real attacks. Owner waived the feature freeze.

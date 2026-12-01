@@ -3566,3 +3566,38 @@ window/display sizing, Controls and Resource Packs. Keep the launcher identity b
 more playful; fix boot typography/spacing/clipping. Earlier Apple/glass proposals are rejected.
 A standalone interactive review concept is saved outside git in the November 30 validation
 directory; it has not been opened on the owner's screen. No redesign has been shipped yet.
+
+
+## 113. Validated Minemen camera and skin ownership hotfix
+
+Runtime revisions: ff74f951b9 (skin completion ownership), 0f4a5b3a8e (camera basis).
+The owner released the desktop restriction on November 30. The older dirty native-facing
+checkout remains untouched. This seal does not include the pending Bob menu redesign.
+
+- Managed vanilla 1.8.9 gate: 392 scoped tests pass, including owned-jar and native Metal
+  ignored tests; VANILLA_189_REFERENCE_GATE_PASS. Strict Clippy in default and alloc-count
+  modes, formatting, layers and public-tree checks pass. Seven benchmark-loader Python
+  tests, two new Watchdog anchor tests and thirteen unchanged trace-tool tests pass.
+- ARM64 default release build passes. A live local-server capture at 442397 / 442513,
+  pitch 90 degrees, completes without a non-finite frame. The image shows the ground and
+  hand normally. Ordinary-view baseline/hotfix captures retain the same nearby geometry;
+  distant loading and time-based clouds differ. This is not a pixel-equivalence claim.
+- Three alternating pairs against public 259c376810: median paired frame p50 -2.09% lobby,
+  +1.63% flyover; CPU submit p99 +0.16% / +0.52%. BENCH_REGRESSION=0 at 960x600. Fresh
+  seed-8675309 trace: these absolute numbers are not comparable with the cleared old trace.
+  All pairs retained, including flyover CPU +28.90% and frame +6.33% individual outliers.
+  Time Profiler captured both releases: render/entity submission and meshing dominate;
+  total sampled CPU 29.501s baseline / 24.670s hotfix, allocator share 1.74% / 1.75%.
+  No camera-specific hotspot or performance gain is claimed from the noisy profiles.
+- WATCHDOG_PASS packets=234 windows=2, with five real C02 attacks and five C0A swings.
+  The new natural-world trace failed the old fixed crowd timestamp; a stable flat fixture
+  also exposed late spawning. The driver now anchors the partner 100ms after the first
+  absolute player pose, before tick-15 attacks, using a validated private trace parser.
+  Packet assertions and gameplay script are unchanged. Both failed runs are retained.
+- Private evidence is retained outside Git under the November 30 validation directory:
+  reference logs, camera-vertical.png, baseline-terrain.png, hotfix-terrain.png, all six
+  paired logs, both Time Profiler traces and Watchdog logs. No game assets are published.
+
+Remaining: owner confirmation during a real Minemen match; the exact original live pose
+was not logged. World-generation mesh fencing from section 111 remains separate work.
+Next UI pass continues the approved Rust drawer, vanilla ESC coverage and launcher layout.
