@@ -288,3 +288,4 @@ basis fixed. HANDOFF 113 records the full reference/render/performance/Watchdog 
 Three-pair frame p50 -2.09% / +1.63%, CPU p99 +0.16% / +0.52%; no median regression.
 Watchdog partner timing is derived from the recorded first absolute pose, preserving all
 packet checks and the requirement for real attacks. Owner waived the feature freeze.
+- [x] Workshop mod menu from the owner's reference image, Bob style by default (HANDOFF 116).

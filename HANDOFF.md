@@ -3645,3 +3645,41 @@ right-side live HUD preview. It supersedes the earlier charcoal/orange direction
 the native Rust + Metal stack, real settings interactions and standard vanilla ESC screens.
 Do not ship the earlier drawer as the finished visual redesign. Implement the reference
 with original artwork and live values rather than a flat screenshot of its controls.
+
+## 116. Workshop mod menu from the owner's reference image
+
+Parent: 0813588037 (section 115's preserved native controls). This seal covers 114-116 together.
+
+- Right Shift opens the workshop layout from the owner's image, built natively from the
+  original pixel art in workshop_art.rs (no copied artwork, no screenshot of controls):
+  a parchment sheet with stepped ink edges and grass tufts; an icon column (grass block =
+  every mod, layers = Resource Packs); "Build your setup." with the lime underline and the
+  workbench still life when there is room; category tabs (lime when active) with search beside
+  them, or beside the title on narrow screens; the purple rule and ornament; illustrated cards
+  in up to three columns, each with its picture, title, note or current value, a pixel star
+  for favourites and a lime switch (or a value step); a dark "Your HUD" panel at 440+ GUI
+  pixels wide; Competitive / Bob style, Done and a lime Open HUD Editor along the bottom.
+- "Your HUD" draws this frame's real HUD rectangles (the ones the game just laid out) scaled
+  into a screen-shaped pixel landscape, the selected widget's brackets in purple, and lists
+  every HUD part with its on/off state. Clicking it opens the HUD editor.
+- Bob (illustrated) is now the default style; files that saved "competitive" keep it, and
+  unknown values fall back to the default. Short screens give up some picture so two rows of
+  cards fit. Card body, star and switch stay separate hit regions in both styles.
+- Superseded by the image: the side drawer that left the right quarter of the screen clear,
+  and moving it opposite a selected HUD widget. Tests now pin the centred sheet (640 by 380 at
+  most), the preview's presence, three columns on wide screens and search placement at
+  320 by 240, alongside the unchanged behaviour tests (search, scroll, favourites, presets,
+  details, HUD scale, editor) and a new home/preview test.
+- Captures (trace server, isolated home): Bob and Competitive at 960x600, mod settings at
+  960x600 and 640x480, Bob at 640x480. All inspected.
+
+Gate: 405 scoped reference tests (257 client) with VANILLA_189_REFERENCE_GATE_PASS, 13 trace
+tests, Python tests, strict Clippy in default and alloc-count modes, formatting, layers,
+public tree, added-line privacy, ARM64 release build, WATCHDOG_PASS packets=234 windows=2.
+The first gate run failed network::tests::depth_strider_follows_predicted_armor_clicks, the
+same intermittent test as before (unrelated to the menu); the unchanged rerun passed.
+
+Benchmarks: 3-pair trace A/B against a release build of public a576000b46 made here: lobby frame p50
++2.00% (+65.48%,+2.00%,-13.81%), CPU p99 +14.10% (+21.06%,+14.10%,-2.41%); flyover frame p50 +1.01% (+11.42%,-0.85%,+1.01%), CPU p99
++0.52% (-7.15%,+1.63%,+0.52%). BENCH_REGRESSION=0. Two earlier runs against the camera-fix binary built in the hotfix checkout (same source, about 1 KB different) failed: flyover frame p50 +5.89% and CPU p99 +26.77%, then flyover +13.49% and lobby +5.45% with macOS media analysis paused for the run. Against the same-way build above, flyover pairs 2 and 3 stay within about 1% (lobby pair 3 was -13.81%, in the candidate's favour); the first pair of every run swung widely. No menu code runs in the benchmark, and Codex's 114-115 changes add no per-frame work (colour constants, a favourites list, a window size applied on change). All three logs are retained privately.
+
