@@ -3,6 +3,7 @@
 #![forbid(unsafe_code)]
 
 mod arena;
+mod art;
 mod audio;
 mod bindings;
 mod chat;
@@ -1810,8 +1811,11 @@ impl ApplicationHandler for App {
                 if let Some(renderer) = &mut self.renderer {
                     // The launcher's live scene: the island, your skin, and
                     // the page's camera.
+                    // Only when the island is the launcher's scene: the
+                    // still artwork needs no world at all.
                     if let (Some(arena), Some(launcher)) = (&mut self.arena, &self.launcher)
                         && self.network.is_none()
+                        && self.settings.toggles.launcher_scene == 1
                     {
                         if !arena.meshed
                             && let Some(registry) = renderer.registry.clone()
@@ -2369,10 +2373,12 @@ impl ApplicationHandler for App {
                             return;
                         }
                     }
+                    // Captures also wait for artwork still decoding.
                     let last = self
                         .smoke_frames
                         .is_some_and(|limit| self.frames + 1 >= limit)
-                        && (self.network.is_none() || renderer.world_ready());
+                        && (self.network.is_none() || renderer.world_ready())
+                        && renderer.art_ready();
                     let capture = if last { self.capture.take() } else { None };
                     if self
                         .smoke_frames
@@ -2418,7 +2424,9 @@ impl ApplicationHandler for App {
                                     }
                                 }
                             }
-                            if self.network.is_none() || renderer.world_ready() {
+                            if (self.network.is_none() || renderer.world_ready())
+                                && renderer.art_ready()
+                            {
                                 self.frames += 1;
                                 if renderer.offscreen_frames == offscreen {
                                     self.metrics.presented(self.started.elapsed());

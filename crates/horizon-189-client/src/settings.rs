@@ -115,6 +115,9 @@ pub struct Toggles {
     pub vanilla_menu: bool,
     /// Crosshair style: 0 vanilla, 1 gapped cross, 2 dot.
     pub crosshair: u8,
+    /// Behind the launcher: 0 the still Cutstone artwork, 1 the live island
+    /// with your character on it (the default).
+    pub launcher_scene: u8,
     /// Block outline style (`outline::STYLES`); 0 is vanilla's.
     pub outline: u8,
 }
@@ -226,6 +229,9 @@ impl Default for Video {
     }
 }
 
+/// What the launcher shows behind Home, by `launcher_scene`.
+pub const LAUNCHER_SCENES: [&str; 2] = ["Artwork", "Island"];
+
 /// Crosshair styles the menu cycles through.
 pub const CROSSHAIRS: [&str; 3] = ["Vanilla", "Cross", "Dot"];
 
@@ -246,6 +252,7 @@ impl Default for Toggles {
             advanced_tooltips: false,
             vanilla_menu: true,
             crosshair: 0,
+            launcher_scene: 1,
             outline: 0,
         }
     }
@@ -572,6 +579,11 @@ impl Settings {
                     .and_then(Value::as_u64)
                     .filter(|&v| v < CROSSHAIRS.len() as u64)
                     .map_or(d.crosshair, |v| v as u8),
+                launcher_scene: t
+                    .get("launcher_scene")
+                    .and_then(Value::as_u64)
+                    .filter(|&v| v < LAUNCHER_SCENES.len() as u64)
+                    .map_or(d.launcher_scene, |v| v as u8),
                 outline: t
                     .get("outline")
                     .and_then(Value::as_u64)
@@ -658,6 +670,7 @@ impl Settings {
                 "scoreboard_numbers": t.scoreboard_numbers,
                 "advanced_tooltips": t.advanced_tooltips,
                 "vanilla_menu": t.vanilla_menu,
+                "launcher_scene": t.launcher_scene,
                 "crosshair": t.crosshair,
                 "outline": t.outline,
             },

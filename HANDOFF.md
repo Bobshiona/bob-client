@@ -3763,3 +3763,43 @@ passed: lobby frame p50 -15.42%, CPU p99 -0.66%; flyover frame p50 -11.53%, CPU 
 BENCH_REGRESSION=0. Pairs spread by up to 30% in every run, so none of these medians
 measures this change. Per frame it adds one `Option<Arc>` clone; nothing on the
 render path changed.
+
+## 120. Cutstone kit, part 1: art texture, launcher home, module icons, app icon
+
+Previous commit: b59f6d816b.
+
+- The owner's Cutstone kit's artwork is in `crates/horizon-189-client/art/`, the supplied PNGs
+  byte for byte (module icons, launcher icons, the hero illustration, the B mark, the controls
+  sheet), and `packaging/icons/bob.icns`. Mockups, prompts and duplicate exports stay out.
+- `art.rs` and a new binding in the interface shader: a 3-layer 1024x1024 art array, mipmapped,
+  sampled trilinear and clamped. A sheet decodes on a background thread the first time
+  something draws from it, is area-resampled per cell to the size it is shown at on Retina
+  (icons 256, controls 341, hero 1024), premultiplied, mipmapped, uploaded once, and its CPU
+  copies dropped. The full array is only created on first use (a 1x1 placeholder until then),
+  so the game process allocates nothing unless an illustrated screen opens. The existing
+  64-pixel icon cache is not used for this art. `Canvas::art`, `art_fit` and `art_frame`
+  (nine-slice from the manifest's material bounds and 36-source-pixel corner inset).
+- Launcher Home redrawn after `standalone-launcher.png`: the B mark with live "BOB CLIENT"
+  text, the hero illustration, a Cutstone panel with the account's live state, a large
+  Launch 1.8.9 button, the selected server (opens the list), the updater's real status
+  (Ready restarts into the update), Mods and Settings, an account chip whose menu holds Sign
+  out (signed in, it no longer signs out on one click) and a settings gear. Nothing is
+  invented: no fake progress, names or populations.
+- Settings > Launcher Scene: Island (default, the owner's choice: the live island with the
+  player's character, now with the Cutstone panel over its right side) or Artwork (the kit's
+  still hero illustration on a charcoal ground, with no world rendered at all).
+- Mods: Keystrokes, FPS, CPS, Toggle Sprint, Armor Status and Potion Effects draw the supplied
+  PNGs. The kit supplies no art for the other modules, so they keep their workshop drawings.
+- The app's icon is the kit's `Bob.icns`, written by both install and every update (so the
+  installed app gets it without a reinstall); the old icon file is removed and the bundle's date
+  touched so Finder and the Dock refresh.
+- Captures, inspected: launcher Home at 960x600 in both scenes, Servers and Settings pages,
+  and the Mods menu with the PNG icons.
+
+Gate: 262 client tests with VANILLA_189_REFERENCE_GATE_PASS (the first run failed
+`local_reference_interaction_gate` once while the Mac was in use; the unchanged rerun passed),
+trace tests, Python tests, strict Clippy in default and alloc-count modes, formatting, layers,
+public tree, added-line privacy, ARM64 release build, WATCHDOG_PASS packets=234 windows=2.
+
+Benchmarks: pending a quiet Mac (the owner is using it); not pushed until the A/B passes.
+

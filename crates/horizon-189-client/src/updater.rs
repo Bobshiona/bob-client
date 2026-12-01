@@ -357,6 +357,7 @@ pub fn adopt_name(bundle: &Path) -> std::io::Result<PathBuf> {
         contents.join("Info.plist"),
         info_plist(env!("CARGO_PKG_VERSION")),
     )?;
+    write_icon(bundle)?;
     let Some(folder) = bundle.parent() else {
         return Ok(bundle.to_path_buf());
     };
@@ -366,6 +367,26 @@ pub fn adopt_name(bundle: &Path) -> std::io::Result<PathBuf> {
     }
     std::fs::rename(bundle, &named)?;
     Ok(named)
+}
+
+/// The Cutstone kit's app icon (`brand/Bob.icns`) as the bundle's only icon.
+/// Updates install it too, and the bundle's new date tells Finder and the
+/// Dock to show it rather than their cached copy.
+fn write_icon(bundle: &Path) -> std::io::Result<()> {
+    let resources = bundle.join("Contents/Resources");
+    std::fs::create_dir_all(&resources)?;
+    std::fs::write(
+        resources.join("bob.icns"),
+        include_bytes!("../../../packaging/icons/bob.icns"),
+    )?;
+    let old = resources.join("horizon.icns");
+    if old.exists() {
+        std::fs::remove_file(old)?;
+    }
+    if let Ok(folder) = std::fs::File::open(bundle) {
+        let _ = folder.set_modified(std::time::SystemTime::now());
+    }
+    Ok(())
 }
 
 /// `program`, or the same program in a bundle renamed by [`adopt_name`]
@@ -403,7 +424,7 @@ pub fn info_plist(version: &str) -> String {
 	<key>CFBundleExecutable</key>
 	<string>{EXECUTABLE}</string>
 	<key>CFBundleIconFile</key>
-	<string>horizon</string>
+	<string>bob</string>
 	<key>CFBundleIdentifier</key>
 	<string>dev.horizon.client189</string>
 	<key>CFBundleInfoDictionaryVersion</key>
@@ -463,10 +484,7 @@ pub fn install(source: Option<&Source>) -> Result<PathBuf, Box<dyn std::error::E
     std::fs::create_dir_all(&resources)?;
     let version = env!("CARGO_PKG_VERSION");
     std::fs::write(bundle.join("Contents/Info.plist"), info_plist(version))?;
-    std::fs::write(
-        resources.join("horizon.icns"),
-        include_bytes!("../../../packaging/icons/horizon.icns"),
-    )?;
+    write_icon(&bundle)?;
     install_program(&program, &bundle)?;
     if let Some(source) = source {
         let support = support_dir().ok_or("no home directory")?;
@@ -546,6 +564,11 @@ mod tests {
         assert!(!old.exists() && named.join("Contents/MacOS").join(EXECUTABLE).is_file());
         let plist = std::fs::read_to_string(named.join("Contents/Info.plist")).unwrap();
         assert!(plist.contains("<string>Bob Client</string>"));
+        // The kit's icon replaces the old one, so updates bring it too.
+        assert!(plist.contains("<string>bob</string>"));
+        let resources = named.join("Contents/Resources");
+        assert!(resources.join("bob.icns").exists());
+        assert!(!resources.join("horizon.icns").exists());
         // The old program path still finds the program after the rename.
         assert_eq!(
             locate(&program),

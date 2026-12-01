@@ -401,6 +401,8 @@ pub struct Pages {
     next: u32,
     pub system: std::cell::RefCell<crate::sysfont::SystemFont>,
     icons: std::cell::RefCell<Icons>,
+    /// Art layers something drew from; uploaded ones draw, the rest load.
+    art: std::cell::Cell<[bool; crate::art::LAYERS as usize]>,
 }
 
 /// Pack icons resident in the icon layers, least recently drawn replaced.
@@ -472,6 +474,7 @@ impl Default for Pages {
                 cells: vec![None; (ICON_LAYERS * ICON_CELLS) as usize],
                 ..Icons::default()
             }),
+            art: std::cell::Cell::new([false; crate::art::LAYERS as usize]),
         }
     }
 }
@@ -772,6 +775,87 @@ impl<'a> Canvas<'a> {
             [1.0; 4],
         );
         true
+    }
+
+    /// Supplied artwork drawn into `rect` exactly as given (the caller keeps
+    /// its aspect), faded by `opacity`.
+    pub fn art(&mut self, image: crate::art::Image, rect: [f32; 4], opacity: f32) {
+        let (layer, [x, y, w, h]) = image.place();
+        let s = crate::art::SIZE as f32;
+        self.art_quad(
+            layer,
+            rect,
+            [
+                x as f32 / s,
+                y as f32 / s,
+                (x + w) as f32 / s,
+                (y + h) as f32 / s,
+            ],
+            opacity,
+        );
+    }
+
+    /// Artwork scaled to fit `rect` and centred in it, keeping its aspect.
+    pub fn art_fit(&mut self, image: crate::art::Image, rect: [f32; 4], opacity: f32) {
+        let side = (rect[2] - rect[0]).min(rect[3] - rect[1]);
+        let (cx, cy) = ((rect[0] + rect[2]) / 2.0, (rect[1] + rect[3]) / 2.0);
+        let half = side / 2.0;
+        self.art(image, [cx - half, cy - half, cx + half, cy + half], opacity);
+    }
+
+    /// A Cutstone control nine-sliced over `rect`: its material bounds with
+    /// corners `corner` GUI pixels big that keep their shape, and edges and
+    /// centre stretched between them.
+    pub fn art_frame(
+        &mut self,
+        control: crate::art::Control,
+        rect: [f32; 4],
+        corner: f32,
+        opacity: f32,
+    ) {
+        let (layer, _) = crate::art::Image::Control(control).place();
+        let [u0, v0, u3, v3] = crate::art::Image::material(control);
+        let inset = crate::art::Image::corner();
+        let corner = corner
+            .min((rect[2] - rect[0]) / 2.0)
+            .min((rect[3] - rect[1]) / 2.0);
+        let xs = [rect[0], rect[0] + corner, rect[2] - corner, rect[2]];
+        let ys = [rect[1], rect[1] + corner, rect[3] - corner, rect[3]];
+        let s = crate::art::SIZE as f32;
+        let us = [u0, u0 + inset, u3 - inset, u3].map(|u| u / s);
+        let vs = [v0, v0 + inset, v3 - inset, v3].map(|v| v / s);
+        for row in 0..3 {
+            for column in 0..3 {
+                if xs[column + 1] <= xs[column] || ys[row + 1] <= ys[row] {
+                    continue;
+                }
+                self.art_quad(
+                    layer,
+                    [xs[column], ys[row], xs[column + 1], ys[row + 1]],
+                    [us[column], vs[row], us[column + 1], vs[row + 1]],
+                    opacity,
+                );
+            }
+        }
+    }
+
+    fn art_quad(
+        &mut self,
+        layer: u32,
+        [x0, y0, x1, y1]: [f32; 4],
+        [u0, v0, u1, v1]: [f32; 4],
+        a: f32,
+    ) {
+        let mut wanted = self.pages.art.get();
+        wanted[layer as usize] = true;
+        self.pages.art.set(wanted);
+        self.quad(
+            false,
+            [[x0, y0], [x1, y0], [x1, y1], [x0, y1]],
+            [[u0, v0], [u1, v0], [u1, v1], [u0, v1]],
+            crate::art::FLAG | layer,
+            [1.0, 1.0, 1.0, a.clamp(0.0, 1.0)],
+        );
     }
 
     /// `GuiScreen.drawBackground` / `GuiSlot`: the dirt tile, one texture
@@ -1181,7 +1265,18 @@ pub struct Pass {
     pipeline: wgpu::RenderPipeline,
     invert_pipeline: wgpu::RenderPipeline,
     bindings: wgpu::BindGroup,
+    layout: wgpu::BindGroupLayout,
     atlas: wgpu::Texture,
+    entity: wgpu::Texture,
+    /// The kit's art, a 1x1 placeholder until something draws from it.
+    art: wgpu::Texture,
+    /// Art layers decoding off the main thread, and those uploaded.
+    art_loading: (
+        std::sync::mpsc::Sender<(u32, Result<Vec<Vec<u8>>, String>)>,
+        std::sync::mpsc::Receiver<(u32, Result<Vec<Vec<u8>>, String>)>,
+    ),
+    art_resident: [bool; crate::art::LAYERS as usize],
+    art_requested: [bool; crate::art::LAYERS as usize],
     uniform: wgpu::Buffer,
     vertices: wgpu::Buffer,
     capacity: u64,
@@ -1231,6 +1326,13 @@ impl Pass {
                 texture(2),
                 wgpu::BindGroupLayoutEntry {
                     binding: 3,
+                    visibility: wgpu::ShaderStages::FRAGMENT,
+                    ty: wgpu::BindingType::Sampler(wgpu::SamplerBindingType::Filtering),
+                    count: None,
+                },
+                texture(4),
+                wgpu::BindGroupLayoutEntry {
+                    binding: 5,
                     visibility: wgpu::ShaderStages::FRAGMENT,
                     ty: wgpu::BindingType::Sampler(wgpu::SamplerBindingType::Filtering),
                     count: None,
@@ -1315,12 +1417,19 @@ impl Pass {
             usage: wgpu::BufferUsages::VERTEX | wgpu::BufferUsages::COPY_DST,
             mapped_at_creation: false,
         });
-        let bindings = Self::bind(device, &layout, &uniform, &atlas, entity);
+        let art = Self::art_texture(device, 1);
+        let bindings = Self::bind(device, &layout, &uniform, &atlas, entity, &art);
         Self {
             pipeline,
             invert_pipeline,
             bindings,
+            layout,
             atlas,
+            entity: entity.clone(),
+            art,
+            art_loading: std::sync::mpsc::channel(),
+            art_resident: [false; crate::art::LAYERS as usize],
+            art_requested: [false; crate::art::LAYERS as usize],
             uniform,
             vertices,
             capacity,
@@ -1331,12 +1440,111 @@ impl Pass {
         }
     }
 
+    /// The art array: `side` texels a layer, mipmapped to one texel.
+    fn art_texture(device: &wgpu::Device, side: u32) -> wgpu::Texture {
+        device.create_texture(&wgpu::TextureDescriptor {
+            label: Some("Cutstone art"),
+            size: wgpu::Extent3d {
+                width: side,
+                height: side,
+                depth_or_array_layers: crate::art::LAYERS,
+            },
+            mip_level_count: side.ilog2() + 1,
+            sample_count: 1,
+            dimension: wgpu::TextureDimension::D2,
+            // Gamma bytes like the atlas: the interface blends in gamma space.
+            format: wgpu::TextureFormat::Rgba8Unorm,
+            usage: wgpu::TextureUsages::TEXTURE_BINDING | wgpu::TextureUsages::COPY_DST,
+            view_formats: &[],
+        })
+    }
+
+    /// Start decoding art layers something asked for, and upload finished
+    /// ones. The full-size array is created on the first request, so a game
+    /// that never opens an illustrated screen never allocates it.
+    pub fn upload_art(&mut self, device: &wgpu::Device, queue: &wgpu::Queue) {
+        let wanted = self.pages.art.get();
+        let new: Vec<u32> = (0..crate::art::LAYERS)
+            .filter(|&l| wanted[l as usize] && !self.art_requested[l as usize])
+            .collect();
+        if !new.is_empty() {
+            if self.art.width() == 1 {
+                self.art = Self::art_texture(device, crate::art::SIZE);
+                self.rebind(device);
+            }
+            for &layer in &new {
+                self.art_requested[layer as usize] = true;
+                let send = self.art_loading.0.clone();
+                let _ = std::thread::Builder::new()
+                    .name("Art decoder".into())
+                    .spawn(move || {
+                        crate::scheduling::apply("art-decoder", crate::scheduling::Class::Utility);
+                        let _ = send.send((layer, crate::art::mips(layer)));
+                    });
+            }
+        }
+        while let Ok((layer, result)) = self.art_loading.1.try_recv() {
+            match result {
+                Ok(levels) => {
+                    let mut side = crate::art::SIZE;
+                    for (mip, bytes) in levels.iter().enumerate() {
+                        queue.write_texture(
+                            wgpu::TexelCopyTextureInfo {
+                                texture: &self.art,
+                                mip_level: mip as u32,
+                                origin: wgpu::Origin3d {
+                                    x: 0,
+                                    y: 0,
+                                    z: layer,
+                                },
+                                aspect: wgpu::TextureAspect::All,
+                            },
+                            bytes,
+                            wgpu::TexelCopyBufferLayout {
+                                offset: 0,
+                                bytes_per_row: Some(side * 4),
+                                rows_per_image: Some(side),
+                            },
+                            wgpu::Extent3d {
+                                width: side,
+                                height: side,
+                                depth_or_array_layers: 1,
+                            },
+                        );
+                        side = (side / 2).max(1);
+                    }
+                    self.art_resident[layer as usize] = true;
+                    eprintln!("ART_LAYER_LOADED layer={layer}");
+                }
+                Err(error) => eprintln!("ART_LAYER_FAILED layer={layer} {error}"),
+            }
+        }
+    }
+
+    /// Whether every art layer drawn from so far is uploaded.
+    pub fn art_ready(&self) -> bool {
+        let wanted = self.pages.art.get();
+        (0..crate::art::LAYERS as usize).all(|l| !wanted[l] || self.art_resident[l])
+    }
+
+    fn rebind(&mut self, device: &wgpu::Device) {
+        self.bindings = Self::bind(
+            device,
+            &self.layout,
+            &self.uniform,
+            &self.atlas,
+            &self.entity,
+            &self.art,
+        );
+    }
+
     fn bind(
         device: &wgpu::Device,
         layout: &wgpu::BindGroupLayout,
         uniform: &wgpu::Buffer,
         atlas: &wgpu::Texture,
         entity: &wgpu::Texture,
+        art: &wgpu::Texture,
     ) -> wgpu::BindGroup {
         let array = wgpu::TextureViewDescriptor {
             dimension: Some(wgpu::TextureViewDimension::D2Array),
@@ -1344,6 +1552,15 @@ impl Pass {
         };
         let sampler = device.create_sampler(&wgpu::SamplerDescriptor {
             label: Some("Legacy interface sampler"),
+            ..Default::default()
+        });
+        // Art is shown smaller than it is stored: trilinear, clamped so a
+        // cell never samples its neighbour at the edge.
+        let smooth = device.create_sampler(&wgpu::SamplerDescriptor {
+            label: Some("Cutstone art sampler"),
+            mag_filter: wgpu::FilterMode::Linear,
+            min_filter: wgpu::FilterMode::Linear,
+            mipmap_filter: wgpu::MipmapFilterMode::Linear,
             ..Default::default()
         });
         device.create_bind_group(&wgpu::BindGroupDescriptor {
@@ -1365,6 +1582,14 @@ impl Pass {
                 wgpu::BindGroupEntry {
                     binding: 3,
                     resource: wgpu::BindingResource::Sampler(&sampler),
+                },
+                wgpu::BindGroupEntry {
+                    binding: 4,
+                    resource: wgpu::BindingResource::TextureView(&art.create_view(&array)),
+                },
+                wgpu::BindGroupEntry {
+                    binding: 5,
+                    resource: wgpu::BindingResource::Sampler(&smooth),
                 },
             ],
         })

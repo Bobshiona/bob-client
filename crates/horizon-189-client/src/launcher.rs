@@ -213,9 +213,10 @@ enum Setting {
     FrameLimit,
     Fullscreen,
     ViewBobbing,
+    Scene,
 }
 
-const SETTINGS: [Setting; 7] = [
+const SETTINGS: [Setting; 8] = [
     Setting::Fov,
     Setting::Sensitivity,
     Setting::RenderDistance,
@@ -223,6 +224,7 @@ const SETTINGS: [Setting; 7] = [
     Setting::FrameLimit,
     Setting::Fullscreen,
     Setting::ViewBobbing,
+    Setting::Scene,
 ];
 
 /// Frame caps the Settings page steps through; 0 follows the display.
@@ -238,6 +240,7 @@ impl Setting {
             Setting::FrameLimit => "Frame Limit",
             Setting::Fullscreen => "Fullscreen",
             Setting::ViewBobbing => "View Bobbing",
+            Setting::Scene => "Launcher Scene",
         }
     }
 
@@ -259,6 +262,9 @@ impl Setting {
                 u32::MAX => "Unlimited".to_owned(),
                 fps => fps.to_string(),
             },
+            Setting::Scene => crate::settings::LAUNCHER_SCENES
+                [usize::from(settings.toggles.launcher_scene)]
+            .to_owned(),
             Setting::Fullscreen => return Value::Switch(v.fullscreen),
             Setting::ViewBobbing => return Value::Switch(v.view_bobbing),
         })
@@ -289,6 +295,11 @@ impl Setting {
             }
             Setting::Fullscreen => v.fullscreen = !v.fullscreen,
             Setting::ViewBobbing => v.view_bobbing = !v.view_bobbing,
+            Setting::Scene => {
+                let n = crate::settings::LAUNCHER_SCENES.len() as i16;
+                let scene = &mut settings.toggles.launcher_scene;
+                *scene = (i16::from(*scene) + i16::from(direction)).rem_euclid(n) as u8;
+            }
         }
     }
 }
@@ -326,8 +337,6 @@ enum Target {
     Remove(usize),
     Field,
     Add,
-    AllServers,
-    LatestNews,
     NewsBack,
     NewsNext,
     Mod(usize),
@@ -335,6 +344,81 @@ enum Target {
     /// button, 0 for a switch.
     Setting(usize, i8),
     Restart,
+    /// Home's settings gear, top right.
+    Gear,
+    /// The account menu's Sign out.
+    SignOut,
+}
+
+/// Home, after the Cutstone kit's standalone-launcher mockup: the hero
+/// illustration on the left, a stone panel with the account's state, Launch,
+/// the server, the update line and Mods and Settings on the right.
+struct Home {
+    hero: [f32; 4],
+    panel: [f32; 4],
+    status: [f32; 4],
+    launch: [f32; 4],
+    server: [f32; 4],
+    update: [f32; 4],
+    mods: [f32; 4],
+    settings: [f32; 4],
+    account: [f32; 4],
+    gear: [f32; 4],
+    copy: [f32; 4],
+    sign_out: [f32; 4],
+}
+
+fn home_layout(view: View) -> Home {
+    let (w, h) = (view.width, view.height);
+    let gear = [w - LEFT - 26.0, 12.0, w - LEFT, 38.0];
+    let account = [gear[0] - 6.0 - 132.0, 12.0, gear[0] - 6.0, 38.0];
+    let sign_out = [account[0], 40.0, account[2], 60.0];
+    let top = 48.0;
+    let panel_w = (w * 0.5).clamp(236.0, 380.0).round();
+    let panel = [w - LEFT - panel_w, top, w - LEFT, h - 12.0];
+    // The hero: as big a square as the left side holds, centred there.
+    let room = [LEFT, top - 6.0, panel[0] - 10.0, h - 8.0];
+    let side = (room[2] - room[0]).min(room[3] - room[1]).floor();
+    let hx = (room[0] + (room[2] - room[0] - side) / 2.0).round();
+    let hy = (room[1] + (room[3] - room[1] - side) / 2.0).round();
+    let hero = [hx, hy, hx + side, hy + side];
+    // The panel's column, centred vertically: status, Launch, server,
+    // update, then Mods and Settings.
+    let (x0, x1) = (panel[0] + 22.0, panel[2] - 22.0);
+    let content = 34.0 + 12.0 + 40.0 + 10.0 + 18.0 + 6.0 + 10.0 + 12.0 + 22.0;
+    let mut y = (panel[1] + (panel[3] - panel[1] - content) / 2.0).round();
+    let status = [x0, y, x1, y + 34.0];
+    y += 34.0 + 12.0;
+    let launch = [x0, y, x1, y + 40.0];
+    y += 40.0 + 10.0;
+    let mid = ((x0 + x1) / 2.0).round();
+    let server = [mid - 70.0, y, mid + 70.0, y + 18.0];
+    y += 18.0 + 6.0;
+    let update = [x0, y, x1, y + 10.0];
+    y += 10.0 + 12.0;
+    let half = ((x1 - x0 - 8.0) / 2.0).floor();
+    let mods = [x0, y, x0 + half, y + 22.0];
+    let settings = [x1 - half, y, x1, y + 22.0];
+    let copy = [
+        status[2] - 58.0,
+        status[1] + 12.0,
+        status[2],
+        status[1] + 30.0,
+    ];
+    Home {
+        hero,
+        panel,
+        status,
+        launch,
+        server,
+        update,
+        mods,
+        settings,
+        account,
+        gear,
+        copy,
+        sign_out,
+    }
 }
 
 /// The launcher's design space, at least 480x300 units. One unit is a whole
@@ -362,7 +446,6 @@ const LEFT: f32 = 16.0;
 const TOP: f32 = 52.0;
 /// The right-hand column's width.
 const COLUMN: f32 = 200.0;
-const CARD_H: f32 = 38.0;
 const ROW_H: f32 = 28.0;
 /// Mods and settings rows, and their buttons' widths.
 const LINE_H: f32 = 24.0;
@@ -410,6 +493,22 @@ fn line(sheet: [f32; 4], index: usize, rows: usize, button: f32) -> ([f32; 4], [
 fn geometry(page: Page, view: View, servers: usize, first: usize) -> Vec<(Target, [f32; 4])> {
     let x1 = view.width - LEFT;
     let x0 = x1 - COLUMN;
+    if page == Page::Home {
+        // The account menu's item first: it lies over the panel when open.
+        let home = home_layout(view);
+        return vec![
+            (Target::SignOut, home.sign_out),
+            (Target::Account, home.account),
+            (Target::Gear, home.gear),
+            (Target::Copy, home.copy),
+            (Target::Play, home.launch),
+            (Target::Nav(Page::Servers), home.server),
+            (Target::Restart, home.update),
+            (Target::Nav(Page::Mods), home.mods),
+            (Target::Nav(Page::Settings), home.settings),
+        ];
+    }
+    let _ = (x0, servers);
     let mut targets: Vec<(Target, [f32; 4])> = Page::ALL
         .iter()
         .enumerate()
@@ -418,20 +517,7 @@ fn geometry(page: Page, view: View, servers: usize, first: usize) -> Vec<(Target
     targets.push((Target::Account, [x1 - 64.0, 14.0, x1, 34.0]));
     targets.push((Target::Copy, [x1 - 136.0, 14.0, x1 - 70.0, 34.0]));
     match page {
-        Page::Home => {
-            let mut y = TOP;
-            for i in 0..servers.min(3) {
-                targets.push((Target::Server(i), [x0, y, x1, y + CARD_H]));
-                y += CARD_H + 6.0;
-            }
-            targets.push((Target::Play, [x0, y + 4.0, x1, y + 44.0]));
-            targets.push((Target::AllServers, [x1 - 76.0, y + 50.0, x1, y + 62.0]));
-            let bottom = view.height - 14.0;
-            targets.push((
-                Target::LatestNews,
-                [LEFT, bottom - 22.0, LEFT + 230.0, bottom - 10.0],
-            ));
-        }
+        Page::Home => {}
         Page::Servers => {
             let x0 = x1 - COLUMN - 60.0;
             for (k, i) in (first..servers).take(rows(view)).enumerate() {
@@ -488,6 +574,8 @@ pub struct Launcher {
     news: Vec<Entry>,
     news_page: usize,
     started: std::time::Instant,
+    /// Home's account menu (Sign out) is open.
+    account_menu: bool,
 }
 
 impl Launcher {
@@ -502,6 +590,7 @@ impl Launcher {
             news: news(include_str!("../NEWS.md")),
             news_page: 0,
             started: std::time::Instant::now(),
+            account_menu: false,
         }
     }
 
@@ -628,14 +717,24 @@ impl Launcher {
         let target = self
             .targets(view, settings)
             .into_iter()
+            .filter(|(target, _)| self.live(*target, update))
             .find(|(_, rect)| inside(*rect, mouse))
             .map(|(target, _)| target);
+        let menu = std::mem::take(&mut self.account_menu);
         if target != Some(Target::Field) && target != Some(Target::Add) {
             self.field = None;
         }
         self.message = None;
         match target? {
             Target::Nav(page) => self.page = page,
+            Target::Account if self.page == Page::Home => match self.account() {
+                // Signed in, the chip opens a menu rather than signing out.
+                Account::SignedIn(_) => self.account_menu = !menu,
+                Account::SignedOut | Account::Failed(_) => self.sign_in(),
+                Account::Checking | Account::Waiting { .. } => {}
+            },
+            Target::SignOut => self.sign_out(),
+            Target::Gear => self.page = Page::Settings,
             Target::Account => match self.account() {
                 Account::SignedIn(_) => self.sign_out(),
                 Account::SignedOut | Account::Failed(_) => self.sign_in(),
@@ -666,11 +765,6 @@ impl Launcher {
             }
             Target::Add => self.add(settings),
             Target::Play => return self.play(settings),
-            Target::AllServers => self.page = Page::Servers,
-            Target::LatestNews => {
-                self.page = Page::News;
-                self.news_page = 0;
-            }
             Target::NewsBack => self.news_page = self.news_page.saturating_sub(1),
             Target::NewsNext => {
                 self.news_page = (self.news_page + 1).min(self.news.len().saturating_sub(1));
@@ -684,6 +778,20 @@ impl Launcher {
             }
         }
         None
+    }
+
+    /// Whether `target` takes clicks now: Home's state-dependent controls
+    /// exist only while they are drawn.
+    fn live(&self, target: Target, update: &Status) -> bool {
+        if self.page != Page::Home {
+            return true;
+        }
+        match target {
+            Target::SignOut => self.account_menu,
+            Target::Copy => matches!(self.account(), Account::Waiting { .. }),
+            Target::Restart => matches!(update, Status::Ready(_)),
+            _ => true,
+        }
     }
 
     fn add(&mut self, settings: &mut Settings) {
@@ -798,6 +906,17 @@ impl Launcher {
         let view = view(canvas.layout);
         canvas.scale = view.scale;
         let mouse = (mouse.0 / view.scale, mouse.1 / view.scale);
+        // Cutstone ground, unless the live island is the scene.
+        let island = settings.toggles.launcher_scene == 1;
+        if !island {
+            canvas.gradient(0.0, 0.0, view.width, view.height, GROUND_TOP, GROUND_BOTTOM);
+        }
+        if self.page == Page::Home {
+            self.home_cutstone(canvas, view, skin, settings, update, mouse, island);
+            self.notice_line(canvas, view);
+            canvas.scale = 1.0;
+            return;
+        }
         let targets = self.targets(view, settings);
         let rect = |target| targets.iter().find(|(t, _)| *t == target).map(|(_, r)| *r);
         let hover = |target| rect(target).is_some_and(|r| inside(r, mouse));
@@ -845,7 +964,7 @@ impl Launcher {
         }
         self.header(canvas, view, skin, &rect, &hover);
         match self.page {
-            Page::Home => self.home(canvas, view, registry, settings, update, &rect, &hover),
+            Page::Home => {}
             Page::Servers => self.servers(canvas, registry, settings, &targets, &rect, mouse),
             Page::News => self.news_page(canvas, view, &rect, &hover),
             Page::Mods => {
@@ -910,6 +1029,12 @@ impl Launcher {
                 }
             }
         }
+        self.notice_line(canvas, view);
+        canvas.scale = 1.0;
+    }
+
+    /// The one-line notice, such as why the game didn't start.
+    fn notice_line(&self, canvas: &mut Canvas<'_>, view: View) {
         if let Some(message) = &self.message {
             // Keep errors above the footer and within the window, including
             // unbroken server addresses and OAuth diagnostics.
@@ -925,7 +1050,229 @@ impl Launcher {
                 mc(canvas, &line, LEFT + 6.0, y + i as f32 * 11.0, 1.0, YELLOW);
             }
         }
-        canvas.scale = 1.0;
+    }
+
+    /// Home in the Cutstone kit's style. Every value shown is live: the
+    /// signed-in account, the selected server and the updater's state.
+    fn home_cutstone(
+        &self,
+        canvas: &mut Canvas<'_>,
+        view: View,
+        skin: &dyn Fn(u128) -> Option<u32>,
+        settings: &Settings,
+        update: &Status,
+        mouse: (f32, f32),
+        island: bool,
+    ) {
+        use crate::art::{Control, Image, Launcher as Icon};
+        let home = home_layout(view);
+        let over = |r: [f32; 4]| inside(r, mouse);
+        // Brand: the supplied B mark and live text beside it.
+        canvas.art(Image::Mark, [LEFT - 2.0, 8.0, LEFT + 32.0, 42.0], 1.0);
+        mc(canvas, "BOB CLIENT", LEFT + 38.0, 14.0, 3.0, WHITE);
+        if !island {
+            canvas.art_fit(Image::Hero, home.hero, 1.0);
+        }
+        canvas.art_frame(Control::Panel, home.panel, 12.0, 1.0);
+        // Settings gear and the account chip.
+        let gear = if over(home.gear) {
+            Control::CardHover
+        } else {
+            Control::SecondaryNormal
+        };
+        canvas.art_frame(gear, home.gear, 5.0, 1.0);
+        canvas.art_fit(Image::Launcher(Icon::Settings), inset(home.gear, 3.0), 1.0);
+        let chip = if over(home.account) {
+            Control::CardHover
+        } else {
+            Control::SecondaryNormal
+        };
+        canvas.art_frame(chip, home.account, 5.0, 1.0);
+        let a = home.account;
+        let account = self.account();
+        let label = match &account {
+            Account::SignedIn(session) => {
+                if let Some(layer) = skin(session.profile.uuid) {
+                    face(canvas, layer, a[0] + 6.0, a[1] + 5.0, 16.0);
+                } else {
+                    canvas.art_fit(
+                        Image::Launcher(Icon::Account),
+                        [a[0] + 4.0, a[1] + 3.0, a[0] + 24.0, a[3] - 3.0],
+                        1.0,
+                    );
+                }
+                format!("{} v", session.profile.username)
+            }
+            Account::SignedOut | Account::Failed(_) => {
+                canvas.art_fit(
+                    Image::Launcher(Icon::Account),
+                    [a[0] + 4.0, a[1] + 3.0, a[0] + 24.0, a[3] - 3.0],
+                    1.0,
+                );
+                "Sign in".to_owned()
+            }
+            Account::Checking => "Checking...".to_owned(),
+            Account::Waiting { .. } => "Waiting...".to_owned(),
+        };
+        let label = fit(canvas, &label, a[2] - a[0] - 34.0, 1.0);
+        mc(canvas, &label, a[0] + 28.0, a[1] + 9.0, 1.0, WHITE);
+        // The account's state.
+        let st = home.status;
+        let (title, line, color) = match &account {
+            Account::SignedIn(session) => {
+                if let Some(layer) = skin(session.profile.uuid) {
+                    face(canvas, layer, st[0], st[1], 32.0);
+                }
+                (
+                    "Ready to play".to_owned(),
+                    format!("Signed in as {}", session.profile.username),
+                    GREEN,
+                )
+            }
+            Account::SignedOut => {
+                canvas.art_fit(
+                    Image::Launcher(Icon::Account),
+                    [st[0], st[1], st[0] + 32.0, st[1] + 32.0],
+                    1.0,
+                );
+                (
+                    "Sign in to play".to_owned(),
+                    "Local servers work without it".to_owned(),
+                    WHITE,
+                )
+            }
+            Account::Checking => ("Checking your account...".to_owned(), String::new(), WHITE),
+            Account::Waiting { uri, code } => {
+                let site = uri
+                    .trim_start_matches("https://")
+                    .trim_start_matches("www.");
+                (format!("Enter {code}"), format!("at {site}"), WHITE)
+            }
+            Account::Failed(reason) => ("Sign-in problem".to_owned(), reason.clone(), YELLOW),
+        };
+        let text_x = st[0] + 40.0;
+        let room = if matches!(account, Account::Waiting { .. }) {
+            home.copy[0] - text_x - 4.0
+        } else {
+            st[2] - text_x
+        };
+        let title = fit(canvas, &title, room, 2.0);
+        mc(canvas, &title, text_x, st[1] + 3.0, 2.0, color);
+        let line = fit(canvas, &line, room, 1.0);
+        mc(canvas, &line, text_x, st[1] + 23.0, 1.0, MUTED);
+        if self.live(Target::Copy, update) {
+            canvas.art_frame(Control::SecondaryNormal, home.copy, 4.0, 1.0);
+            centred(
+                canvas,
+                "Copy code",
+                home.copy,
+                1.0,
+                if over(home.copy) { YELLOW } else { WHITE },
+            );
+        }
+        // Launch.
+        let l = home.launch;
+        let pressed = over(l);
+        canvas.art_frame(
+            if pressed {
+                Control::PrimaryPressed
+            } else {
+                Control::PrimaryNormal
+            },
+            l,
+            8.0,
+            1.0,
+        );
+        let label = "Launch 1.8.9";
+        let w = mc_width(canvas, label, 2.0) + 28.0;
+        let x = ((l[0] + l[2] - w) / 2.0).round();
+        canvas.art_fit(
+            Image::Launcher(Icon::Launch),
+            [x, l[1] + 8.0, x + 24.0, l[1] + 32.0],
+            1.0,
+        );
+        mc(canvas, label, x + 30.0, l[1] + 13.0, 2.0, WHITE);
+        // The server Launch joins; it opens the list.
+        let sv = home.server;
+        let chip = if over(sv) {
+            Control::CardHover
+        } else {
+            Control::SecondaryNormal
+        };
+        canvas.art_frame(chip, sv, 4.0, 1.0);
+        canvas.art_fit(
+            Image::Launcher(Icon::ResourcePacks),
+            [sv[0] + 4.0, sv[1] + 2.0, sv[0] + 18.0, sv[3] - 2.0],
+            1.0,
+        );
+        let name = settings
+            .servers
+            .get(self.selected)
+            .map_or("Add a server".to_owned(), |(name, _)| name.clone());
+        let name = fit(canvas, &name, sv[2] - sv[0] - 28.0, 1.0);
+        mc(canvas, &name, sv[0] + 22.0, sv[1] + 5.0, 1.0, WHITE);
+        // The updater, as it is; Ready restarts into the update.
+        let ready = matches!(update, Status::Ready(_));
+        let text = if ready {
+            "Update installed - click to restart".to_owned()
+        } else {
+            update.label()
+        };
+        let text = fit(canvas, &text, home.update[2] - home.update[0], 1.0);
+        let up = matches!(update, Status::UpToDate);
+        let color = if ready && over(home.update) {
+            YELLOW
+        } else if up {
+            GREEN
+        } else {
+            MUTED
+        };
+        centred(canvas, &text, home.update, 1.0, color);
+        if matches!(
+            update,
+            Status::Checking | Status::Building(_) | Status::Ready(_)
+        ) {
+            let w = mc_width(canvas, &text, 1.0);
+            let x = ((home.update[0] + home.update[2] - w) / 2.0).round() - 14.0;
+            let y = home.update[1] - 1.0;
+            canvas.art_fit(
+                Image::Launcher(Icon::Updates),
+                [x, y, x + 12.0, y + 12.0],
+                1.0,
+            );
+        }
+        // Mods and Settings.
+        for (r, icon, label) in [
+            (home.mods, Icon::ResourcePacks, "Mods"),
+            (home.settings, Icon::Settings, "Settings"),
+        ] {
+            let control = if over(r) {
+                Control::CardHover
+            } else {
+                Control::SecondaryNormal
+            };
+            canvas.art_frame(control, r, 5.0, 1.0);
+            let w = mc_width(canvas, label, 1.0) + 20.0;
+            let x = ((r[0] + r[2] - w) / 2.0).round();
+            canvas.art_fit(
+                Image::Launcher(icon),
+                [x, r[1] + 3.0, x + 16.0, r[3] - 3.0],
+                1.0,
+            );
+            mc(canvas, label, x + 20.0, r[1] + 7.0, 1.0, WHITE);
+        }
+        // The account menu over everything else.
+        if self.account_menu {
+            let m = home.sign_out;
+            canvas.art_frame(Control::Panel, m, 4.0, 1.0);
+            centred(
+                canvas,
+                "Sign out",
+                m,
+                1.0,
+                if over(m) { YELLOW } else { WHITE },
+            );
+        }
     }
 
     fn header(
@@ -984,65 +1331,6 @@ impl Launcher {
                 }
             }
         }
-    }
-
-    #[allow(clippy::too_many_arguments)]
-    fn home(
-        &self,
-        canvas: &mut Canvas<'_>,
-        view: View,
-        registry: &Registry,
-        settings: &Settings,
-        update: &Status,
-        rect: &dyn Fn(Target) -> Option<[f32; 4]>,
-        hover: &dyn Fn(Target) -> bool,
-    ) {
-        for (i, (name, address)) in settings.servers.iter().enumerate() {
-            let Some(r) = rect(Target::Server(i)) else {
-                break;
-            };
-            self.server_card(
-                canvas,
-                r,
-                i,
-                name,
-                address,
-                settings,
-                hover(Target::Server(i)),
-            );
-        }
-        if let Some(play) = rect(Target::Play) {
-            vanilla_button(canvas, play, "", hover(Target::Play), 2.0);
-            let label = match settings.servers.get(self.selected) {
-                Some((name, _)) => format!("Play {name}"),
-                None => "Play".to_owned(),
-            };
-            let label = fit(canvas, &label, play[2] - play[0] - 40.0, 2.0);
-            let w = mc_width(canvas, &label, 2.0) + 22.0;
-            let x = ((play[0] + play[2] - w) / 2.0).round();
-            crate::hud::item_slot(canvas, registry, &item(276), x, play[1] + 12.0);
-            let color = if hover(Target::Play) { YELLOW } else { WHITE };
-            mc(canvas, &label, x + 22.0, play[1] + 13.0, 2.0, color);
-        }
-        if let Some(r) = rect(Target::AllServers) {
-            let color = if hover(Target::AllServers) {
-                WHITE
-            } else {
-                GRAY
-            };
-            mc(canvas, "All servers >", r[0], r[1] + 2.0, 1.0, color);
-        }
-        if let (Some(r), Some(entry)) = (rect(Target::LatestNews), self.news.first()) {
-            let color = if hover(Target::LatestNews) {
-                YELLOW
-            } else {
-                WHITE
-            };
-            let title = fit(canvas, &format!("New: {}", entry.title), r[2] - r[0], 1.0);
-            mc(canvas, &title, r[0], r[1] + 2.0, 1.0, color);
-        }
-        let status = fit(canvas, &update.label(), view.width - 2.0 * LEFT, 1.0);
-        mc(canvas, &status, LEFT, view.height - 12.0, 1.0, GRAY);
     }
 
     /// A server in vanilla's tooltip frame: name, players and the server
@@ -1338,6 +1626,33 @@ fn wrap(canvas: &Canvas<'_>, text: &str, width: f32) -> Vec<String> {
         lines.push(line);
     }
     lines
+}
+
+/// The Cutstone ground behind the launcher: charcoal, darker at the foot.
+const GROUND_TOP: u32 = 0xFF22_2322;
+const GROUND_BOTTOM: u32 = 0xFF17_1817;
+const GREEN: u32 = 0xFF7E_D957;
+const MUTED: u32 = 0xFFB4_B6B2;
+
+fn inset([x0, y0, x1, y1]: [f32; 4], by: f32) -> [f32; 4] {
+    [x0 + by, y0 + by, x1 - by, y1 - by]
+}
+
+/// Minecraft's font centred in `r` vertically and horizontally.
+fn centred(canvas: &mut Canvas<'_>, text: &str, r: [f32; 4], size: f32, color: u32) {
+    let w = mc_width(canvas, text, size);
+    let x = ((r[0] + r[2] - w) / 2.0).round();
+    let y = ((r[1] + r[3] - 8.0 * size) / 2.0).round();
+    mc(canvas, text, x, y, size, color);
+}
+
+/// A skin's face, `side` units square at (x, y).
+fn face(canvas: &mut Canvas<'_>, layer: u32, x: f32, y: f32, side: f32) {
+    let base = canvas.scale;
+    let k = side / 8.0;
+    canvas.scale = base * k;
+    canvas.skin_face(layer, x / k, y / k);
+    canvas.scale = base;
 }
 
 /// Put `text` on the clipboard.

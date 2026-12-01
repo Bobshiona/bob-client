@@ -453,6 +453,30 @@ fn card_controls(r: [f32; 4]) -> ([f32; 4], [f32; 4], [f32; 4]) {
     }
 }
 
+/// The Cutstone kit's illustration for a module that has one: the supplied
+/// PNG, never a drawing of it.
+fn supplied(entry: Entry) -> Option<crate::art::Module> {
+    use crate::art::Module;
+    Some(match entry {
+        Entry::Hud(HudKind::Keystrokes) => Module::Keystrokes,
+        Entry::Hud(HudKind::Fps) => Module::Fps,
+        Entry::Hud(HudKind::Cps) => Module::Cps,
+        Entry::ToggleSprint => Module::Sprint,
+        Entry::Hud(HudKind::Armor) => Module::Armor,
+        Entry::Hud(HudKind::Potions) => Module::Effects,
+        _ => return None,
+    })
+}
+
+/// A card's icon: the kit's art where it supplies one, else the workshop
+/// drawing (no art exists for those modules yet).
+fn entry_icon(canvas: &mut Canvas<'_>, entry: Entry, rect: [f32; 4], e: f32) {
+    match supplied(entry) {
+        Some(module) => canvas.art_fit(crate::art::Image::Module(module), rect, e),
+        None => art::icon(canvas, icon_of(entry), rect, e),
+    }
+}
+
 /// The workshop illustration for a card.
 fn icon_of(entry: Entry) -> art::Icon {
     use art::Icon;
@@ -1005,9 +1029,9 @@ impl Menu {
             if tall {
                 let mid = ((rect[0] + rect[2]) / 2.0).floor();
                 let ih = (rect[3] - rect[1] - 32.0).max(12.0);
-                art::icon(
+                entry_icon(
                     canvas,
-                    icon_of(*entry),
+                    *entry,
                     [
                         mid - ih / 2.0,
                         rect[1] + 4.0,
@@ -1034,9 +1058,9 @@ impl Menu {
                     c(art::MUTED),
                 );
             } else {
-                art::icon(
+                entry_icon(
                     canvas,
-                    icon_of(*entry),
+                    *entry,
                     [rect[0] + 5.0, rect[1] + 5.0, rect[0] + 25.0, rect[3] - 5.0],
                     e,
                 );
@@ -1154,7 +1178,7 @@ impl Menu {
             Weight::Semibold,
             c(art::INK),
         );
-        art::icon(canvas, icon_of(entry), [x, y + 24.0, x + 30.0, y + 54.0], e);
+        entry_icon(canvas, entry, [x, y + 24.0, x + 30.0, y + 54.0], e);
         fit_text(
             canvas,
             entry.title(),

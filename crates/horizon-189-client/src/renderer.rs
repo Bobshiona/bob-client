@@ -393,6 +393,7 @@ impl Renderer {
         pass.load_pages(&self.queue, &registry.gui, &missing);
         pass.upload_glyphs(&self.queue);
         pass.upload_icons(&self.queue);
+        pass.upload_art(&self.device, &self.queue);
         Ok(())
     }
 
@@ -813,6 +814,11 @@ impl Renderer {
     /// World draw calls since the last call.
     pub fn take_draws(&self) -> u32 {
         self.scene.as_ref().map_or(0, Scene::take_draws)
+    }
+
+    /// Whether every piece of artwork drawn so far has been uploaded.
+    pub fn art_ready(&self) -> bool {
+        self.ui.as_ref().is_none_or(crate::ui::Pass::art_ready)
     }
 
     pub fn world_ready(&self) -> bool {

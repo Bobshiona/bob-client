@@ -7,6 +7,9 @@ struct Screen {
 @group(0) @binding(1) var atlas: texture_2d_array<f32>;
 @group(0) @binding(2) var entity: texture_2d_array<f32>;
 @group(0) @binding(3) var pixels: sampler;
+// The Cutstone kit's artwork: premultiplied, mipmapped, trilinear.
+@group(0) @binding(4) var art: texture_2d_array<f32>;
+@group(0) @binding(5) var smooth_art: sampler;
 
 struct VertexOut {
     @builtin(position) position: vec4<f32>,
@@ -53,6 +56,18 @@ fn glint(in: VertexOut) -> vec4<f32> {
 
 @fragment
 fn fragment_main(in: VertexOut) -> @location(0) vec4<f32> {
+    // Derivatives in uniform control flow, for the art's mip selection.
+    let dx = dpdx(in.uv);
+    let dy = dpdy(in.uv);
+    // 0x10000000: art (premultiplied); the tint's alpha fades it.
+    if in.layer != 0xffffffffu && (in.layer & 0xf0000000u) == 0x10000000u {
+        let texel = textureSampleGrad(art, smooth_art, in.uv, in.layer & 0x0fffffffu, dx, dy);
+        let out = vec4<f32>(texel.rgb * in.color.rgb, texel.a) * in.color.a;
+        if out.a <= 0.002 {
+            discard;
+        }
+        return out;
+    }
     if in.layer != 0xffffffffu && (in.layer & 0x40000000u) != 0u {
         return glint(in);
     }
