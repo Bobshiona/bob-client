@@ -30,6 +30,122 @@ pub struct ModFrame<'a> {
     pub position: [f64; 3],
     pub yaw: f32,
     pub ping: Option<i32>,
+    /// Local seconds since midnight, for the clock.
+    pub clock: Option<u32>,
+    /// The player's 36 inventory slots: the main 27, then the hotbar.
+    pub inventory: &'a [Option<Item>],
+    pub held: Option<&'a Item>,
+    pub food: i32,
+    pub saturation: f32,
+    /// `host` or `host:port` of the server.
+    pub server: &'a str,
+    /// The highest selected resource pack's name, or "Default".
+    pub pack: &'a str,
+    /// The game's resident memory in bytes.
+    pub memory: Option<u64>,
+    /// The world's time of day in ticks.
+    pub time_of_day: i64,
+}
+
+/// What a counter row counts: an item id and, for potions, which kind.
+#[derive(Clone, Copy)]
+struct Counted {
+    id: i16,
+    /// `damage & 15` must equal this (`PotionHelper`'s potion kinds).
+    kind: Option<i16>,
+    /// The item drawn beside the count.
+    shown: i16,
+    damage: i16,
+}
+
+const fn counted(id: i16, damage: i16) -> Counted {
+    Counted {
+        id,
+        kind: None,
+        shown: id,
+        damage,
+    }
+}
+
+/// Item Counter's rows: arrows, ender pearls, golden apples, then healing
+/// and speed potions (any strength, drink or splash).
+const ITEM_ROWS: [Counted; 5] = [
+    counted(262, 0),
+    counted(368, 0),
+    counted(322, 0),
+    Counted {
+        id: 373,
+        kind: Some(5),
+        shown: 373,
+        damage: 16421,
+    },
+    Counted {
+        id: 373,
+        kind: Some(2),
+        shown: 373,
+        damage: 8226,
+    },
+];
+
+/// Bed Wars' currencies: iron, gold, diamonds, emeralds.
+const RESOURCE_ROWS: [Counted; 4] = [
+    counted(265, 0),
+    counted(266, 0),
+    counted(264, 0),
+    counted(388, 0),
+];
+
+/// A counter's rows with their totals: those carried, or all of them while
+/// the HUD editor shows the card.
+fn counter_rows(kind: HudKind, inventory: &[Option<Item>], editing: bool) -> Vec<(Item, u32)> {
+    let rows: &[Counted] = match kind {
+        HudKind::Items => &ITEM_ROWS,
+        HudKind::Resources => &RESOURCE_ROWS,
+        _ => &[],
+    };
+    rows.iter()
+        .map(|row| {
+            let total = inventory
+                .iter()
+                .flatten()
+                .filter(|item| {
+                    item.id == row.id && row.kind.is_none_or(|kind| item.damage & 15 == kind)
+                })
+                .map(|item| u32::from(item.count.max(0) as u8))
+                .sum::<u32>();
+            let shown = Item {
+                id: row.shown,
+                count: 1,
+                damage: row.damage,
+                nbt: None,
+            };
+            (shown, total)
+        })
+        .filter(|(_, total)| editing || *total > 0)
+        .collect()
+}
+
+/// Held Item Info's two lines: the name, then durability or the stack size.
+fn held_lines(frame: &ModFrame<'_>, canvas: &Canvas<'_>) -> Option<(String, String)> {
+    let item = frame.held?;
+    let name = crate::tooltip::display_name(item, canvas.res);
+    let max = crate::tooltip::max_damage(item);
+    let detail = if max > 0 {
+        let left = max.saturating_sub(item.damage.max(0) as u16);
+        format!("{left} / {max}")
+    } else {
+        format!("x{}", item.count)
+    };
+    Some((name, detail))
+}
+
+/// The compass strip's width in GUI pixels at scale 1.
+const STRIP: f32 = 100.0;
+
+/// Direction HUD: the bearing (0 north, clockwise) from Minecraft's yaw
+/// (0 south, clockwise from above: 90 west).
+fn bearing(yaw: f32) -> f32 {
+    (yaw + 180.0).rem_euclid(360.0)
 }
 
 const PAD: f32 = 4.0;
@@ -39,9 +155,27 @@ const TEXT: u32 = style::TEXT;
 const DIM: u32 = style::MUTED;
 
 /// A card's content size for `kind`, in GUI pixels at scale 1.
-fn content(kind: HudKind, frame: &ModFrame<'_>, canvas: &Canvas<'_>) -> (f32, f32) {
+fn content(kind: HudKind, frame: &ModFrame<'_>, canvas: &Canvas<'_>, editing: bool) -> (f32, f32) {
     let width = |s: &str| canvas.system_width(s, LINE, Weight::Regular);
     match kind {
+        HudKind::Direction => (STRIP, LINE + 6.0),
+        HudKind::Items | HudKind::Resources => {
+            let rows = counter_rows(kind, frame.inventory, editing);
+            let w = rows
+                .iter()
+                .map(|(_, n)| width(&n.to_string()))
+                .fold(width("0"), f32::max);
+            (18.0 + w.ceil(), (rows.len().max(1) as f32) * 18.0 - 2.0)
+        }
+        HudKind::Held => {
+            let (name, detail) = held_lines(frame, canvas).unwrap_or_else(|| {
+                (
+                    "Held Item Info".to_owned(),
+                    "Name and durability".to_owned(),
+                )
+            });
+            (20.0 + width(&name).max(width(&detail)).ceil(), 16.0)
+        }
         HudKind::Keystrokes => (3.0 * KEY + 2.0 * GAP, 4.0 * KEY + 3.0 * GAP - 8.0),
         HudKind::Armor => (18.0, 4.0 * 17.0),
         HudKind::Potions => {
@@ -78,6 +212,18 @@ fn text_lines(kind: HudKind, frame: &ModFrame<'_>) -> Vec<String> {
                 .ping
                 .map_or_else(|| "-- ms".to_owned(), |p| format!("{p} ms")),
         ],
+        HudKind::Clock => vec![frame.clock.map_or_else(|| "--:--".to_owned(), clock)],
+        HudKind::Saturation => vec![format!(
+            "Saturation {:.1} · Food {}",
+            frame.saturation, frame.food
+        )],
+        HudKind::Server => vec![frame.server.to_owned()],
+        HudKind::Pack => vec![frame.pack.to_owned()],
+        HudKind::Memory => vec![frame.memory.map_or_else(
+            || "Memory --".to_owned(),
+            |bytes| format!("Memory {} MB", bytes / (1024 * 1024)),
+        )],
+        HudKind::Day => vec![format!("Day {}", frame.time_of_day.max(0) / 24_000 + 1)],
         HudKind::Coordinates => {
             let [x, y, z] = frame.position;
             vec![
@@ -89,6 +235,16 @@ fn text_lines(kind: HudKind, frame: &ModFrame<'_>) -> Vec<String> {
         }
         _ => Vec::new(),
     }
+}
+
+/// `3:07 PM` from local seconds since midnight.
+fn clock(seconds: u32) -> String {
+    let (h, m) = (seconds / 3600 % 24, seconds / 60 % 60);
+    let (twelve, half) = (
+        if h % 12 == 0 { 12 } else { h % 12 },
+        if h < 12 { "AM" } else { "PM" },
+    );
+    format!("{twelve}:{m:02} {half}")
 }
 
 /// Shown frames per second, and how long each takes to make: the display
@@ -241,7 +397,14 @@ pub fn draw(
         if kind == HudKind::Armor && frame.armor.iter().all(Option::is_none) && !editing {
             continue;
         }
-        let (w, h) = content(kind, frame, canvas);
+        let counter = matches!(kind, HudKind::Items | HudKind::Resources);
+        if counter && counter_rows(kind, frame.inventory, false).is_empty() && !editing {
+            continue;
+        }
+        if kind == HudKind::Held && frame.held.is_none() && !editing {
+            continue;
+        }
+        let (w, h) = content(kind, frame, canvas, editing);
         let keys = kind == HudKind::Keystrokes;
         let (cw, ch) = if keys {
             (w, h)
@@ -310,6 +473,54 @@ pub fn draw(
                     canvas.system_text(time, x + PAD + 20.0, ly + 10.0, LINE, Weight::Regular, DIM);
                 }
             }
+            HudKind::Items | HudKind::Resources => {
+                card(canvas, rect, mark);
+                for (i, (item, total)) in counter_rows(kind, frame.inventory, editing)
+                    .iter()
+                    .enumerate()
+                {
+                    let ly = y + PAD + i as f32 * 18.0;
+                    crate::hud::item_slot(canvas, registry, item, x + PAD, ly);
+                    let color = if *total == 0 { DIM } else { TEXT };
+                    canvas.system_text(
+                        &total.to_string(),
+                        x + PAD + 18.0,
+                        ly + 4.0,
+                        LINE,
+                        Weight::Semibold,
+                        color,
+                    );
+                }
+            }
+            HudKind::Held => {
+                card(canvas, rect, mark);
+                if let Some(item) = frame.held {
+                    crate::hud::item_slot(canvas, registry, item, x + PAD, y + PAD);
+                }
+                let (name, detail) = held_lines(frame, canvas).unwrap_or_else(|| {
+                    (
+                        "Held Item Info".to_owned(),
+                        "Name and durability".to_owned(),
+                    )
+                });
+                canvas.system_text(&name, x + PAD + 20.0, y + PAD, LINE, Weight::Semibold, TEXT);
+                canvas.system_text(
+                    &detail,
+                    x + PAD + 20.0,
+                    y + PAD + 8.0,
+                    LINE,
+                    Weight::Regular,
+                    DIM,
+                );
+            }
+            HudKind::Direction => {
+                card(canvas, rect, mark);
+                compass(
+                    canvas,
+                    frame.yaw,
+                    [x + PAD, y + PAD, x + PAD + STRIP, y + PAD + LINE + 6.0],
+                );
+            }
             _ => {
                 card(canvas, rect, mark);
                 for (i, line) in text_lines(kind, frame).iter().enumerate() {
@@ -322,6 +533,43 @@ pub fn draw(
         canvas.scale = 1.0;
     }
     rects
+}
+
+/// The compass strip: the eight points 60 degrees either side of where the
+/// player faces, faded toward the ends, and a notch at the centre.
+fn compass(canvas: &mut Canvas<'_>, yaw: f32, [x0, y0, x1, y1]: [f32; 4]) {
+    const POINTS: [(&str, f32); 8] = [
+        ("N", 0.0),
+        ("NE", 45.0),
+        ("E", 90.0),
+        ("SE", 135.0),
+        ("S", 180.0),
+        ("SW", 225.0),
+        ("W", 270.0),
+        ("NW", 315.0),
+    ];
+    let facing = bearing(yaw);
+    let mid = (x0 + x1) / 2.0;
+    let per_degree = (x1 - x0) / 120.0;
+    for (label, at) in POINTS {
+        let off = (at - facing + 540.0).rem_euclid(360.0) - 180.0;
+        if off.abs() > 58.0 {
+            continue;
+        }
+        let fade = 1.0 - (off.abs() / 60.0).powi(2);
+        let cardinal = label.len() == 1;
+        let color = style::fade(if cardinal { TEXT } else { DIM }, fade);
+        let w = canvas.system_width(label, LINE, Weight::Semibold);
+        canvas.system_text(
+            label,
+            mid + off * per_degree - w / 2.0,
+            y0,
+            LINE,
+            Weight::Semibold,
+            color,
+        );
+    }
+    canvas.rect(mid - 0.5, y1 - 4.0, mid + 0.5, y1, style::ACCENT);
 }
 
 fn keystrokes(canvas: &mut Canvas<'_>, frame: &ModFrame<'_>, x: f32, y: f32, mark: Mark) {
@@ -435,6 +683,16 @@ mod tests {
             HudKind::Potions => (110.0, 42.0),
             HudKind::Coordinates => (80.0, 43.0),
             HudKind::Ping => (40.0, 16.0),
+            HudKind::Clock => (60.0, 16.0),
+            HudKind::Direction => (110.0, 22.0),
+            HudKind::Items => (60.0, 92.0),
+            HudKind::Resources => (60.0, 74.0),
+            HudKind::Saturation => (110.0, 16.0),
+            HudKind::Held => (110.0, 24.0),
+            HudKind::Server => (100.0, 16.0),
+            HudKind::Pack => (100.0, 16.0),
+            HudKind::Memory => (80.0, 16.0),
+            HudKind::Day => (50.0, 16.0),
         };
         let settings = Settings::default();
         let rects: Vec<_> = HudKind::ALL
@@ -464,5 +722,55 @@ mod tests {
         assert_eq!(facing(90.0), "West (-X)");
         assert_eq!(facing(-90.0), "East (+X)");
         assert_eq!(facing(180.0), "North (-Z)");
+    }
+
+    #[test]
+    fn the_compass_bearing_agrees_with_the_facing_text() {
+        // Yaw 0 faces south (+Z), 90 west, 180 north, -90 east.
+        assert_eq!(bearing(0.0), 180.0);
+        assert_eq!(bearing(90.0), 270.0);
+        assert_eq!(bearing(180.0), 0.0);
+        assert_eq!(bearing(-90.0), 90.0);
+        assert_eq!(bearing(-450.0), 90.0);
+    }
+
+    #[test]
+    fn the_clock_reads_twelve_hour_time() {
+        assert_eq!(clock(0), "12:00 AM");
+        assert_eq!(clock(9 * 3600 + 7 * 60), "9:07 AM");
+        assert_eq!(clock(12 * 3600), "12:00 PM");
+        assert_eq!(clock(23 * 3600 + 59 * 60 + 59), "11:59 PM");
+    }
+
+    #[test]
+    fn counters_total_stacks_and_tell_potions_apart() {
+        let item = |id, count, damage| {
+            Some(Item {
+                id,
+                count,
+                damage,
+                nbt: None,
+            })
+        };
+        // Arrows in two stacks, a splash healing II (16421 & 15 == 5), a
+        // speed potion (8226 & 15 == 2) and a poison one (8196 & 15 == 4).
+        let inventory = [
+            item(262, 64, 0),
+            None,
+            item(262, 3, 0),
+            item(373, 1, 16421),
+            item(373, 1, 8226),
+            item(373, 1, 8196),
+            item(264, 5, 0),
+        ];
+        let items = counter_rows(HudKind::Items, &inventory, false);
+        let totals: Vec<_> = items.iter().map(|(i, n)| (i.id, i.damage, *n)).collect();
+        assert_eq!(totals, [(262, 0, 67), (373, 16421, 1), (373, 8226, 1)]);
+        let resources = counter_rows(HudKind::Resources, &inventory, false);
+        assert_eq!(resources.len(), 1);
+        assert_eq!((resources[0].0.id, resources[0].1), (264, 5));
+        // The editor shows every row, empty ones too.
+        assert_eq!(counter_rows(HudKind::Resources, &[], true).len(), 4);
+        assert!(counter_rows(HudKind::Items, &[], false).is_empty());
     }
 }

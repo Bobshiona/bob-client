@@ -1895,6 +1895,21 @@ impl ApplicationHandler for App {
                         renderer.set_fov(fov * self.zoom);
                         renderer.set_pose(camera);
                         if let Some(snapshot) = &snapshot {
+                            // Time Changer and Clear Weather: what this client
+                            // shows, never what it sends or the F3 screen reads.
+                            let toggles = &self.settings.toggles;
+                            let time_of_day = match settings::TIMES
+                                [usize::from(toggles.time_changer) % settings::TIMES.len()]
+                            .1
+                            {
+                                ticks if ticks >= 0 => ticks,
+                                _ => snapshot.time_of_day,
+                            };
+                            let weather = if toggles.clear_weather {
+                                sky::Weather::default()
+                            } else {
+                                snapshot.weather
+                            };
                             // World.getSkyColor reads the biome under the camera.
                             let temperature = self
                                 .network
@@ -1915,19 +1930,19 @@ impl ApplicationHandler for App {
                                 yaw.cos() * pitch.cos(),
                             );
                             renderer.set_sky(sky::state(
-                                snapshot.time_of_day,
+                                time_of_day,
                                 partial,
                                 temperature,
                                 self.view_distance,
                                 look,
                                 camera.position[1],
                                 snapshot.flat,
-                                snapshot.weather,
+                                weather,
                             ));
                             let rain = self
                                 .network
                                 .as_ref()
-                                .filter(|_| snapshot.weather.rain > 0.0)
+                                .filter(|_| weather.rain > 0.0)
                                 .and_then(|n| n.world.try_read().ok())
                                 .map(|world| {
                                     let feet = [
@@ -1941,7 +1956,7 @@ impl ApplicationHandler for App {
                                         camera.position,
                                         models::millis() / 50,
                                         partial,
-                                        snapshot.weather.rain,
+                                        weather.rain,
                                         self.settings.video.fancy_graphics,
                                         |at| terrain::light_at(&world, at),
                                     )
@@ -1959,13 +1974,9 @@ impl ApplicationHandler for App {
                                 && self.view_distance >= 4
                                 && overworld)
                                 .then(|| {
-                                    let celestial =
-                                        sky::celestial_angle(snapshot.time_of_day, partial);
-                                    let colour = clouds::colour(
-                                        celestial,
-                                        snapshot.weather.rain,
-                                        snapshot.weather.thunder,
-                                    );
+                                    let celestial = sky::celestial_angle(time_of_day, partial);
+                                    let colour =
+                                        clouds::colour(celestial, weather.rain, weather.thunder);
                                     let ticks = models::millis() as f64 / 50.0;
                                     clouds::frame(colour, camera.position, ticks)
                                 });
@@ -2170,6 +2181,45 @@ impl ApplicationHandler for App {
                                 .and_then(|(uuid, _)| snapshot.tab.entries.get(uuid))
                                 .map(|entry| entry.ping);
                             let yaw = pose.yaw;
+                            // The facts only the newer HUD mods read, looked
+                            // up only while one of them is shown.
+                            let wants = |kind: settings::HudKind| {
+                                settings.hud(kind).enabled || menu.editing
+                            };
+                            let clock = wants(settings::HudKind::Clock)
+                                .then(|| {
+                                    let now = std::time::SystemTime::now()
+                                        .duration_since(std::time::UNIX_EPOCH)
+                                        .ok()?
+                                        .as_secs()
+                                        as i64;
+                                    let local = now + horizon_threads::utc_offset()?;
+                                    u32::try_from(local.rem_euclid(86_400)).ok()
+                                })
+                                .flatten();
+                            let memory = wants(settings::HudKind::Memory)
+                                .then(horizon_threads::process_memory::resident_bytes)
+                                .flatten();
+                            // The player's own 36 slots end every window.
+                            let slots = &snapshot.view.slots;
+                            let player_slots = &slots[slots.len().saturating_sub(36)..];
+                            let held = slots
+                                .get(
+                                    slots.len().saturating_sub(9)
+                                        + usize::from(snapshot.view.selected),
+                                )
+                                .and_then(Option::as_ref);
+                            let server = self.server.as_ref().map_or_else(String::new, |s| {
+                                if s.port == 25565 {
+                                    s.host.clone()
+                                } else {
+                                    format!("{}:{}", s.host, s.port)
+                                }
+                            });
+                            let pack = settings.resource_packs.first().map_or_else(
+                                || "Default".to_owned(),
+                                |name| name.trim_end_matches(".zip").to_owned(),
+                            );
                             let debug_text = (self.view.debug && overlay).then(|| {
                                 let cpu = self.cpu_name.get_or_insert_with(cpu_name).clone();
                                 let (display, gpu, sections, view_distance) =
@@ -2319,6 +2369,15 @@ impl ApplicationHandler for App {
                                         position: snapshot.current,
                                         yaw,
                                         ping,
+                                        clock,
+                                        inventory: player_slots,
+                                        held,
+                                        food: snapshot.vitals.food,
+                                        saturation: snapshot.vitals.saturation,
+                                        server: &server,
+                                        pack: &pack,
+                                        memory,
+                                        time_of_day: snapshot.time_of_day,
                                     };
                                     *rects = hud_mods::draw(
                                         canvas,

@@ -320,6 +320,28 @@ pub fn thread_cpu() -> Option<std::time::Duration> {
     None
 }
 
+/// Seconds east of UTC in the local time zone now (`localtime_r`'s
+/// `tm_gmtoff`), for clocks; `None` where the OS doesn't say.
+#[cfg(unix)]
+pub fn utc_offset() -> Option<i64> {
+    // SAFETY: `time` with a null pointer only returns the time; `localtime_r`
+    // fills the zeroed `tm` we own and returns it or null.
+    unsafe {
+        let now = libc::time(std::ptr::null_mut());
+        let mut tm: libc::tm = std::mem::zeroed();
+        if libc::localtime_r(&now, &mut tm).is_null() {
+            None
+        } else {
+            Some(tm.tm_gmtoff as i64)
+        }
+    }
+}
+
+#[cfg(not(unix))]
+pub fn utc_offset() -> Option<i64> {
+    None
+}
+
 /// Clones the file or the whole folder `from` as `to`, which must not exist, in one call
 /// that shares the data (APFS `clonefile`, folders included). `Unsupported` where there is
 /// no such call: the caller copies the files itself.

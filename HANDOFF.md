@@ -3801,7 +3801,7 @@ Gate: 262 client tests with VANILLA_189_REFERENCE_GATE_PASS (the first run faile
 trace tests, Python tests, strict Clippy in default and alloc-count modes, formatting, layers,
 public tree, added-line privacy, ARM64 release build, WATCHDOG_PASS packets=234 windows=2.
 
-Benchmarks: pending a quiet Mac (the owner is using it); not pushed until the A/B passes.
+Benchmarks: measured with HANDOFF 121 and 122 in one A/B; see HANDOFF 122.
 
 ## 121. Cutstone expansion 2: every module's art, Nether and End islands
 
@@ -3830,5 +3830,43 @@ Gate: 263 client tests with VANILLA_189_REFERENCE_GATE_PASS, trace tests, Python
 Clippy in default and alloc-count modes, formatting, layers, public tree, added-line privacy,
 ARM64 release build, WATCHDOG_PASS packets=234 windows=2.
 
-Benchmarks: pending a quiet Mac, with HANDOFF 120's; not pushed until the A/B passes.
+Benchmarks: measured with HANDOFF 120 and 122 in one A/B; see HANDOFF 122.
 
+
+## 122. Twelve more mods: PvP counters, compass, clock, Time Changer, Clear Weather
+
+Previous commit: 97235d7cbb.
+
+- Ten new HUD cards, all off by default and draggable in Edit HUD like the first seven:
+  - Item Counter: arrows, ender pearls, golden apples, healing and speed potions (drink or
+    splash, any strength; `damage & 15` is the potion kind, 5 healing and 2 speed). Hidden while
+    the player carries none of them.
+  - Bed Wars Resources: iron, gold, diamonds, emeralds, with the same rule.
+  - Direction HUD: a compass strip 60 degrees either side of the player's facing, cardinal
+    points bright and the rest dim, faded at the ends. Its bearing matches the existing facing
+    text (yaw 180 is north; test).
+  - Held Item Info: the held item's name with durability left, or its stack size.
+  - Saturation (saturation and food), Clock (local 12-hour time; the offset comes from
+    `localtime_r` in `horizon-threads`), Day Counter (world day), Server Address, Pack Display
+    (the highest-priority pack, or Default) and Memory (the game's resident memory).
+  - The player's inventory counts from the last 36 slots of whatever window is open, which are
+    always the player's own. Clock and Memory ask the OS only while their card is shown or the
+    editor is open.
+- Time Changer (Off, Morning, Noon, Sunset, Night) and Clear Weather, both Visual cards. They
+  change only what this client draws: the sky, light and rain read the overridden values, while
+  the world state, the F3 screen and anything sent stay as the server says.
+- The new modules show the Bob mark in the Mods menu until their own icons arrive (the GPT prompt
+  for icons-3, HUD skins, mode badges and controls-3 went to the owner).
+- Captures, inspected: Edit HUD with every card (the first capture put Direction HUD under the
+  editor's hint banner, so its default moved down) and the Mods menu.
+
+Gate: 266 client tests with VANILLA_189_REFERENCE_GATE_PASS, trace tests, Python tests, strict
+Clippy in default and alloc-count modes, formatting, layers, public tree, added-line privacy,
+ARM64 release build, WATCHDOG_PASS packets=234 windows=2.
+
+Benchmarks for HANDOFF 120-122 together: three alternating release pairs against b59f6d816b on
+a quiet Mac (other apps quit, media analysis paused for the run), default 960x600 bench.
+Lobby frame p50 883 -> 880 us (pairs +3.72%, -0.79%, -1.02%; median -0.79%), CPU p99 875 ->
+895 us (median +1.57%). Flyover frame p50 1422 -> 1423 us (median -0.21%), CPU p99 1141 ->
+1142 us (median -1.23%). BENCH_REGRESSION=0. The art array is untouched in game until an
+illustrated screen opens; the new cards cost one settings lookup per kind per frame while off.

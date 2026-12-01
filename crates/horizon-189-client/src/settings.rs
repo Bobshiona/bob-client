@@ -14,10 +14,23 @@ pub enum HudKind {
     Potions,
     Coordinates,
     Ping,
+    Clock,
+    Direction,
+    /// Arrows, pearls, golden apples and healing and speed potions carried.
+    Items,
+    /// Bed Wars: iron, gold, diamonds and emeralds carried.
+    Resources,
+    Saturation,
+    /// The held item and its durability.
+    Held,
+    Server,
+    Pack,
+    Memory,
+    Day,
 }
 
 impl HudKind {
-    pub const ALL: [HudKind; 7] = [
+    pub const ALL: [HudKind; 17] = [
         HudKind::Keystrokes,
         HudKind::Cps,
         HudKind::Fps,
@@ -25,6 +38,16 @@ impl HudKind {
         HudKind::Potions,
         HudKind::Coordinates,
         HudKind::Ping,
+        HudKind::Clock,
+        HudKind::Direction,
+        HudKind::Items,
+        HudKind::Resources,
+        HudKind::Saturation,
+        HudKind::Held,
+        HudKind::Server,
+        HudKind::Pack,
+        HudKind::Memory,
+        HudKind::Day,
     ];
 
     pub fn key(self) -> &'static str {
@@ -36,6 +59,16 @@ impl HudKind {
             HudKind::Potions => "potions",
             HudKind::Coordinates => "coordinates",
             HudKind::Ping => "ping",
+            HudKind::Clock => "clock",
+            HudKind::Direction => "direction",
+            HudKind::Items => "items",
+            HudKind::Resources => "resources",
+            HudKind::Saturation => "saturation",
+            HudKind::Held => "held",
+            HudKind::Server => "server",
+            HudKind::Pack => "pack",
+            HudKind::Memory => "memory",
+            HudKind::Day => "day",
         }
     }
 
@@ -48,6 +81,16 @@ impl HudKind {
             HudKind::Potions => "Potion Effects",
             HudKind::Coordinates => "Coordinates",
             HudKind::Ping => "Ping",
+            HudKind::Clock => "Clock",
+            HudKind::Direction => "Direction HUD",
+            HudKind::Items => "Item Counter",
+            HudKind::Resources => "Bed Wars Resources",
+            HudKind::Saturation => "Saturation",
+            HudKind::Held => "Held Item Info",
+            HudKind::Server => "Server Address",
+            HudKind::Pack => "Pack Display",
+            HudKind::Memory => "Memory",
+            HudKind::Day => "Day Counter",
         }
     }
 
@@ -65,6 +108,16 @@ impl HudKind {
             HudKind::Potions => (true, 0.01, 0.62),
             HudKind::Coordinates => (false, 1.0, 0.02),
             HudKind::Ping => (true, 0.01, 0.085),
+            HudKind::Clock => (false, 1.0, 0.20),
+            HudKind::Direction => (false, 0.40, 0.10),
+            HudKind::Items => (false, 0.27, 0.45),
+            HudKind::Resources => (false, 0.42, 0.45),
+            HudKind::Saturation => (false, 0.60, 0.62),
+            HudKind::Held => (false, 0.60, 0.70),
+            HudKind::Server => (false, 1.0, 0.34),
+            HudKind::Pack => (false, 1.0, 0.41),
+            HudKind::Memory => (false, 1.0, 0.48),
+            HudKind::Day => (false, 1.0, 0.27),
         };
         Hud {
             enabled,
@@ -115,6 +168,10 @@ pub struct Toggles {
     pub vanilla_menu: bool,
     /// Crosshair style: 0 vanilla, 1 gapped cross, 2 dot.
     pub crosshair: u8,
+    /// Time Changer: 0 off (the server's time), else `TIMES` index.
+    pub time_changer: u8,
+    /// Clear Weather: no rain or snow drawn or heard, whatever the server says.
+    pub clear_weather: bool,
     /// Behind the launcher: 0 the still Cutstone artwork, 1 the live island
     /// with your character on it (the default).
     pub launcher_scene: u8,
@@ -229,6 +286,15 @@ impl Default for Video {
     }
 }
 
+/// Time Changer's choices: off (the server's), then a time of day in ticks.
+pub const TIMES: [(&str, i64); 5] = [
+    ("OFF", -1),
+    ("Morning", 1000),
+    ("Noon", 6000),
+    ("Sunset", 12_500),
+    ("Night", 18_000),
+];
+
 /// What the launcher shows behind Home, by `launcher_scene`.
 pub const LAUNCHER_SCENES: [&str; 4] = ["Artwork", "Island", "Nether", "End"];
 
@@ -253,6 +319,8 @@ impl Default for Toggles {
             vanilla_menu: true,
             crosshair: 0,
             launcher_scene: 1,
+            time_changer: 0,
+            clear_weather: false,
             outline: 0,
         }
     }
@@ -302,7 +370,7 @@ fn favorite_mods<'a>(ids: impl Iterator<Item = &'a str>) -> Vec<String> {
 
 #[derive(Clone, Debug, PartialEq)]
 pub struct Settings {
-    pub hud: [Hud; 7],
+    pub hud: [Hud; HudKind::ALL.len()],
     pub toggles: Toggles,
     /// Stable mod IDs in favorite order, such as `hud_fps` or `toggle_sprint`.
     pub favorite_mods: Vec<String>,
@@ -579,6 +647,12 @@ impl Settings {
                     .and_then(Value::as_u64)
                     .filter(|&v| v < CROSSHAIRS.len() as u64)
                     .map_or(d.crosshair, |v| v as u8),
+                time_changer: t
+                    .get("time_changer")
+                    .and_then(Value::as_u64)
+                    .filter(|&v| v < TIMES.len() as u64)
+                    .map_or(d.time_changer, |v| v as u8),
+                clear_weather: flag("clear_weather", d.clear_weather),
                 launcher_scene: t
                     .get("launcher_scene")
                     .and_then(Value::as_u64)
@@ -671,6 +745,8 @@ impl Settings {
                 "advanced_tooltips": t.advanced_tooltips,
                 "vanilla_menu": t.vanilla_menu,
                 "launcher_scene": t.launcher_scene,
+                "time_changer": t.time_changer,
+                "clear_weather": t.clear_weather,
                 "crosshair": t.crosshair,
                 "outline": t.outline,
             },

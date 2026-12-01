@@ -29,6 +29,8 @@ pub enum Entry {
     BlockOutline,
     FpsLimit,
     MetalHud,
+    TimeChanger,
+    ClearWeather,
 }
 
 /// Frame caps the FPS card cycles through; 0 follows the display.
@@ -53,6 +55,8 @@ fn entries() -> Vec<Entry> {
         Entry::BlockOutline,
         Entry::FpsLimit,
         Entry::MetalHud,
+        Entry::TimeChanger,
+        Entry::ClearWeather,
     ]);
     list
 }
@@ -103,6 +107,16 @@ impl Entry {
                 HudKind::Potions => "hud_potions",
                 HudKind::Coordinates => "hud_coordinates",
                 HudKind::Ping => "hud_ping",
+                HudKind::Clock => "hud_clock",
+                HudKind::Direction => "hud_direction",
+                HudKind::Items => "hud_items",
+                HudKind::Resources => "hud_resources",
+                HudKind::Saturation => "hud_saturation",
+                HudKind::Held => "hud_held",
+                HudKind::Server => "hud_server",
+                HudKind::Pack => "hud_pack",
+                HudKind::Memory => "hud_memory",
+                HudKind::Day => "hud_day",
             },
             Self::Zoom => "zoom",
             Self::SmoothZoom => "smooth_zoom",
@@ -120,6 +134,8 @@ impl Entry {
             Self::BlockOutline => "block_outline",
             Self::FpsLimit => "fps_limit",
             Self::MetalHud => "metal_hud",
+            Self::TimeChanger => "time_changer",
+            Self::ClearWeather => "clear_weather",
         }
     }
 
@@ -142,6 +158,8 @@ impl Entry {
             Entry::BlockOutline => "Block Outline",
             Entry::FpsLimit => "Frame Limit",
             Entry::MetalHud => "Metal HUD",
+            Entry::TimeChanger => "Time Changer",
+            Entry::ClearWeather => "Clear Weather",
         }
     }
 
@@ -160,7 +178,9 @@ impl Entry {
             | Entry::Clouds
             | Entry::ScoreboardNumbers
             | Entry::Crosshair
-            | Entry::BlockOutline => Category::Visual,
+            | Entry::BlockOutline
+            | Entry::TimeChanger
+            | Entry::ClearWeather => Category::Visual,
             Entry::FpsLimit | Entry::MetalHud => Category::General,
         }
     }
@@ -178,6 +198,8 @@ impl Entry {
             Entry::Brightness => "Moody to Bright",
             Entry::Mipmaps => "Smoother distant blocks",
             Entry::Clouds => "Off is faster",
+            Entry::TimeChanger => "Your sky only",
+            Entry::ClearWeather => "No rain or snow, your view only",
             _ => self.category().title(),
         }
     }
@@ -197,7 +219,9 @@ impl Entry {
             Entry::DynamicFov => t.dynamic_fov,
             Entry::ScoreboardNumbers => t.scoreboard_numbers,
             Entry::MetalHud => t.metal_hud,
-            Entry::Crosshair
+            Entry::ClearWeather => t.clear_weather,
+            Entry::TimeChanger
+            | Entry::Crosshair
             | Entry::BlockOutline
             | Entry::FpsLimit
             | Entry::Particles
@@ -244,6 +268,12 @@ impl Entry {
             return CROSSHAIRS[usize::from(settings.toggles.crosshair) % CROSSHAIRS.len()]
                 .to_owned();
         }
+        if self == Entry::TimeChanger {
+            let times = crate::settings::TIMES;
+            return times[usize::from(settings.toggles.time_changer) % times.len()]
+                .0
+                .to_owned();
+        }
         match settings.toggles.fps_limit {
             0 => "Display".to_owned(),
             u32::MAX => "Unlimited".to_owned(),
@@ -276,6 +306,10 @@ impl Entry {
             }
             Entry::ScoreboardNumbers => t.scoreboard_numbers = !t.scoreboard_numbers,
             Entry::MetalHud => t.metal_hud = !t.metal_hud,
+            Entry::ClearWeather => t.clear_weather = !t.clear_weather,
+            Entry::TimeChanger => {
+                t.time_changer = (t.time_changer + 1) % crate::settings::TIMES.len() as u8;
+            }
             Entry::Crosshair => t.crosshair = (t.crosshair + 1) % CROSSHAIRS.len() as u8,
             Entry::BlockOutline => {
                 t.outline = (t.outline + 1) % crate::outline::STYLES.len() as u8;
@@ -453,11 +487,12 @@ fn card_controls(r: [f32; 4]) -> ([f32; 4], [f32; 4], [f32; 4]) {
     }
 }
 
-/// The module's illustration: the Cutstone kit's supplied art (the kit and
-/// its expansion cover every module), never a drawing of it.
-fn module_art(entry: Entry) -> crate::art::Module {
-    use crate::art::Module;
-    match entry {
+/// The module's illustration: the Cutstone kit's supplied art, never a
+/// drawing of it. Modules newer than the supplied sheets show the Bob mark
+/// until their own icons arrive.
+fn module_art(entry: Entry) -> crate::art::Image {
+    use crate::art::{Image, Module};
+    Image::Module(match entry {
         Entry::Hud(HudKind::Keystrokes) => Module::Keystrokes,
         Entry::Hud(HudKind::Fps) => Module::Fps,
         Entry::Hud(HudKind::Cps) => Module::Cps,
@@ -481,12 +516,26 @@ fn module_art(entry: Entry) -> crate::art::Module {
         Entry::RawInput => Module::RawInput,
         Entry::DynamicFov => Module::DynamicFov,
         Entry::FpsLimit => Module::FrameLimit,
-    }
+        Entry::Hud(
+            HudKind::Clock
+            | HudKind::Direction
+            | HudKind::Items
+            | HudKind::Resources
+            | HudKind::Saturation
+            | HudKind::Held
+            | HudKind::Server
+            | HudKind::Pack
+            | HudKind::Memory
+            | HudKind::Day,
+        )
+        | Entry::TimeChanger
+        | Entry::ClearWeather => return Image::Mark,
+    })
 }
 
 /// A card's icon, fitted into `rect`.
 fn entry_icon(canvas: &mut Canvas<'_>, entry: Entry, rect: [f32; 4], e: f32) {
-    canvas.art_fit(crate::art::Image::Module(module_art(entry)), rect, e);
+    canvas.art_fit(module_art(entry), rect, e);
 }
 
 struct Detail {
