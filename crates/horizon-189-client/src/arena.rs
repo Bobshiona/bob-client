@@ -26,6 +26,71 @@ const LEAVES: BlockState = block(18, 0);
 const TALL_GRASS: BlockState = block(31, 1);
 const DANDELION: BlockState = block(37, 0);
 const POPPY: BlockState = block(38, 0);
+const LAVA: BlockState = block(11, 0);
+const OBSIDIAN: BlockState = block(49, 0);
+const NETHERRACK: BlockState = block(87, 0);
+const SOUL_SAND: BlockState = block(88, 0);
+const GLOWSTONE: BlockState = block(89, 0);
+const PURPLE_GLASS: BlockState = block(95, 10);
+const NETHER_BRICK: BlockState = block(112, 0);
+const NETHER_BRICK_FENCE: BlockState = block(113, 0);
+/// Fully grown.
+const NETHER_WART: BlockState = block(115, 3);
+const END_STONE: BlockState = block(121, 0);
+const DRAGON_EGG: BlockState = block(122, 0);
+const QUARTZ_ORE: BlockState = block(153, 0);
+
+/// The launcher's live scenes (`Toggles::launcher_scene` 1 to 3; 0 is the
+/// still artwork, which needs no world).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Scene {
+    Overworld,
+    Nether,
+    End,
+}
+
+impl Scene {
+    pub fn of(setting: u8) -> Option<Scene> {
+        match setting {
+            1 => Some(Scene::Overworld),
+            2 => Some(Scene::Nether),
+            3 => Some(Scene::End),
+            _ => None,
+        }
+    }
+
+    /// The scene's sky: noon over the Overworld; the Nether's haze
+    /// (`WorldProviderHell.getFogColor`) and the End's void without a sun.
+    pub fn sky(self, camera: PositionLook) -> crate::sky::State {
+        let (yaw, pitch) = (camera.yaw.to_radians(), camera.pitch.to_radians());
+        let look = glam::Vec3::new(
+            -yaw.sin() * pitch.cos(),
+            -pitch.sin(),
+            yaw.cos() * pitch.cos(),
+        );
+        let mut state = crate::sky::state(
+            6000,
+            0.0,
+            0.8,
+            8,
+            look,
+            camera.position[1],
+            false,
+            crate::sky::Weather::default(),
+        );
+        let (sky, fog, stars) = match self {
+            Scene::Overworld => return state,
+            Scene::Nether => ([0.2, 0.03, 0.03], [0.2, 0.03, 0.03], 0.0),
+            Scene::End => ([0.07, 0.03, 0.12], [0.16, 0.08, 0.22], 0.7),
+        };
+        state.sky = sky;
+        state.fog = fog;
+        state.stars = stars;
+        state.sunrise = None;
+        state.clear_sky = 0.0;
+        state
+    }
+}
 
 /// The island's top surface; the player stands on it at the centre.
 const TOP: i32 = 64;
@@ -43,9 +108,12 @@ fn noise(x: i32, z: i32, salt: u32) -> f32 {
     (h & 0xFFFF) as f32 / 65535.0
 }
 
-/// The island: grass over dirt over a stone underside that tapers to a
-/// point, a few flowers, and a small oak behind the player.
-pub fn world() -> World {
+/// The scene's island. Overworld: grass over dirt over a stone underside that
+/// tapers to a point, a few flowers, and a small oak behind the player.
+/// Nether: netherrack with quartz below, glowstone, soul sand with wart, a
+/// sunken lava pool and a ruined nether-brick wall. End: end stone, an
+/// obsidian pillar, the dragon egg on a pedestal and purple glass stalks.
+pub fn world(scene: Scene) -> World {
     let mut world = World::default();
     for x in -1..=0 {
         for z in -1..=0 {
@@ -70,17 +138,21 @@ pub fn world() -> World {
             }
             let depth = ((edge - d) * 1.4 + noise(x, z, 2) * 2.0) as i32 + 1;
             for y in TOP - depth..=TOP {
-                let state = match TOP - y {
-                    0 => GRASS,
-                    1 | 2 => DIRT,
-                    _ if noise(x, y, 3) < 0.08 => GRAVEL,
-                    _ => STONE,
+                let fleck = noise(x, y, 3) < 0.08;
+                let state = match (scene, TOP - y) {
+                    (Scene::Overworld, 0) => GRASS,
+                    (Scene::Overworld, 1 | 2) => DIRT,
+                    (Scene::Overworld, _) if fleck => GRAVEL,
+                    (Scene::Overworld, _) => STONE,
+                    (Scene::Nether, depth) if depth > 1 && fleck => QUARTZ_ORE,
+                    (Scene::Nether, _) => NETHERRACK,
+                    (Scene::End, _) => END_STONE,
                 };
                 world.set_block(x, y, z, state);
             }
             // Flowers and grass, kept off the player's spot.
             let roll = noise(x, z, 4);
-            if x * x + z * z > 4 && d < edge - 0.6 {
+            if scene == Scene::Overworld && x * x + z * z > 4 && d < edge - 0.6 {
                 let plant = match roll {
                     r if r < 0.07 => Some(POPPY),
                     r if r < 0.12 => Some(DANDELION),
@@ -93,7 +165,72 @@ pub fn world() -> World {
             }
         }
     }
-    // A small oak.
+    match scene {
+        Scene::Overworld => oak(&mut world),
+        Scene::Nether => nether(&mut world),
+        Scene::End => end(&mut world),
+    }
+    world
+}
+
+/// The Nether's features, all clear of the player's spot at the centre.
+fn nether(world: &mut World) {
+    // Glowstone stacked up behind the player, left.
+    for (x, z, h) in [
+        (-3, -3, 3),
+        (-4, -3, 2),
+        (-3, -4, 2),
+        (-2, -4, 1),
+        (-4, -2, 1),
+    ] {
+        for y in TOP + 1..=TOP + h {
+            world.set_block(x, y, z, GLOWSTONE);
+        }
+    }
+    // Soul sand set into the ground with wart growing on part of it.
+    for (x, z) in [(-4, 1), (-3, 1), (-4, 2), (-3, 2), (-2, 2), (-3, 3)] {
+        world.set_block(x, TOP, z, SOUL_SAND);
+        if (x + z) % 2 == 0 {
+            world.set_block(x, TOP + 1, z, NETHER_WART);
+        }
+    }
+    // A lava pool one block down, rimmed by the netherrack around it.
+    for (x, z) in [(2, 2), (3, 2), (2, 3), (3, 3)] {
+        world.set_block(x, TOP, z, LAVA);
+        world.set_block(x, TOP - 1, z, NETHERRACK);
+    }
+    // A ruined nether-brick wall with fence posts.
+    for (x, h) in [(1, 2), (2, 3), (3, 3), (4, 1)] {
+        for y in TOP + 1..=TOP + h {
+            world.set_block(x, y, -4, NETHER_BRICK);
+        }
+    }
+    world.set_block(1, TOP + 3, -4, NETHER_BRICK_FENCE);
+    world.set_block(4, TOP + 2, -4, NETHER_BRICK_FENCE);
+    world.set_block(3, TOP + 1, -3, NETHER_BRICK);
+}
+
+/// The End's features, all clear of the player's spot at the centre.
+fn end(world: &mut World) {
+    for y in TOP + 1..=TOP + 5 {
+        world.set_block(-3, y, -3, OBSIDIAN);
+    }
+    world.set_block(-3, TOP + 1, -2, OBSIDIAN);
+    // The egg on its pedestal.
+    world.set_block(3, TOP + 1, -2, OBSIDIAN);
+    world.set_block(3, TOP + 2, -2, DRAGON_EGG);
+    // Chorus-like stalks: purple glass with a side branch, behind and beside
+    // the player, off every page's line of sight to them.
+    for (x, z, h) in [(-4, 1, 3), (4, -1, 2), (-1, -4, 2)] {
+        for y in TOP + 1..=TOP + h {
+            world.set_block(x, y, z, PURPLE_GLASS);
+        }
+        world.set_block(x + 1, TOP + h, z, PURPLE_GLASS);
+    }
+}
+
+/// The Overworld's small oak behind the player.
+fn oak(world: &mut World) {
     let (tx, tz) = (-3, -3);
     for y in TOP + 1..=TOP + 4 {
         world.set_block(tx, y, tz, LOG);
@@ -112,7 +249,6 @@ pub fn world() -> World {
             }
         }
     }
-    world
 }
 
 /// The island's meshes, one per column.
@@ -210,6 +346,7 @@ const GLIDE: f32 = 0.9;
 
 pub struct Arena {
     world: World,
+    scene: Scene,
     started: Instant,
     page: Page,
     from: Shot,
@@ -244,7 +381,8 @@ impl Arena {
             nbt: None,
         });
         Self {
-            world: world(),
+            world: world(Scene::Overworld),
+            scene: Scene::Overworld,
             started: Instant::now(),
             page: Page::Home,
             from: Shot::of(Page::Home),
@@ -257,6 +395,19 @@ impl Arena {
 
     pub fn world(&self) -> &World {
         &self.world
+    }
+
+    pub fn scene(&self) -> Scene {
+        self.scene
+    }
+
+    /// Rebuild the island for `scene`; its meshes go up again.
+    pub fn set_scene(&mut self, scene: Scene) {
+        if scene != self.scene {
+            self.scene = scene;
+            self.world = world(scene);
+            self.meshed = false;
+        }
     }
 
     /// Show this player's own skin: fetch their profile in the background.
@@ -338,7 +489,7 @@ mod tests {
 
     #[test]
     fn the_island_is_solid_under_the_player_and_floats() {
-        let world = world();
+        let world = world(Scene::Overworld);
         assert_eq!(world.block(0, TOP, 0), Some(GRASS));
         assert_eq!(world.block(0, TOP + 1, 0), Some(BlockState(0)));
         assert!(
@@ -351,12 +502,44 @@ mod tests {
         assert_eq!(world.block(9, TOP, 9), Some(BlockState(0)));
         assert_eq!(world.block(-3, TOP + 2, -3), Some(LOG));
         // The same island every launch.
-        let again = super::world();
+        let again = super::world(Scene::Overworld);
         for x in -8..8 {
             for z in -8..8 {
                 assert_eq!(world.block(x, TOP, z), again.block(x, TOP, z));
             }
         }
+    }
+
+    #[test]
+    fn every_scene_leaves_the_player_a_clear_spot_on_solid_ground() {
+        for scene in [Scene::Overworld, Scene::Nether, Scene::End] {
+            let world = world(scene);
+            // Solid under the feet, nothing in the body's two blocks or around them.
+            assert!(world.block(0, TOP, 0).is_some_and(|b| b != BlockState(0)));
+            for (x, z) in [(0, 0), (1, 0), (-1, 0), (0, 1), (0, -1)] {
+                for y in TOP + 1..=TOP + 2 {
+                    assert_eq!(
+                        world.block(x, y, z),
+                        Some(BlockState(0)),
+                        "{scene:?} {x},{y},{z}"
+                    );
+                }
+            }
+            assert_eq!(world.block(0, TOP - 20, 0), Some(BlockState(0)));
+            // The sky never carries a sun over the Nether and the End.
+            let camera = Shot::of(Page::Home).camera(0.0);
+            let sky = scene.sky(camera);
+            assert_eq!(
+                sky.clear_sky,
+                if scene == Scene::Overworld {
+                    sky.clear_sky
+                } else {
+                    0.0
+                }
+            );
+        }
+        assert_eq!(world(Scene::Nether).block(2, TOP, 2), Some(LAVA));
+        assert_eq!(world(Scene::End).block(3, TOP + 2, -2), Some(DRAGON_EGG));
     }
 
     #[test]

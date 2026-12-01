@@ -1815,8 +1815,9 @@ impl ApplicationHandler for App {
                     // still artwork needs no world at all.
                     if let (Some(arena), Some(launcher)) = (&mut self.arena, &self.launcher)
                         && self.network.is_none()
-                        && self.settings.toggles.launcher_scene == 1
+                        && let Some(scene) = arena::Scene::of(self.settings.toggles.launcher_scene)
                     {
+                        arena.set_scene(scene);
                         if !arena.meshed
                             && let Some(registry) = renderer.registry.clone()
                         {
@@ -1838,6 +1839,7 @@ impl ApplicationHandler for App {
                         );
                         let (camera, player) = arena.frame(launcher.page(), pointer);
                         renderer.set_pose(camera);
+                        renderer.set_sky(arena.scene().sky(camera));
                         let own = arena.own();
                         let name = own.as_ref().map_or(String::new(), |(_, p)| p.name.clone());
                         if let Err(error) = renderer.set_entities(
@@ -2996,6 +2998,9 @@ fn main() -> Result<(), Box<dyn Error>> {
             }
             if let Some(percent) = options.render_scale {
                 settings.video.render_scale = percent;
+            }
+            if let Some(scene) = options.smoke_scene {
+                settings.toggles.launcher_scene = scene;
             }
             if options.raw_input {
                 settings.toggles.raw_input = true;

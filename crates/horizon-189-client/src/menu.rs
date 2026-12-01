@@ -453,49 +453,40 @@ fn card_controls(r: [f32; 4]) -> ([f32; 4], [f32; 4], [f32; 4]) {
     }
 }
 
-/// The Cutstone kit's illustration for a module that has one: the supplied
-/// PNG, never a drawing of it.
-fn supplied(entry: Entry) -> Option<crate::art::Module> {
+/// The module's illustration: the Cutstone kit's supplied art (the kit and
+/// its expansion cover every module), never a drawing of it.
+fn module_art(entry: Entry) -> crate::art::Module {
     use crate::art::Module;
-    Some(match entry {
+    match entry {
         Entry::Hud(HudKind::Keystrokes) => Module::Keystrokes,
         Entry::Hud(HudKind::Fps) => Module::Fps,
         Entry::Hud(HudKind::Cps) => Module::Cps,
         Entry::ToggleSprint => Module::Sprint,
         Entry::Hud(HudKind::Armor) => Module::Armor,
         Entry::Hud(HudKind::Potions) => Module::Effects,
-        _ => return None,
-    })
+        Entry::Hud(HudKind::Ping) => Module::Ping,
+        Entry::Zoom => Module::Zoom,
+        Entry::SmoothZoom => Module::SmoothZoom,
+        Entry::Hud(HudKind::Coordinates) => Module::Coordinates,
+        Entry::Fullbright => Module::Fullbright,
+        Entry::Brightness => Module::Brightness,
+        Entry::Particles => Module::Particles,
+        Entry::Mipmaps => Module::Mipmaps,
+        Entry::Clouds => Module::Clouds,
+        Entry::ScoreboardNumbers => Module::ScoreboardNumbers,
+        Entry::Crosshair => Module::Crosshair,
+        Entry::BlockOutline => Module::BlockOutline,
+        Entry::KeepChunks => Module::KeepChunks,
+        Entry::MetalHud => Module::MetalHud,
+        Entry::RawInput => Module::RawInput,
+        Entry::DynamicFov => Module::DynamicFov,
+        Entry::FpsLimit => Module::FrameLimit,
+    }
 }
 
-/// A card's icon: the kit's art where it supplies one, else the workshop
-/// drawing (no art exists for those modules yet).
+/// A card's icon, fitted into `rect`.
 fn entry_icon(canvas: &mut Canvas<'_>, entry: Entry, rect: [f32; 4], e: f32) {
-    match supplied(entry) {
-        Some(module) => canvas.art_fit(crate::art::Image::Module(module), rect, e),
-        None => art::icon(canvas, icon_of(entry), rect, e),
-    }
-}
-
-/// The workshop illustration for a card.
-fn icon_of(entry: Entry) -> art::Icon {
-    use art::Icon;
-    match entry {
-        Entry::Hud(HudKind::Keystrokes) => Icon::Keys,
-        Entry::Hud(HudKind::Cps) | Entry::RawInput => Icon::Mouse,
-        Entry::Hud(HudKind::Fps) | Entry::FpsLimit => Icon::Fps,
-        Entry::Hud(HudKind::Armor) => Icon::Armor,
-        Entry::Hud(HudKind::Potions) => Icon::Potions,
-        Entry::Hud(HudKind::Coordinates) | Entry::KeepChunks | Entry::BlockOutline => Icon::Cube,
-        Entry::Hud(HudKind::Ping) | Entry::MetalHud | Entry::Zoom | Entry::SmoothZoom => {
-            Icon::Monitor
-        }
-        Entry::ToggleSprint | Entry::DynamicFov => Icon::Sprint,
-        Entry::Fullbright | Entry::Brightness | Entry::Particles => Icon::Brush,
-        Entry::Mipmaps | Entry::Clouds => Icon::Layers,
-        Entry::ScoreboardNumbers => Icon::Sliders,
-        Entry::Crosshair => Icon::Gear,
-    }
+    canvas.art_fit(crate::art::Image::Module(module_art(entry)), rect, e);
 }
 
 struct Detail {
@@ -887,9 +878,17 @@ impl Menu {
         art::grass(canvas, [x1 - 30.0, y1 - 8.0, x1 - 4.0, y1 + 2.0], e);
         // The icon column: the grass block is home, the layers are packs.
         art::button(canvas, g.home, art::LIME, hover(g.home), e);
-        art::icon(canvas, art::Icon::Cube, inset_all(g.home, 2.0), e);
+        canvas.art_fit(
+            crate::art::Image::Launcher(crate::art::Launcher::Mods),
+            inset_all(g.home, 2.0),
+            e,
+        );
         art::button(canvas, g.packs, art::PAPER, hover(g.packs), e);
-        art::icon(canvas, art::Icon::Layers, inset_all(g.packs, 3.0), e);
+        canvas.art_fit(
+            crate::art::Image::Launcher(crate::art::Launcher::ResourcePacks),
+            inset_all(g.packs, 3.0),
+            e,
+        );
         let left = g.content[0];
         let right = g.content[2];
         let title = "Build your setup.";

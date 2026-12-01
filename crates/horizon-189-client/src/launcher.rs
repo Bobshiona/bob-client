@@ -907,7 +907,7 @@ impl Launcher {
         canvas.scale = view.scale;
         let mouse = (mouse.0 / view.scale, mouse.1 / view.scale);
         // Cutstone ground, unless the live island is the scene.
-        let island = settings.toggles.launcher_scene == 1;
+        let island = settings.toggles.launcher_scene != 0;
         if !island {
             canvas.gradient(0.0, 0.0, view.width, view.height, GROUND_TOP, GROUND_BOTTOM);
         }
@@ -1201,7 +1201,7 @@ impl Launcher {
         };
         canvas.art_frame(chip, sv, 4.0, 1.0);
         canvas.art_fit(
-            Image::Launcher(Icon::ResourcePacks),
+            Image::Launcher(Icon::Servers),
             [sv[0] + 4.0, sv[1] + 2.0, sv[0] + 18.0, sv[3] - 2.0],
             1.0,
         );
@@ -1243,7 +1243,7 @@ impl Launcher {
         }
         // Mods and Settings.
         for (r, icon, label) in [
-            (home.mods, Icon::ResourcePacks, "Mods"),
+            (home.mods, Icon::Mods, "Mods"),
             (home.settings, Icon::Settings, "Settings"),
         ] {
             let control = if over(r) {

@@ -3803,3 +3803,32 @@ public tree, added-line privacy, ARM64 release build, WATCHDOG_PASS packets=234 
 
 Benchmarks: pending a quiet Mac (the owner is using it); not pushed until the A/B passes.
 
+## 121. Cutstone expansion 2: every module's art, Nether and End islands
+
+Previous commit: e691d21a8a.
+
+- The owner's expansion 2 supplied art for the other seventeen modules and the launcher's Mods and
+  Servers icons (`art/module-icons-2.png`, `art/launcher-icons-2.png`, byte for byte). Every
+  Mods card now draws supplied art; the workshop's procedural icon drawings are deleted. The
+  seventeen go in a fourth art layer (5x5 cells of 204 texels, at least twice their size on a
+  Retina screen); Mods and Servers join the first layer. The art array is 4 layers of 1024
+  texels with mips, about 21 MiB of GPU memory once something illustrated opens, nothing before.
+- Launcher scenes, built live from blocks after the expansion's concept art (the concept images
+  stay outside the repo): Island (the Overworld island, unchanged and still the default),
+  Nether (netherrack with quartz under it, a glowstone cluster, soul sand with grown wart, a
+  sunken lava pool, a ruined nether-brick wall with fence posts, under the Nether's fog colour
+  and no sun) and End (end stone, an obsidian pillar, the dragon egg on an obsidian pedestal,
+  purple-glass stalks standing in for chorus plants, which 1.8.9 lacks, under a dark violet void
+  with stars). Settings > Launcher Scene steps Artwork, Island, Nether, End; switching rebuilds
+  the island and re-meshes it. Every scene keeps the player's spot clear and solid (test).
+- `--smoke-scene N` opens the launcher in scene N for captures.
+- Captures, inspected: Home in all four scenes and the Mods menu with all supplied icons. The
+  first End capture showed a glass stalk where Home's camera stands; the stalks moved off every
+  page's line of sight.
+
+Gate: 263 client tests with VANILLA_189_REFERENCE_GATE_PASS, trace tests, Python tests, strict
+Clippy in default and alloc-count modes, formatting, layers, public tree, added-line privacy,
+ARM64 release build, WATCHDOG_PASS packets=234 windows=2.
+
+Benchmarks: pending a quiet Mac, with HANDOFF 120's; not pushed until the A/B passes.
+

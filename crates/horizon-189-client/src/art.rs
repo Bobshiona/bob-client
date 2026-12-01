@@ -6,8 +6,9 @@
 
 /// Side of one art layer in texels.
 pub const SIZE: u32 = 1024;
-/// Layers: 0 icons (4x4 cells), 1 the launcher's hero, 2 Cutstone controls.
-pub const LAYERS: u32 = 3;
+/// Layers: 0 icons (4x4 cells), 1 the launcher's hero, 2 Cutstone controls,
+/// 3 the expansion's module icons (5x5 cells).
+pub const LAYERS: u32 = 4;
 /// Mip levels of a layer, down to one texel.
 pub const MIPS: u32 = SIZE.ilog2() + 1;
 /// A vertex's layer flag for art; the low bits hold the art layer.
@@ -15,12 +16,16 @@ pub const FLAG: u32 = 0x1000_0000;
 
 /// Icon cells in layer 0.
 const CELL: u32 = SIZE / 4;
+/// Expansion icon cells in layer 3: a 5x5 grid, at least twice the size they
+/// are shown at on Retina.
+const SMALL_CELL: u32 = SIZE / 5;
 /// Control cells in layer 2: the controls sheet's 3x3 grid.
 const CONTROL_CELL: u32 = SIZE / 3;
 /// The controls sheet's cell side in source pixels.
 const CONTROL_SOURCE: u32 = 418;
 
-/// The six module illustrations (`assets/cutstone/icons`), in atlas order.
+/// The module illustrations: the kit's six (`assets/cutstone/icons`), then
+/// expansion 2's seventeen (`icons-2`), each in its atlas's order.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Module {
     Keystrokes,
@@ -29,7 +34,29 @@ pub enum Module {
     Sprint,
     Armor,
     Effects,
+    Ping,
+    Zoom,
+    SmoothZoom,
+    Coordinates,
+    Fullbright,
+    Brightness,
+    Particles,
+    Mipmaps,
+    Clouds,
+    ScoreboardNumbers,
+    Crosshair,
+    BlockOutline,
+    KeepChunks,
+    MetalHud,
+    RawInput,
+    DynamicFov,
+    FrameLimit,
 }
+
+/// The kit's module sheet holds the first six; the rest are expansion 2's.
+const FIRST_MODULES: u32 = 6;
+/// Expansion 2's module sheet: seventeen cells.
+const SECOND_MODULES: u32 = 17;
 
 /// The launcher's illustrated icons (`assets/cutstone/launcher`), in order.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -42,6 +69,9 @@ pub enum Launcher {
     Folder,
     Updates,
     ResourcePacks,
+    /// Expansion 2 (`launcher-2`).
+    Mods,
+    Servers,
 }
 
 /// Blank Cutstone surfaces (`assets/cutstone/controls`), in sheet order.
@@ -105,8 +135,15 @@ impl Image {
     pub fn place(self) -> (u32, [u32; 4]) {
         let cell = |index: u32| (0, [index % 4 * CELL, index / 4 * CELL, CELL, CELL]);
         match self {
-            Image::Module(module) => cell(module as u32),
-            Image::Launcher(icon) => cell(6 + icon as u32),
+            Image::Module(module) if (module as u32) < FIRST_MODULES => cell(module as u32),
+            Image::Module(module) => {
+                let i = module as u32 - FIRST_MODULES;
+                let side = SMALL_CELL;
+                (3, [i % 5 * side, i / 5 * side, side, side])
+            }
+            // The kit's six take cells 6-11; expansion 2's two follow the mark.
+            Image::Launcher(icon) if (icon as u32) < 6 => cell(6 + icon as u32),
+            Image::Launcher(icon) => cell(13 + icon as u32 - 6),
             Image::Mark => cell(12),
             Image::Hero => (1, [0, 0, SIZE, SIZE]),
             Image::Control(control) => {
@@ -133,6 +170,8 @@ impl Image {
 
 const MODULE_ICONS: &[u8] = include_bytes!("../art/module-icons.png");
 const LAUNCHER_ICONS: &[u8] = include_bytes!("../art/launcher-icons.png");
+const MODULE_ICONS_2: &[u8] = include_bytes!("../art/module-icons-2.png");
+const LAUNCHER_ICONS_2: &[u8] = include_bytes!("../art/launcher-icons-2.png");
 const MARK: &[u8] = include_bytes!("../art/bob-mark.png");
 const HERO: &[u8] = include_bytes!("../art/hero.png");
 const CONTROLS: &[u8] = include_bytes!("../art/controls.png");
@@ -262,6 +301,13 @@ fn layer(index: u32) -> Result<Vec<f32>, String> {
                     blit(&mut layer, &cell, at % 4 * CELL, at / 4 * CELL);
                 }
             }
+            // Expansion 2's Mods and Servers: cells 13 and 14.
+            let second = decode(LAUNCHER_ICONS_2)?;
+            for i in 0..2 {
+                let cell = resample(&second, [i * 512, 0, 512, 512], CELL, CELL);
+                let at = 13 + i;
+                blit(&mut layer, &cell, at % 4 * CELL, at / 4 * CELL);
+            }
             let mark = decode(MARK)?;
             let (w, h) = fit(mark.width, mark.height, CELL);
             let cell = resample(&mark, [0, 0, mark.width, mark.height], w, h);
@@ -287,6 +333,15 @@ fn layer(index: u32) -> Result<Vec<f32>, String> {
                     i % 3 * CONTROL_CELL,
                     i / 3 * CONTROL_CELL,
                 );
+            }
+        }
+        3 => {
+            // 3 columns of 512-pixel cells, 17 used.
+            let sheet = decode(MODULE_ICONS_2)?;
+            for i in 0..SECOND_MODULES {
+                let crop = [i % 3 * 512, i / 3 * 512, 512, 512];
+                let cell = resample(&sheet, crop, SMALL_CELL, SMALL_CELL);
+                blit(&mut layer, &cell, i % 5 * SMALL_CELL, i / 5 * SMALL_CELL);
             }
         }
         _ => return Err(format!("no art layer {index}")),
@@ -344,9 +399,30 @@ mod tests {
             Module::Sprint,
             Module::Armor,
             Module::Effects,
+            Module::Ping,
+            Module::Zoom,
+            Module::SmoothZoom,
+            Module::Coordinates,
+            Module::Fullbright,
+            Module::Brightness,
+            Module::Particles,
+            Module::Mipmaps,
+            Module::Clouds,
+            Module::ScoreboardNumbers,
+            Module::Crosshair,
+            Module::BlockOutline,
+            Module::KeepChunks,
+            Module::MetalHud,
+            Module::RawInput,
+            Module::DynamicFov,
+            Module::FrameLimit,
         ] {
             images.push(Image::Module(m));
         }
+        assert_eq!(
+            Module::FrameLimit as u32 + 1,
+            FIRST_MODULES + SECOND_MODULES
+        );
         for l in [
             Launcher::Launch,
             Launcher::Account,
@@ -354,6 +430,8 @@ mod tests {
             Launcher::Folder,
             Launcher::Updates,
             Launcher::ResourcePacks,
+            Launcher::Mods,
+            Launcher::Servers,
         ] {
             images.push(Image::Launcher(l));
         }
@@ -417,6 +495,8 @@ mod tests {
             (MARK, (1254, 1254)),
             (HERO, (1254, 1254)),
             (CONTROLS, (1254, 1254)),
+            (MODULE_ICONS_2, (1536, 3072)),
+            (LAUNCHER_ICONS_2, (1536, 512)),
         ] {
             let image = decode(png).unwrap();
             assert_eq!((image.width, image.height), size);

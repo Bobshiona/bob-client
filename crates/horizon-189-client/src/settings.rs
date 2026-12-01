@@ -230,7 +230,7 @@ impl Default for Video {
 }
 
 /// What the launcher shows behind Home, by `launcher_scene`.
-pub const LAUNCHER_SCENES: [&str; 2] = ["Artwork", "Island"];
+pub const LAUNCHER_SCENES: [&str; 4] = ["Artwork", "Island", "Nether", "End"];
 
 /// Crosshair styles the menu cycles through.
 pub const CROSSHAIRS: [&str; 3] = ["Vanilla", "Cross", "Dot"];

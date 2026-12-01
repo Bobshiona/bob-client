@@ -61,6 +61,8 @@ pub struct Options {
     pub smoke_launcher: bool,
     /// Validation only: the launcher page to open, 0 to 4.
     pub smoke_page: usize,
+    /// Validation only: the launcher scene (`LAUNCHER_SCENES` index).
+    pub smoke_scene: Option<u8>,
     /// Validation only: open the settings screen once in the world.
     pub smoke_settings: bool,
     /// Validation only: open Music & Sounds once in the world.
@@ -154,6 +156,7 @@ pub const HELP: &str = "Horizon 1.8.9\n\
     --watchdog                    Every module on, scripted session for the parity suite\n\
     --smoke-launcher              With --smoke-frames, show the launcher signed out\n\
     --smoke-page N                With --smoke-launcher, open page N (0 Home to 4 Settings)\n\
+    --smoke-scene N               With --smoke-launcher, the launcher scene (0 artwork to 3 End)\n\
     --smoke-settings              With --smoke-frames, open the settings screen\n\
     --smoke-stats                 With --smoke-frames, open Statistics and request them\n\
     --smoke-pitch DEGREES         With --smoke-frames, look down (or up, negative) once in the world\n\
@@ -369,6 +372,13 @@ impl Options {
                 "--install" => options.install = true,
                 "--smoke-launcher" => options.smoke_launcher = true,
                 "--smoke-page" => options.smoke_page = value()?.parse::<usize>()?.min(4),
+                "--smoke-scene" => {
+                    let scene = value()?.parse::<u8>()?;
+                    if usize::from(scene) >= crate::settings::LAUNCHER_SCENES.len() {
+                        return Err("--smoke-scene is out of range".into());
+                    }
+                    options.smoke_scene = Some(scene);
+                }
                 "--smoke-settings" => options.smoke_settings = true,
                 "--smoke-sounds" => options.smoke_sounds = true,
                 "--smoke-skin" => options.smoke_skin = true,
