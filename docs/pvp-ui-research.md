@@ -67,12 +67,28 @@ options must be in the coverage audit.
 
 ## Native implementation status
 
-The first source pass replaces the remaining iOS-style switch/button helpers with flat native
-Canvas primitives, removes the H monogram from the mod header, and installs the selected warm
-palette in the shared Rust style module. This is groundwork, not the finished redesign.
-Favorites persistence, a real selected-mod settings panel, unified HUD editing, both presets,
-and boot-layout corrections still require implementation and native visual validation.
+The native Rust drawer now has persisted favorites, favorite-first category/search results,
+separate quick actions and card settings, Back/Escape navigation, HUD scale controls and an
+Edit HUD action. Selecting a left-side HUD widget moves its settings to the opposite side
+and highlights the real widget. Both presentation presets share the same configuration;
+Competitive uses a narrower drawer and denser state-first cards; Bob uses a wider drawer,
+larger headings and descriptive cards. The distinction is deliberately
+restrained, rather than two different sets of gameplay settings.
 
-The first HTML mockup must not be relabeled as the final design. No visual pass, preference
-flow or performance result is claimed until actually tested. Mouse/screen control remains
-prohibited while the owner is using the laptop.
+The remaining iOS-style mod switches/buttons and H monogram are removed. Native Canvas
+primitives use the owner's warm palette. The live arena/pixel-font launcher remains Rust;
+measured label fitting bounds Play, server names, account diagnostics and update text.
+Errors wrap above the footer instead of running off the window. Original Bob framing uses
+an orange selected-server edge and charcoal panels around the actual server/Play workflow.
+
+Vanilla ESC is the default, including migration of old glass profiles. The Video Settings
+slots were checked against the owned vanilla jar. Unsupported settings stay disabled;
+small windows scroll, with a draggable scrollbar and fixed Done button. Window Size saves
+logical dimensions and restores them after fullscreen. Packs opens the existing real pack
+selector/reload path. Detailed coverage and remaining gaps are in 189-options-coverage.md.
+
+The HTML mockup remains rejected and is not a shipping surface. Native captures, gates and
+limitations for this pass are recorded in HANDOFF.md. The owner's desktop restriction was
+lifted, but native mouse-driven inspection was unavailable because macOS was locked; no
+unlock was attempted. Automated captures use isolated local fixtures and do not touch the
+owner's saved settings.

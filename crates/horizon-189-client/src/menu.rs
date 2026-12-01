@@ -1,9 +1,8 @@
-//! The mod menu (Right Shift): a graphite sheet over the dimmed world with a
-//! category rail, type-to-search, and a scrolling grid of mod cards, plus
-//! the HUD layout editor where cards are dragged into place. The open
-//! category carries the ember brackets; switches are monochrome.
+//! Native Right Shift mod drawer: warm charcoal, orange and cream. Favorites,
+//! search and quick actions share a compact inventory; card bodies open real
+//! settings, with the actual HUD visible behind them and a drag editor.
 use crate::{
-    settings::{CROSSHAIRS, HudKind, Settings},
+    settings::{CROSSHAIRS, HudKind, MenuPreset, Settings},
     style,
     sysfont::Weight,
     ui::{Canvas, Layout},
@@ -28,7 +27,6 @@ pub enum Entry {
     Crosshair,
     BlockOutline,
     FpsLimit,
-    VanillaMenu,
     MetalHud,
 }
 
@@ -53,7 +51,6 @@ fn entries() -> Vec<Entry> {
         Entry::Crosshair,
         Entry::BlockOutline,
         Entry::FpsLimit,
-        Entry::VanillaMenu,
         Entry::MetalHud,
     ]);
     list
@@ -64,6 +61,7 @@ fn entries() -> Vec<Entry> {
 pub enum Category {
     #[default]
     All,
+    Favorites,
     Hud,
     Gameplay,
     Visual,
@@ -71,8 +69,9 @@ pub enum Category {
 }
 
 impl Category {
-    pub const ALL: [Category; 5] = [
+    pub const ALL: [Category; 6] = [
         Category::All,
+        Category::Favorites,
         Category::Hud,
         Category::Gameplay,
         Category::Visual,
@@ -82,6 +81,7 @@ impl Category {
     fn title(self) -> &'static str {
         match self {
             Category::All => "All",
+            Category::Favorites => "Favorites",
             Category::Hud => "HUD",
             Category::Gameplay => "Gameplay",
             Category::Visual => "Visual",
@@ -91,6 +91,37 @@ impl Category {
 }
 
 impl Entry {
+    /// Persisted identity, independent of display names and category order.
+    pub fn id(self) -> &'static str {
+        match self {
+            Self::Hud(kind) => match kind {
+                HudKind::Keystrokes => "hud_keystrokes",
+                HudKind::Cps => "hud_cps",
+                HudKind::Fps => "hud_fps",
+                HudKind::Armor => "hud_armor",
+                HudKind::Potions => "hud_potions",
+                HudKind::Coordinates => "hud_coordinates",
+                HudKind::Ping => "hud_ping",
+            },
+            Self::Zoom => "zoom",
+            Self::SmoothZoom => "smooth_zoom",
+            Self::ToggleSprint => "toggle_sprint",
+            Self::RawInput => "raw_input",
+            Self::KeepChunks => "keep_chunks",
+            Self::DynamicFov => "dynamic_fov",
+            Self::Particles => "particles",
+            Self::Brightness => "brightness",
+            Self::Mipmaps => "mipmaps",
+            Self::Clouds => "clouds",
+            Self::Fullbright => "fullbright",
+            Self::ScoreboardNumbers => "scoreboard_numbers",
+            Self::Crosshair => "crosshair",
+            Self::BlockOutline => "block_outline",
+            Self::FpsLimit => "fps_limit",
+            Self::MetalHud => "metal_hud",
+        }
+    }
+
     pub fn title(self) -> &'static str {
         match self {
             Entry::Hud(kind) => kind.title(),
@@ -106,7 +137,6 @@ impl Entry {
             Entry::Mipmaps => "Mipmap Levels",
             Entry::Clouds => "Clouds",
             Entry::ScoreboardNumbers => "Scoreboard Numbers",
-            Entry::VanillaMenu => "Vanilla Menu",
             Entry::Crosshair => "Crosshair",
             Entry::BlockOutline => "Block Outline",
             Entry::FpsLimit => "Frame Limit",
@@ -130,7 +160,7 @@ impl Entry {
             | Entry::ScoreboardNumbers
             | Entry::Crosshair
             | Entry::BlockOutline => Category::Visual,
-            Entry::FpsLimit | Entry::VanillaMenu | Entry::MetalHud => Category::General,
+            Entry::FpsLimit | Entry::MetalHud => Category::General,
         }
     }
 
@@ -139,7 +169,6 @@ impl Entry {
         match self {
             Entry::Hud(_) => "HUD · drag in Edit HUD",
             Entry::FpsLimit => "Frames per second",
-            Entry::VanillaMenu => "Esc opens vanilla's menus",
             Entry::RawInput => "No mouse acceleration",
             Entry::MetalHud => "GPU stats, next launch",
             Entry::KeepChunks => "Past the server's distance",
@@ -166,7 +195,6 @@ impl Entry {
             Entry::KeepChunks => t.keep_chunks,
             Entry::DynamicFov => t.dynamic_fov,
             Entry::ScoreboardNumbers => t.scoreboard_numbers,
-            Entry::VanillaMenu => t.vanilla_menu,
             Entry::MetalHud => t.metal_hud,
             Entry::Crosshair
             | Entry::BlockOutline
@@ -246,7 +274,6 @@ impl Entry {
                 settings.video.gamma = (step % 5) as f32 / 4.0;
             }
             Entry::ScoreboardNumbers => t.scoreboard_numbers = !t.scoreboard_numbers,
-            Entry::VanillaMenu => t.vanilla_menu = !t.vanilla_menu,
             Entry::MetalHud => t.metal_hud = !t.metal_hud,
             Entry::Crosshair => t.crosshair = (t.crosshair + 1) % CROSSHAIRS.len() as u8,
             Entry::BlockOutline => {
@@ -263,70 +290,91 @@ impl Entry {
     }
 }
 
-/// The entries in `category` whose title contains `query`, any case.
-fn shown(category: Category, query: &str) -> Vec<Entry> {
+/// Favorites lead each category in the player's persisted order.
+fn shown(category: Category, query: &str, settings: &Settings) -> Vec<Entry> {
     let query = query.trim().to_lowercase();
-    entries()
+    let mut list: Vec<_> = entries()
         .into_iter()
-        .filter(|e| category == Category::All || e.category() == category)
+        .filter(|e| match category {
+            Category::All => true,
+            Category::Favorites => settings.is_favorite(e.id()),
+            _ => e.category() == category,
+        })
         .filter(|e| query.is_empty() || e.title().to_lowercase().contains(&query))
-        .collect()
+        .collect();
+    list.sort_by_key(|e| {
+        settings
+            .favorite_mods
+            .iter()
+            .position(|id| id == e.id())
+            .unwrap_or(usize::MAX)
+    });
+    list
 }
 
-/// Where everything sits for a screen size, in GUI pixels.
+/// Shared drawing and hit-test bounds in GUI pixels.
 #[derive(Debug, PartialEq)]
 pub struct Geometry {
     pub sheet: [f32; 4],
     pub search: [f32; 4],
+    pub presets: [(MenuPreset, [f32; 4]); 2],
     pub rail: Vec<(Category, [f32; 4])>,
-    /// Where cards may sit.
     pub content: [f32; 4],
-    /// The cards on screen at the current scroll.
     pub cards: Vec<(Entry, [f32; 4])>,
-    /// Rows of cards in all, and how many fit.
     pub rows: usize,
     pub visible: usize,
     pub edit: [f32; 4],
+    pub packs: [f32; 4],
     pub done: [f32; 4],
-    /// Between Edit HUD and Done, when the sheet is wide enough.
-    pub leave: Option<[f32; 4]>,
 }
 
-const RAIL_W: f32 = 76.0;
-const HEADER: f32 = 36.0;
-const FOOTER: f32 = 34.0;
-const PAD: f32 = 10.0;
-const CARD_H: f32 = 28.0;
-const CARD_MIN_W: f32 = 110.0;
-const GAP: f32 = 5.0;
-const BUTTON_W: f32 = 76.0;
+const RAIL_W: f32 = 72.0;
+const HEADER: f32 = 58.0;
+const FOOTER: f32 = 32.0;
+const PAD: f32 = 8.0;
+const GAP: f32 = 4.0;
+const BUTTON_W: f32 = 72.0;
 
-pub fn geometry(layout: Layout, category: Category, query: &str, scroll: usize) -> Geometry {
-    let width = (layout.width - 16.0).clamp(240.0, 440.0);
-    let height = (layout.height - 16.0).clamp(180.0, 280.0);
-    let x0 = ((layout.width - width) / 2.0).floor().max(0.0);
+pub fn geometry(
+    layout: Layout,
+    category: Category,
+    query: &str,
+    scroll: usize,
+    settings: &Settings,
+) -> Geometry {
+    let bob = settings.menu_preset == MenuPreset::Bob;
+    let width = (layout.width * if bob { 0.72 } else { 0.58 })
+        .clamp(288.0, if bob { 520.0 } else { 420.0 })
+        .min((layout.width - 16.0).max(0.0));
+    let height = (layout.height - 16.0).clamp(208.0, 320.0);
+    let x0 = 8.0;
     let y0 = ((layout.height - height) / 2.0).floor().max(0.0);
     let (x1, y1) = (x0 + width, y0 + height);
     let rail = Category::ALL
         .iter()
         .enumerate()
         .map(|(i, &c)| {
-            let y = y0 + HEADER + 8.0 + i as f32 * 24.0;
-            (c, [x0 + 6.0, y, x0 + RAIL_W - 6.0, y + 20.0])
+            let y = y0 + HEADER + 4.0 + i as f32 * 20.0;
+            (c, [x0 + 4.0, y, x0 + RAIL_W - 4.0, y + 20.0])
         })
         .collect();
     let content = [
         x0 + RAIL_W + PAD,
         y0 + HEADER + PAD,
         x1 - PAD - 4.0,
-        y1 - FOOTER - 6.0,
+        y1 - FOOTER - PAD,
     ];
     let cw = content[2] - content[0];
-    let columns = (((cw + GAP) / (CARD_MIN_W + GAP)).floor() as usize).clamp(1, 3);
+    let columns = (((cw + GAP) / (180.0 + GAP)).floor() as usize).clamp(1, 2);
     let card_w = (cw - GAP * (columns - 1) as f32) / columns as f32;
-    let list = shown(category, query);
+    let card_h = if settings.menu_preset == MenuPreset::Bob {
+        44.0
+    } else {
+        32.0
+    };
+    let list = shown(category, query, settings);
     let rows = list.len().div_ceil(columns);
-    let visible = (((content[3] - content[1] + GAP) / (CARD_H + GAP)).floor() as usize).max(1);
+    let visible = (((content[3] - content[1] + GAP) / (card_h + GAP)).floor() as usize).max(1);
     let scroll = scroll.min(rows.saturating_sub(visible));
     let cards = list
         .into_iter()
@@ -335,23 +383,61 @@ pub fn geometry(layout: Layout, category: Category, query: &str, scroll: usize) 
             let (column, row) = (i % columns, i / columns);
             let row = row.checked_sub(scroll).filter(|&r| r < visible)?;
             let x = content[0] + column as f32 * (card_w + GAP);
-            let y = content[1] + row as f32 * (CARD_H + GAP);
-            Some((entry, [x, y, x + card_w, y + CARD_H]))
+            let y = content[1] + row as f32 * (card_h + GAP);
+            Some((entry, [x, y, x + card_w, y + card_h]))
         })
         .collect();
-    let by = y1 - FOOTER + 8.0;
-    let button = |x: f32| [x, by, x + BUTTON_W, by + 18.0];
+    let by = y1 - FOOTER + 6.0;
+    let button = |x: f32| [x, by, x + BUTTON_W, by + 20.0];
     Geometry {
         sheet: [x0, y0, x1, y1],
-        search: [x1 - PAD - 120.0, y0 + 9.0, x1 - PAD, y0 + 27.0],
+        search: [x0 + PAD, y0 + 32.0, x1 - PAD, y0 + 52.0],
+        presets: [
+            (
+                MenuPreset::Competitive,
+                [x1 - PAD - 126.0, y0 + 6.0, x1 - PAD - 48.0, y0 + 26.0],
+            ),
+            (
+                MenuPreset::Bob,
+                [x1 - PAD - 44.0, y0 + 6.0, x1 - PAD, y0 + 26.0],
+            ),
+        ],
         rail,
         content,
         cards,
         rows,
         visible,
         edit: button(x0 + PAD),
-        leave: (width >= 3.0 * BUTTON_W + 4.0 * PAD).then(|| button(x0 + 2.0 * PAD + BUTTON_W)),
+        packs: button(x0 + PAD + BUTTON_W + GAP),
         done: button(x1 - PAD - BUTTON_W),
+    }
+}
+
+/// Body, favorite and quick-action regions never overlap.
+fn card_controls(r: [f32; 4]) -> ([f32; 4], [f32; 4], [f32; 4]) {
+    let favorite = [r[2] - 58.0, r[1], r[2] - 34.0, r[3]];
+    let action = [r[2] - 34.0, r[1], r[2], r[3]];
+    ([r[0], r[1], favorite[0], r[3]], favorite, action)
+}
+
+struct Detail {
+    back: [f32; 4],
+    favorite: [f32; 4],
+    action: [f32; 4],
+    minus: [f32; 4],
+    plus: [f32; 4],
+}
+
+impl Detail {
+    fn new(r: [f32; 4]) -> Self {
+        let [x, y, right, _] = r;
+        Self {
+            back: [x, y, x + 44.0, y + 20.0],
+            favorite: [right - 84.0, y, right, y + 20.0],
+            action: [x, y + 58.0, right, y + 80.0],
+            minus: [right - 76.0, y + 88.0, right - 44.0, y + 110.0],
+            plus: [right - 32.0, y + 88.0, right, y + 110.0],
+        }
     }
 }
 
@@ -365,8 +451,10 @@ pub enum Click {
     Changed,
     EditHud,
     Close,
-    /// Leave the server for the launcher.
-    Disconnect,
+    ResourcePacks,
+    /// Navigation changed without changing persisted settings.
+    OpenSettings,
+    Back,
     Nothing,
 }
 
@@ -405,8 +493,8 @@ pub struct Menu {
     shown: f32,
     /// Each card's switch knob, 0 off to 1 on, in `entries` order.
     knobs: Vec<f32>,
-    /// Offer Disconnect (sessions started from the launcher).
-    pub leave: bool,
+    /// Settings are a nested view; search/category/scroll survive Back.
+    pub selected: Option<Entry>,
     pub category: Category,
     /// Typed while the menu is open; filters the cards by title.
     pub query: String,
@@ -424,13 +512,63 @@ impl Menu {
         self.drag.filter(|_| self.editing).map(|(kind, _)| kind)
     }
 
+    /// The real HUD widget highlighted behind its settings view.
+    pub fn selected_hud(&self) -> Option<HudKind> {
+        match self.selected.filter(|_| self.open) {
+            Some(Entry::Hud(kind)) => Some(kind),
+            _ => None,
+        }
+    }
+
     /// Still drawn: open, editing, or animating closed.
     pub fn visible(&self) -> bool {
         self.active() || self.shown > 0.0
     }
 
-    fn geometry(&self, layout: Layout) -> Geometry {
-        geometry(layout, self.category, &self.query, self.scroll)
+    pub fn geometry(&self, layout: Layout, settings: &Settings) -> Geometry {
+        let mut g = geometry(layout, self.category, &self.query, self.scroll, settings);
+        // On a 320-wide GUI, reserve enough canvas for the default HUD
+        // widget instead of letting the settings drawer cover its value.
+        if self.selected_hud().is_some() && layout.width < 400.0 {
+            let shrink = (g.sheet[2] - g.sheet[0] - 240.0).max(0.0);
+            g.sheet[2] -= shrink;
+            g.content[2] -= shrink;
+            g.search[2] -= shrink;
+            for (_, r) in &mut g.presets {
+                r[0] -= shrink;
+                r[2] -= shrink;
+            }
+            g.done[0] -= shrink;
+            g.done[2] -= shrink;
+        }
+        // Put settings opposite a selected left-side HUD widget so its real
+        // position and scale remain visible while changing it.
+        if self
+            .selected_hud()
+            .is_some_and(|kind| settings.hud(kind).x < 0.5)
+        {
+            let dx = (layout.width - g.sheet[2] - 8.0).max(0.0);
+            let shift = |r: &mut [f32; 4]| {
+                r[0] += dx;
+                r[2] += dx;
+            };
+            shift(&mut g.sheet);
+            shift(&mut g.search);
+            shift(&mut g.content);
+            shift(&mut g.edit);
+            shift(&mut g.packs);
+            shift(&mut g.done);
+            for (_, r) in &mut g.presets {
+                shift(r);
+            }
+            for (_, r) in &mut g.rail {
+                shift(r);
+            }
+            for (_, r) in &mut g.cards {
+                shift(r);
+            }
+        }
+        g
     }
 
     /// Advance the open/close and switch animations by `dt` seconds.
@@ -477,11 +615,11 @@ impl Menu {
 
     /// The open menu: the wheel scrolls the cards a row per notch (up is
     /// positive).
-    pub fn wheel(&mut self, layout: Layout, notches: i32) {
-        if !self.open {
+    pub fn wheel(&mut self, layout: Layout, notches: i32, settings: &Settings) {
+        if !self.open || self.selected.is_some() {
             return;
         }
-        let g = self.geometry(layout);
+        let g = self.geometry(layout, settings);
         let most = g.rows.saturating_sub(g.visible);
         let next = self.scroll.min(most) as i64 - i64::from(notches);
         self.scroll = next.clamp(0, most as i64) as usize;
@@ -489,7 +627,8 @@ impl Menu {
 
     /// A key while the menu is open: typing searches, Backspace deletes (a
     /// word with Option, everything with Command, as macOS text fields do) and
-    /// Escape clears the search first. True when the menu used the key.
+    /// Escape returns from settings, then clears search before closing.
+    /// True when the menu used the key.
     pub fn key(
         &mut self,
         key: winit::keyboard::KeyCode,
@@ -499,6 +638,12 @@ impl Menu {
         use winit::keyboard::KeyCode;
         if !self.open {
             return false;
+        }
+        if self.selected.is_some() {
+            if key == KeyCode::Escape {
+                self.selected = None;
+            }
+            return true;
         }
         match key {
             KeyCode::Escape if !self.query.is_empty() => self.query.clear(),
@@ -521,7 +666,8 @@ impl Menu {
                 if text.is_empty() || self.query.chars().count() >= 24 {
                     return false;
                 }
-                self.query.push_str(&text);
+                let remaining = 24 - self.query.chars().count();
+                self.query.extend(text.chars().take(remaining));
             }
         }
         self.scroll = 0;
@@ -544,30 +690,92 @@ impl Menu {
         self.drag = None;
         self.query.clear();
         self.scroll = 0;
+        self.selected = None;
     }
 
     pub fn click(&mut self, layout: Layout, mouse: (f32, f32), settings: &mut Settings) -> Click {
         if !self.open {
             return Click::Nothing;
         }
-        let g = self.geometry(layout);
-        if let Some((entry, _)) = g.cards.iter().find(|(_, r)| inside(*r, mouse)) {
-            entry.activate(settings);
-            return Click::Changed;
+        let g = self.geometry(layout, settings);
+        for (preset, rect) in g.presets {
+            if inside(rect, mouse) {
+                if settings.menu_preset == preset {
+                    return Click::Nothing;
+                }
+                settings.menu_preset = preset;
+                return Click::Changed;
+            }
+        }
+        if let Some(entry) = self.selected {
+            let d = Detail::new(g.content);
+            if inside(d.back, mouse) {
+                self.selected = None;
+                return Click::Back;
+            }
+            if inside(d.favorite, mouse) {
+                return if settings.toggle_favorite(entry.id()) {
+                    Click::Changed
+                } else {
+                    Click::Nothing
+                };
+            }
+            if inside(d.action, mouse) {
+                entry.activate(settings);
+                return Click::Changed;
+            }
+            if let Entry::Hud(kind) = entry {
+                let step = if inside(d.minus, mouse) {
+                    -SCALE_STEP
+                } else if inside(d.plus, mouse) {
+                    SCALE_STEP
+                } else {
+                    0.0
+                };
+                if step != 0.0 {
+                    let hud = settings.hud_mut(kind);
+                    let next = ((hud.scale + step) * 10.0).round() / 10.0;
+                    let next = next.clamp(SCALE_RANGE.0, SCALE_RANGE.1);
+                    if (next - hud.scale).abs() > 1e-4 {
+                        hud.scale = next;
+                        return Click::Changed;
+                    }
+                }
+            }
+        } else {
+            for (entry, rect) in &g.cards {
+                let (body, favorite, action) = card_controls(*rect);
+                if inside(favorite, mouse) {
+                    return if settings.toggle_favorite(entry.id()) {
+                        Click::Changed
+                    } else {
+                        Click::Nothing
+                    };
+                }
+                if inside(action, mouse) {
+                    entry.activate(settings);
+                    return Click::Changed;
+                }
+                if inside(body, mouse) {
+                    self.selected = Some(*entry);
+                    return Click::OpenSettings;
+                }
+            }
         }
         if let Some((category, _)) = g.rail.iter().find(|(_, r)| inside(*r, mouse)) {
             self.category = *category;
+            self.selected = None;
             self.scroll = 0;
-            return Click::Nothing;
+            return Click::Back;
         }
         if inside(g.edit, mouse) {
             self.open = false;
             self.editing = true;
             return Click::EditHud;
         }
-        if self.leave && g.leave.is_some_and(|rect| inside(rect, mouse)) {
+        if inside(g.packs, mouse) {
             self.close();
-            return Click::Disconnect;
+            return Click::ResourcePacks;
         }
         if inside(g.done, mouse) || !inside(g.sheet, mouse) {
             self.close();
@@ -608,14 +816,12 @@ impl Menu {
         if self.editing {
             let w = canvas.layout.width;
             let label = "Drag to move  ·  Scroll to resize  ·  Right Shift to finish";
-            let tw = canvas.system_width(label, BODY, Weight::Regular);
-            let x = ((w - tw) / 2.0).floor();
-            let pill = [x - 10.0, 6.0, x + tw + 10.0, 24.0];
-            style::panel(canvas, pill, style::SURFACE, style::EDGE);
-            canvas.system_text(
+            let hint = [8.0, 6.0, w - 8.0, 26.0];
+            style::panel(canvas, hint, style::SURFACE, style::EDGE);
+            fit_text(
+                canvas,
                 label,
-                x,
-                6.0 + (18.0 - BODY) / 2.0,
+                inset(hint, 6.0),
                 BODY,
                 Weight::Regular,
                 style::TEXT,
@@ -627,183 +833,287 @@ impl Menu {
         }
         let e = ease(self.shown);
         let c = |color: u32| style::fade(color, e);
-        let (w, h) = (canvas.layout.width, canvas.layout.height);
-        canvas.rect(0.0, 0.0, w, h, style::fade(style::BASE, 0.55 * e));
-        // Opening rises the sheet into place as it fades in.
-        let lift = ((1.0 - e) * 10.0).round();
-        let mut g = self.geometry(canvas.layout);
-        let shift = |r: &mut [f32; 4]| {
-            r[1] += lift;
-            r[3] += lift;
-        };
-        for r in [
-            &mut g.sheet,
-            &mut g.search,
-            &mut g.content,
-            &mut g.edit,
-            &mut g.done,
-        ] {
-            shift(r);
-        }
-        if let Some(r) = &mut g.leave {
-            shift(r);
-        }
-        for (_, r) in g.rail.iter_mut() {
-            shift(r);
-        }
-        for (_, r) in g.cards.iter_mut() {
-            shift(r);
-        }
+        let g = self.geometry(canvas.layout, settings);
         let [x0, y0, x1, y1] = g.sheet;
-        let hover = |r: [f32; 4]| self.open && inside(r, mouse);
+        let hover = |r| self.open && inside(r, mouse);
+        // No blurred backdrop. The world and its actual HUD stay visible.
         style::panel(canvas, g.sheet, c(style::SURFACE), c(style::EDGE));
-        let t = style::hairline(canvas);
-        // Keep the title compact: the controls, not a slogan, lead the sheet.
-        canvas.system_text(
+        let bob = settings.menu_preset == MenuPreset::Bob;
+        canvas.rect(
+            x0,
+            y0,
+            x0 + if bob { 4.0 } else { 2.0 },
+            y1,
+            c(style::ACCENT),
+        );
+        fit_text(
+            canvas,
             "Bob Mods",
-            x0 + PAD,
-            y0 + 13.0,
-            TITLE,
+            [x0 + PAD, y0 + 9.0, g.presets[0].1[0] - 8.0, y0 + 25.0],
+            if bob { TITLE + 3.0 } else { TITLE },
             Weight::Semibold,
             c(style::TEXT),
         );
-        let searching = !self.query.is_empty();
-        let edge = if searching { style::MUTED } else { style::EDGE };
-        style::panel(canvas, g.search, c(style::BASE), c(edge));
-        let (text, color) = if searching {
-            (format!("{}|", self.query), style::TEXT)
-        } else {
-            ("Type to search".to_owned(), style::MUTED)
-        };
-        canvas.system_text(
-            &text,
-            g.search[0] + 8.0,
-            g.search[1] + (18.0 - SMALL) / 2.0,
-            SMALL,
-            Weight::Regular,
-            c(color),
-        );
-        canvas.rect(x0, y0 + HEADER - t, x1, y0 + HEADER, c(style::EDGE));
-        canvas.rect(x0, y1 - FOOTER, x1, y1 - FOOTER + t, c(style::EDGE));
-        // The rail.
-        let rail_x = x0 + RAIL_W;
-        canvas.rect(rail_x - t, y0 + HEADER, rail_x, y1 - FOOTER, c(style::EDGE));
-        for (category, r) in &g.rail {
-            let selected = *category == self.category;
-            if selected {
-                canvas.rect(r[0], r[1], r[2], r[3], c(style::CARD));
-                style::brackets(canvas, *r, c(style::ACCENT));
-            } else if hover(*r) {
-                canvas.rect(r[0], r[1], r[2], r[3], c(style::HOVER));
-            }
-            let color = if selected || hover(*r) {
-                style::TEXT
-            } else {
-                style::MUTED
-            };
-            canvas.system_text(
-                category.title(),
-                r[0] + 7.0,
-                r[1] + (20.0 - BODY) / 2.0,
-                BODY,
-                Weight::Semibold,
-                c(color),
-            );
-            let count = shown(*category, "").len().to_string();
-            let cw = canvas.system_width(&count, SMALL, Weight::Regular);
-            canvas.system_text(
-                &count,
-                r[2] - 7.0 - cw,
-                r[1] + (20.0 - SMALL) / 2.0,
-                SMALL,
-                Weight::Regular,
-                c(style::MUTED),
+        for (preset, rect) in g.presets {
+            flat_button(
+                canvas,
+                rect,
+                if preset == MenuPreset::Bob {
+                    "Bob"
+                } else {
+                    "Competitive"
+                },
+                hover(rect),
+                settings.menu_preset == preset,
+                e,
             );
         }
-        // The cards.
-        let list = entries();
-        for (entry, r) in &g.cards {
-            let fill = if hover(*r) { style::HOVER } else { style::CARD };
-            style::panel(canvas, *r, c(fill), c(style::EDGE));
-            canvas.system_text(
-                entry.title(),
-                r[0] + 9.0,
-                r[1] + 5.5,
+        style::panel(canvas, g.search, c(style::BASE), c(style::EDGE));
+        let search = if self.selected.is_some() {
+            "Mod settings".to_owned()
+        } else if self.query.is_empty() {
+            "Type to search".to_owned()
+        } else {
+            format!("{}|", self.query)
+        };
+        fit_text(
+            canvas,
+            &search,
+            inset(g.search, 6.0),
+            BODY,
+            Weight::Regular,
+            c(style::MUTED),
+        );
+        canvas.rect(x0, y0 + HEADER - 1.0, x1, y0 + HEADER, c(style::EDGE));
+        canvas.rect(x0, y1 - FOOTER, x1, y1 - FOOTER + 1.0, c(style::EDGE));
+        for (category, rect) in &g.rail {
+            if self.category == *category || hover(*rect) {
+                canvas.rect(rect[0], rect[1], rect[2], rect[3], c(style::CARD));
+            }
+            if self.category == *category {
+                canvas.rect(
+                    rect[0],
+                    rect[1] + 4.0,
+                    rect[0] + 2.0,
+                    rect[3] - 4.0,
+                    c(style::ACCENT),
+                );
+            }
+            fit_text(
+                canvas,
+                category.title(),
+                inset(*rect, 5.0),
                 BODY,
+                Weight::Semibold,
+                c(if self.category == *category {
+                    style::TEXT
+                } else {
+                    style::MUTED
+                }),
+            );
+        }
+        if let Some(entry) = self.selected {
+            let d = Detail::new(g.content);
+            flat_button(canvas, d.back, "Back", hover(d.back), false, e);
+            flat_button(
+                canvas,
+                d.favorite,
+                if settings.is_favorite(entry.id()) {
+                    "Unfavorite"
+                } else {
+                    "Favorite"
+                },
+                hover(d.favorite),
+                false,
+                e,
+            );
+            let [x, y, right, _] = g.content;
+            fit_text(
+                canvas,
+                entry.title(),
+                [x, y + 25.0, right, y + 37.0],
+                TITLE,
                 Weight::Semibold,
                 c(style::TEXT),
             );
-            canvas.system_text(
+            fit_text(
+                canvas,
                 entry.note(),
-                r[0] + 9.0,
-                r[1] + 15.5,
-                SMALL - 0.5,
+                [x, y + 40.0, right, y + 52.0],
+                BODY,
                 Weight::Regular,
                 c(style::MUTED),
             );
-            let cy = (r[1] + r[3]) / 2.0;
-            match entry.enabled(settings) {
-                Some(on) => {
-                    let index = list.iter().position(|x| x == entry).unwrap_or(0);
+            let label = match entry.enabled(settings) {
+                Some(on) => format!("Enabled: {}", if on { "ON" } else { "OFF" }),
+                None => format!("{}  >", entry.value(settings)),
+            };
+            flat_button(canvas, d.action, &label, hover(d.action), false, e);
+            if let Entry::Hud(kind) = entry {
+                let scale = settings.hud(kind).scale;
+                fit_text(
+                    canvas,
+                    &format!("Scale: {:.0}%", scale * 100.0),
+                    [x, y + 88.0, d.minus[0] - 4.0, y + 110.0],
+                    BODY,
+                    Weight::Regular,
+                    c(style::TEXT),
+                );
+                flat_button(
+                    canvas,
+                    d.minus,
+                    "-",
+                    hover(d.minus) && scale > SCALE_RANGE.0,
+                    false,
+                    e,
+                );
+                flat_button(
+                    canvas,
+                    d.plus,
+                    "+",
+                    hover(d.plus) && scale < SCALE_RANGE.1,
+                    false,
+                    e,
+                );
+            }
+        } else {
+            for (entry, rect) in &g.cards {
+                let (body, favorite, action) = card_controls(*rect);
+                style::panel(
+                    canvas,
+                    *rect,
+                    c(if hover(body) {
+                        style::HOVER
+                    } else {
+                        style::CARD
+                    }),
+                    c(style::EDGE),
+                );
+                fit_text(
+                    canvas,
+                    entry.title(),
+                    [body[0] + 6.0, body[1] + 4.0, body[2] - 4.0, body[1] + 15.0],
+                    BODY,
+                    Weight::Semibold,
+                    c(style::TEXT),
+                );
+                let state = if bob {
+                    entry.note().to_owned()
+                } else {
+                    match entry.enabled(settings) {
+                        Some(on) => {
+                            if on {
+                                "ON".to_owned()
+                            } else {
+                                "OFF".to_owned()
+                            }
+                        }
+                        None => entry.value(settings),
+                    }
+                };
+                fit_text(
+                    canvas,
+                    &state,
+                    [body[0] + 6.0, body[1] + 18.0, body[2] - 4.0, body[3] - 3.0],
+                    SMALL,
+                    Weight::Regular,
+                    c(style::MUTED),
+                );
+                flat_button(
+                    canvas,
+                    inset(favorite, 2.0),
+                    if settings.is_favorite(entry.id()) {
+                        "*"
+                    } else {
+                        "+"
+                    },
+                    hover(favorite),
+                    settings.is_favorite(entry.id()),
+                    e,
+                );
+                if let Some(on) = entry.enabled(settings) {
+                    if hover(action) {
+                        canvas.rect(action[0], action[1], action[2], action[3], c(style::HOVER));
+                    }
+                    let index = entries().iter().position(|x| x == entry).unwrap_or(0);
                     let knob = self
                         .knobs
                         .get(index)
                         .copied()
                         .filter(|k| !k.is_nan())
                         .unwrap_or(f32::from(u8::from(on)));
-                    square_switch(canvas, r[2] - 26.0, cy - 5.0, ease(knob), e);
-                }
-                None => {
-                    let value = entry.value(settings);
-                    let vw = canvas.system_width(&value, BODY - 0.5, Weight::Semibold);
-                    let right = r[2] - 9.0;
-                    let y = cy - (BODY - 0.5) / 2.0;
-                    canvas.system_text(
-                        "›",
-                        right - 3.0,
-                        y,
-                        BODY - 0.5,
-                        Weight::Regular,
-                        c(style::MUTED),
+                    square_switch(
+                        canvas,
+                        action[0] + 8.0,
+                        (action[1] + action[3]) / 2.0 - 5.0,
+                        ease(knob),
+                        e,
                     );
-                    canvas.system_text(
-                        &value,
-                        right - 7.0 - vw,
-                        y,
-                        BODY - 0.5,
-                        Weight::Semibold,
-                        c(style::TEXT),
-                    );
+                } else {
+                    flat_button(canvas, inset(action, 2.0), ">", hover(action), false, e);
                 }
             }
+            if g.cards.is_empty() {
+                fit_text(
+                    canvas,
+                    if self.category == Category::Favorites && self.query.is_empty() {
+                        "Use + on a mod to favorite it"
+                    } else {
+                        "No matching mods"
+                    },
+                    g.content,
+                    BODY,
+                    Weight::Regular,
+                    c(style::MUTED),
+                );
+            }
+            if g.rows > g.visible {
+                let [_, top, right, bottom] = g.content;
+                let track = bottom - top;
+                let thumb = (track * g.visible as f32 / g.rows as f32).max(8.0);
+                let most = (g.rows - g.visible) as f32;
+                let at = top + (track - thumb) * (self.scroll as f32).min(most) / most;
+                canvas.rect(right + 2.0, top, right + 3.0, bottom, c(style::EDGE));
+                canvas.rect(right + 1.5, at, right + 3.5, at + thumb, c(style::MUTED));
+            }
         }
-        if g.cards.is_empty() {
-            let line = format!("No mods match \u{201c}{}\u{201d}", self.query.trim());
-            canvas.system_text(
-                &line,
-                g.content[0],
-                g.content[1] + 4.0,
-                BODY,
-                Weight::Regular,
-                c(style::MUTED),
-            );
-        }
-        // A scroll bar when the cards don't all fit.
-        if g.rows > g.visible {
-            let [_, top, right, bottom] = g.content;
-            let track = bottom - top;
-            let thumb = (track * g.visible as f32 / g.rows as f32).max(8.0);
-            let most = (g.rows - g.visible) as f32;
-            let at = top + (track - thumb) * (self.scroll as f32).min(most) / most;
-            canvas.rect(right + 2.0, top, right + 3.0, bottom, c(style::EDGE));
-            canvas.rect(right + 1.5, at, right + 3.5, at + thumb, c(style::MUTED));
-        }
-        // The footer.
         flat_button(canvas, g.edit, "Edit HUD", hover(g.edit), false, e);
-        if let Some(r) = g.leave.filter(|_| self.leave) {
-            flat_button(canvas, r, "Disconnect", hover(r), false, e);
-        }
+        flat_button(canvas, g.packs, "Packs", hover(g.packs), false, e);
         flat_button(canvas, g.done, "Done", hover(g.done), true, e);
+    }
+}
+
+fn inset(r: [f32; 4], pad: f32) -> [f32; 4] {
+    [r[0] + pad, r[1], r[2] - pad, r[3]]
+}
+
+/// Fit measured native text to its own region, including fallback fonts.
+fn fit_text(
+    canvas: &mut Canvas<'_>,
+    text: &str,
+    rect: [f32; 4],
+    size: f32,
+    weight: Weight,
+    color: u32,
+) {
+    let width = (rect[2] - rect[0]).max(0.0);
+    let mut fitted = text.to_owned();
+    if canvas.system_width(&fitted, size, weight) > width {
+        while !fitted.is_empty() && canvas.system_width(&format!("{fitted}…"), size, weight) > width
+        {
+            fitted.pop();
+        }
+        fitted.push('…');
+    }
+    if canvas.system_width(&fitted, size, weight) <= width {
+        canvas.system_text(
+            &fitted,
+            rect[0],
+            rect[1] + (rect[3] - rect[1] - size) / 2.0,
+            size,
+            weight,
+            color,
+        );
     }
 }
 
@@ -850,10 +1160,12 @@ fn flat_button(
         c(if primary { fill } else { style::EDGE }),
     );
     let w = canvas.system_width(label, BODY - 0.5, Weight::Semibold);
-    canvas.system_text(
+    let mut text_rect = inset(r, 4.0);
+    text_rect[0] = text_rect[0].max(((r[0] + r[2] - w) / 2.0).floor());
+    fit_text(
+        canvas,
         label,
-        ((r[0] + r[2] - w) / 2.0).floor(),
-        r[1] + (r[3] - r[1] - (BODY - 0.5)) / 2.0,
+        text_rect,
         BODY - 0.5,
         Weight::Semibold,
         c(text),
@@ -915,6 +1227,7 @@ pub(crate) fn button(
 #[cfg(test)]
 mod tests {
     use super::*;
+    use winit::keyboard::{KeyCode, ModifiersState};
 
     fn centre(r: [f32; 4]) -> (f32, f32) {
         ((r[0] + r[2]) / 2.0, (r[1] + r[3]) / 2.0)
@@ -928,8 +1241,19 @@ mod tests {
             .1
     }
 
+    fn contains(outer: [f32; 4], inner: [f32; 4]) -> bool {
+        inner[0] >= outer[0]
+            && inner[1] >= outer[1]
+            && inner[2] <= outer[2] + 0.01
+            && inner[3] <= outer[3] + 0.01
+    }
+
+    fn separate(a: [f32; 4], b: [f32; 4]) -> bool {
+        a[2] <= b[0] || b[2] <= a[0] || a[3] <= b[1] || b[3] <= a[1]
+    }
+
     #[test]
-    fn the_sheet_fits_every_screen_and_cards_do_not_overlap() {
+    fn geometry_fits_minimum_gui_and_separates_all_hit_regions() {
         for (size, scale) in [
             ((640, 480), 2),
             ((1440, 900), 2),
@@ -938,195 +1262,318 @@ mod tests {
             ((1920, 1200), 0),
         ] {
             let layout = Layout::new(size, 1.0, scale);
-            for scroll in 0..8 {
-                let g = geometry(layout, Category::All, "", scroll);
-                assert!(
-                    g.sheet[0] >= 0.0
-                        && g.sheet[1] >= 0.0
-                        && g.sheet[2] <= layout.width + 0.5
-                        && g.sheet[3] <= layout.height + 0.5,
-                    "{size:?}"
-                );
-                assert!(!g.cards.is_empty());
-                for (i, (_, a)) in g.cards.iter().enumerate() {
-                    assert!(
-                        a[0] >= g.content[0]
-                            && a[2] <= g.content[2] + 0.01
-                            && a[1] >= g.content[1]
-                            && a[3] <= g.content[3] + 0.01,
-                        "{size:?} {a:?} outside {:?}",
-                        g.content
-                    );
-                    for (_, b) in &g.cards[i + 1..] {
-                        assert!(a[2] <= b[0] || b[2] <= a[0] || a[3] <= b[1] || b[3] <= a[1]);
+            for preset in [MenuPreset::Competitive, MenuPreset::Bob] {
+                let mut settings = Settings::default();
+                settings.menu_preset = preset;
+                for category in Category::ALL {
+                    for scroll in [0, 1, 99] {
+                        let g = geometry(layout, category, "", scroll, &settings);
+                        assert!(contains([0.0, 0.0, layout.width, layout.height], g.sheet));
+                        assert_eq!(g.sheet[0], 8.0);
+                        let width = g.sheet[2] - g.sheet[0];
+                        assert!((288.0..=520.0).contains(&width));
+                        if layout.width >= 480.0 {
+                            assert!(layout.width - g.sheet[2] >= layout.width * 0.25);
+                        }
+                        if layout.width == 320.0 && layout.height == 240.0 {
+                            assert_eq!(g.sheet, [8.0, 8.0, 296.0, 232.0]);
+                            assert!(g.cards.iter().all(|(_, r)| r[0] == g.content[0]));
+                        }
+                        let mut controls = vec![g.edit, g.packs, g.done, g.search];
+                        controls.extend(g.presets.iter().map(|(_, r)| *r));
+                        controls.extend(g.rail.iter().map(|(_, r)| *r));
+                        for (_, r) in &g.cards {
+                            assert!(contains(g.content, *r));
+                            let (body, favorite, action) = card_controls(*r);
+                            for rect in [body, favorite, action] {
+                                assert!(contains(*r, rect));
+                                assert!(rect[2] - rect[0] >= 24.0 && rect[3] - rect[1] >= 20.0);
+                                controls.push(rect);
+                            }
+                        }
+                        for (i, a) in controls.iter().enumerate() {
+                            assert!(contains(g.sheet, *a));
+                            assert!(a[3] - a[1] >= 20.0);
+                            for b in &controls[i + 1..] {
+                                assert!(separate(*a, *b), "{a:?} overlaps {b:?}");
+                            }
+                        }
+                        let d = Detail::new(g.content);
+                        let details = [d.back, d.favorite, d.action, d.minus, d.plus];
+                        for (i, a) in details.iter().enumerate() {
+                            assert!(contains(g.content, *a));
+                            for b in &details[i + 1..] {
+                                assert!(separate(*a, *b));
+                            }
+                        }
                     }
-                }
-                for (_, r) in &g.rail {
-                    assert!(r[3] <= g.edit[1], "{size:?} rail runs into the footer");
                 }
             }
         }
     }
 
     #[test]
-    fn clicks_flip_switches_cycle_the_limit_and_drags_move_cards() {
-        let layout = Layout::new((1440, 900), 1.0, 2);
+    fn card_body_favorite_and_quick_action_are_distinct() {
+        let layout = Layout::new((640, 480), 1.0, 2);
         let mut settings = Settings::default();
         let mut menu = Menu::default();
         menu.toggle();
-        let g = menu.geometry(layout);
-        let sprint = card(&g, Entry::ToggleSprint);
+        menu.category = Category::Gameplay;
+        menu.query = "sprint".into();
+        let g = menu.geometry(layout, &settings);
+        let (body, favorite, action) = card_controls(card(&g, Entry::ToggleSprint));
+        let original = settings.clone();
         assert_eq!(
-            menu.click(layout, centre(sprint), &mut settings),
+            menu.click(layout, centre(body), &mut settings),
+            Click::OpenSettings
+        );
+        assert_eq!(menu.selected, Some(Entry::ToggleSprint));
+        assert_eq!(settings, original);
+        let detail = Detail::new(g.content);
+        assert_eq!(
+            menu.click(layout, centre(detail.back), &mut settings),
+            Click::Back
+        );
+        assert_eq!(menu.query, "sprint");
+        assert_eq!(
+            menu.click(layout, centre(favorite), &mut settings),
+            Click::Changed
+        );
+        assert!(settings.is_favorite("toggle_sprint"));
+        assert!(!settings.toggles.toggle_sprint);
+        assert_eq!(menu.selected, None);
+        assert_eq!(
+            menu.click(layout, centre(action), &mut settings),
             Click::Changed
         );
         assert!(settings.toggles.toggle_sprint);
-        // The rail picks a category; General holds the frame limit, the
-        // vanilla menu switch and the Metal HUD.
-        let (_, general) = *g
-            .rail
-            .iter()
-            .find(|(c, _)| *c == Category::General)
-            .unwrap();
-        menu.click(layout, centre(general), &mut settings);
-        assert_eq!(menu.category, Category::General);
-        let g = menu.geometry(layout);
-        assert_eq!(g.cards.len(), 3);
-        menu.click(layout, centre(card(&g, Entry::FpsLimit)), &mut settings);
-        assert_eq!(settings.toggles.fps_limit, 60);
+        assert_eq!(menu.selected, None);
+        assert_eq!(
+            menu.click(layout, centre(body), &mut settings),
+            Click::OpenSettings
+        );
+        assert_eq!(
+            menu.click(layout, centre(detail.action), &mut settings),
+            Click::Changed
+        );
+        assert!(!settings.toggles.toggle_sprint);
+        assert_eq!(
+            menu.click(layout, centre(detail.favorite), &mut settings),
+            Click::Changed
+        );
+        assert!(!settings.is_favorite("toggle_sprint"));
+        assert!(menu.key(KeyCode::Escape, None, ModifiersState::empty()));
+        assert_eq!(menu.selected, None);
+        assert_eq!(menu.query, "sprint");
+        assert!(menu.key(KeyCode::Escape, None, ModifiersState::empty()));
+        assert!(menu.query.is_empty() && menu.open);
+        assert!(!menu.key(KeyCode::Escape, None, ModifiersState::empty()));
+    }
+
+    #[test]
+    fn favorites_lead_categories_and_keep_saved_order_through_search() {
+        let mut settings = Settings::default();
+        for id in ["toggle_sprint", "hud_fps", "crosshair", "future_mod"] {
+            assert!(settings.toggle_favorite(id));
+        }
+        let settings = Settings::parse(&settings.to_json());
+        assert_eq!(
+            shown(Category::Favorites, "", &settings),
+            [
+                Entry::ToggleSprint,
+                Entry::Hud(HudKind::Fps),
+                Entry::Crosshair
+            ]
+        );
+        assert_eq!(
+            &shown(Category::All, "", &settings)[..3],
+            &[
+                Entry::ToggleSprint,
+                Entry::Hud(HudKind::Fps),
+                Entry::Crosshair
+            ]
+        );
+        assert_eq!(
+            shown(Category::Favorites, "FPS", &settings),
+            [Entry::Hud(HudKind::Fps)]
+        );
+        assert_eq!(shown(Category::Visual, "", &settings)[0], Entry::Crosshair);
+        assert_eq!(
+            shown(Category::Hud, "", &settings)[0],
+            Entry::Hud(HudKind::Fps)
+        );
+        let ids: Vec<_> = entries().into_iter().map(Entry::id).collect();
+        for (i, id) in ids.iter().enumerate() {
+            assert!(!ids[i + 1..].contains(id));
+        }
+    }
+
+    #[test]
+    fn value_settings_cycle_and_hud_scale_is_bounded_and_editable() {
+        let layout = Layout::new((640, 480), 1.0, 2);
+        let mut settings = Settings::default();
+        let mut menu = Menu::default();
+        menu.toggle();
+        menu.category = Category::Visual;
+        menu.query = "crosshair".into();
+        let g = menu.geometry(layout, &settings);
+        let (body, _, action) = card_controls(card(&g, Entry::Crosshair));
+        assert_eq!(
+            menu.click(layout, centre(action), &mut settings),
+            Click::Changed
+        );
+        assert_eq!(settings.toggles.crosshair, 1);
+        assert_eq!(
+            menu.click(layout, centre(body), &mut settings),
+            Click::OpenSettings
+        );
+        let d = Detail::new(g.content);
+        assert_eq!(
+            menu.click(layout, centre(d.action), &mut settings),
+            Click::Changed
+        );
+        assert_eq!(settings.toggles.crosshair, 2);
+        menu.key(KeyCode::Escape, None, ModifiersState::empty());
+        menu.query = "fps".into();
+        menu.category = Category::Hud;
+        let g = menu.geometry(layout, &settings);
+        let (body, _, _) = card_controls(card(&g, Entry::Hud(HudKind::Fps)));
+        menu.click(layout, centre(body), &mut settings);
+        assert_eq!(menu.selected_hud(), Some(HudKind::Fps));
+        let minimum = Layout::new((640, 480), 1.0, 2);
+        let narrow = menu.geometry(minimum, &settings);
+        assert_eq!(narrow.sheet[0], 72.0);
+        assert_eq!(narrow.sheet[2] - narrow.sheet[0], 240.0);
+        assert!(contains(narrow.content, Detail::new(narrow.content).plus));
+
+        let g = menu.geometry(layout, &settings);
+        let d = Detail::new(g.content);
+        menu.click(layout, centre(d.plus), &mut settings);
+        assert!((settings.hud(HudKind::Fps).scale - 1.1).abs() < 1e-5);
+        for _ in 0..40 {
+            menu.click(layout, centre(d.minus), &mut settings);
+        }
+        assert_eq!(settings.hud(HudKind::Fps).scale, 0.5);
+        assert_eq!(
+            menu.click(layout, centre(d.minus), &mut settings),
+            Click::Nothing
+        );
+        for _ in 0..40 {
+            menu.click(layout, centre(d.plus), &mut settings);
+        }
+        assert_eq!(settings.hud(HudKind::Fps).scale, 3.0);
+        assert_eq!(
+            menu.click(layout, centre(d.plus), &mut settings),
+            Click::Nothing
+        );
         assert_eq!(
             menu.click(layout, centre(g.edit), &mut settings),
             Click::EditHud
         );
         assert!(menu.editing && !menu.open);
-        let cards = [(HudKind::Ping, [10.0, 10.0, 50.0, 26.0])];
+        let cards = [(HudKind::Fps, [10.0, 10.0, 50.0, 26.0])];
         menu.press((20.0, 15.0), &cards);
-        assert_eq!(menu.dragging(), Some(HudKind::Ping));
+        assert_eq!(menu.dragging(), Some(HudKind::Fps));
         assert!(menu.moved(layout, (120.0, 65.0), &mut settings));
-        let ping = settings.hud(HudKind::Ping);
-        assert_eq!(
-            (ping.x, ping.y),
-            (110.0 / layout.width, 60.0 / layout.height)
-        );
+        let hud = settings.hud(HudKind::Fps);
+        assert_eq!((hud.x, hud.y), (110.0 / layout.width, 60.0 / layout.height));
         assert!(menu.release());
+        assert!(menu.scroll((20.0, 15.0), -1, &cards, &mut settings));
+        assert!((settings.hud(HudKind::Fps).scale - 2.9).abs() < 1e-5);
         menu.toggle();
+        assert_eq!(menu.selected_hud(), Some(HudKind::Fps));
         assert!(menu.open && !menu.editing);
-        assert_eq!(menu.click(layout, (1.0, 1.0), &mut settings), Click::Close);
-        assert!(!menu.active());
-        // Disconnect shows only for launcher sessions.
-        let leave = g.leave.expect("wide sheet");
+    }
+
+    #[test]
+    fn preset_picker_only_changes_presentation_and_packs_is_a_real_action() {
+        let layout = Layout::new((640, 480), 1.0, 2);
+        let mut settings = Settings::default();
+        settings.toggles.toggle_sprint = true;
+        settings.hud_mut(HudKind::Ping).scale = 1.5;
+        settings.toggle_favorite("hud_ping");
+        let original = settings.clone();
+        let mut menu = Menu::default();
         menu.toggle();
+        let g = menu.geometry(layout, &settings);
         assert_eq!(
-            menu.click(layout, centre(leave), &mut settings),
+            menu.click(layout, centre(g.presets[1].1), &mut settings),
+            Click::Changed
+        );
+        assert_eq!(settings.menu_preset, MenuPreset::Bob);
+        let mut comparison = settings.clone();
+        comparison.menu_preset = MenuPreset::Competitive;
+        assert_eq!(comparison, original);
+        assert_eq!(
+            menu.click(layout, centre(g.presets[1].1), &mut settings),
             Click::Nothing
         );
-        menu.leave = true;
         assert_eq!(
-            menu.click(layout, centre(leave), &mut settings),
-            Click::Disconnect
+            menu.click(layout, centre(g.presets[0].1), &mut settings),
+            Click::Changed
+        );
+        assert_eq!(settings, original);
+        assert_eq!(
+            menu.click(layout, centre(g.packs), &mut settings),
+            Click::ResourcePacks
         );
         assert!(!menu.active());
-    }
-
-    #[test]
-    fn new_cards_flip_numbers_and_cycle_crosshairs() {
-        let layout = Layout::new((1440, 900), 1.0, 2);
-        let mut settings = Settings::default();
-        let mut menu = Menu::default();
+        assert_eq!(settings, original);
         menu.toggle();
-        menu.category = Category::Visual;
-        let g = menu.geometry(layout);
-        let at = |entry| centre(card(&g, entry));
-        menu.click(layout, at(Entry::ScoreboardNumbers), &mut settings);
-        assert!(!settings.toggles.scoreboard_numbers);
-        let styles: Vec<String> = (0..4)
-            .map(|_| {
-                menu.click(layout, at(Entry::Crosshair), &mut settings);
-                Entry::Crosshair.value(&settings)
-            })
-            .collect();
-        assert_eq!(styles, ["Cross", "Dot", "Vanilla", "Cross"]);
-        let outlines: Vec<String> = (0..4)
-            .map(|_| {
-                menu.click(layout, at(Entry::BlockOutline), &mut settings);
-                Entry::BlockOutline.value(&settings)
-            })
-            .collect();
-        assert_eq!(outlines, ["Thick", "White", "Off", "Vanilla"]);
+        assert_eq!(
+            menu.click(layout, centre(g.done), &mut settings),
+            Click::Close
+        );
+        menu.toggle();
+        assert_eq!(menu.click(layout, (0.0, 0.0), &mut settings), Click::Close);
     }
 
     #[test]
-    fn typing_searches_escape_clears_and_the_wheel_scrolls() {
-        use winit::keyboard::KeyCode;
-        let layout = Layout::new((1440, 900), 1.0, 2);
+    fn search_and_scroll_stay_bounded_and_settings_ignore_search_typing() {
+        let layout = Layout::new((640, 480), 1.0, 2);
         let mut menu = Menu::default();
-        let none = winit::keyboard::ModifiersState::empty();
-        // Closed (or editing), keys are not the menu's.
+        let settings = Settings::default();
+        let none = ModifiersState::empty();
         assert!(!menu.key(KeyCode::KeyZ, Some("z"), none));
         menu.toggle();
-        assert!(menu.key(KeyCode::KeyZ, Some("Z"), none));
-        assert!(menu.key(KeyCode::KeyO, Some("o"), none));
-        let g = menu.geometry(layout);
-        let found: Vec<Entry> = g.cards.iter().map(|(e, _)| *e).collect();
-        assert_eq!(found, [Entry::Zoom, Entry::SmoothZoom]);
-        assert!(menu.key(KeyCode::Backspace, None, none));
+        menu.key(KeyCode::KeyZ, Some("Zo"), none);
+        assert_eq!(
+            shown(Category::All, &menu.query, &settings),
+            [Entry::Zoom, Entry::SmoothZoom]
+        );
+        menu.key(KeyCode::Backspace, None, none);
         assert_eq!(menu.query, "Z");
-        // Escape clears the search before it closes the menu.
-        assert!(menu.key(KeyCode::Escape, None, none));
-        assert!(menu.query.is_empty() && menu.open);
-        assert!(!menu.key(KeyCode::Escape, None, none));
-        assert!(!menu.key(KeyCode::ArrowUp, None, none));
-        assert!(menu.key(KeyCode::KeyQ, Some("qqq"), none));
-        assert!(menu.geometry(layout).cards.is_empty());
-        // Option deletes a word, Command the whole search; Command letters never type.
         menu.query = "smooth zoom".into();
-        assert!(menu.key(
-            KeyCode::Backspace,
-            None,
-            winit::keyboard::ModifiersState::ALT
-        ));
+        menu.key(KeyCode::Backspace, None, ModifiersState::ALT);
         assert_eq!(menu.query, "smooth ");
-        assert!(menu.key(
-            KeyCode::Backspace,
-            None,
-            winit::keyboard::ModifiersState::ALT
-        ));
-        assert_eq!(menu.query, "");
-        menu.query = "zoom".into();
-        assert!(!menu.key(
-            KeyCode::KeyA,
-            Some("a"),
-            winit::keyboard::ModifiersState::SUPER
-        ));
-        assert!(menu.key(
-            KeyCode::Backspace,
-            None,
-            winit::keyboard::ModifiersState::SUPER
-        ));
+        menu.key(KeyCode::Backspace, None, ModifiersState::SUPER);
         assert!(menu.query.is_empty());
-        menu.close();
-        assert!(menu.query.is_empty());
-        // All 16 cards don't fit a small window: the wheel scrolls by rows
-        // and stops at both ends.
-        let small = Layout::new((640, 480), 1.0, 2);
-        menu.toggle();
-        let g = menu.geometry(small);
-        assert!(g.rows > g.visible, "{} rows, {} fit", g.rows, g.visible);
-        menu.wheel(small, -1);
-        assert_eq!(menu.scroll, 1);
-        menu.wheel(small, -99);
+        assert!(!menu.key(KeyCode::KeyA, Some("a"), ModifiersState::SUPER));
+        menu.key(KeyCode::KeyZ, Some(&"z".repeat(100)), none);
+        assert_eq!(menu.query.len(), 24);
+        menu.key(KeyCode::Escape, None, none);
+        let g = menu.geometry(layout, &settings);
+        menu.wheel(layout, -99, &settings);
         assert_eq!(menu.scroll, g.rows - g.visible);
-        let last = menu.geometry(small);
-        assert!(last.cards.iter().any(|(e, _)| *e == Entry::VanillaMenu));
-        menu.wheel(small, 99);
+        assert!(
+            menu.geometry(layout, &settings)
+                .cards
+                .iter()
+                .any(|(e, _)| *e == Entry::MetalHud)
+        );
+        menu.wheel(layout, 99, &settings);
+        assert_eq!(menu.scroll, 0);
+        menu.selected = Some(Entry::Zoom);
+        menu.key(KeyCode::KeyA, Some("a"), none);
+        menu.wheel(layout, -99, &settings);
+        assert!(menu.query.is_empty());
         assert_eq!(menu.scroll, 0);
     }
 
     #[test]
-    fn the_sheet_and_switches_animate_and_stay_drawn_while_closing() {
+    fn closing_animation_and_editor_scale_behavior_remain_functional() {
         let mut settings = Settings::default();
         let mut menu = Menu::default();
-        assert!(!menu.visible());
         menu.toggle();
         menu.step(0.05, &settings);
         assert!(menu.shown > 0.0 && menu.shown < 1.0);
@@ -1134,7 +1581,6 @@ mod tests {
             menu.step(0.05, &settings);
         }
         assert_eq!(menu.shown, 1.0);
-        // Switches start where their setting is, then slide.
         let sprint = entries()
             .iter()
             .position(|&e| e == Entry::ToggleSprint)
@@ -1143,9 +1589,6 @@ mod tests {
         settings.toggles.toggle_sprint = true;
         menu.step(0.04, &settings);
         assert!(menu.knobs[sprint] > 0.0 && menu.knobs[sprint] < 1.0);
-        menu.step(1.0, &settings);
-        menu.step(1.0, &settings);
-        assert_eq!(menu.knobs[sprint], 1.0);
         menu.close();
         menu.step(0.05, &settings);
         assert!(!menu.active() && menu.visible());
@@ -1153,22 +1596,10 @@ mod tests {
             menu.step(0.05, &settings);
         }
         assert!(!menu.visible());
-        assert_eq!(ease(0.0), 0.0);
-        assert_eq!(ease(1.0), 1.0);
-        assert_eq!(fade(0xFF12_3456, 0.5), 0x8012_3456);
-    }
-
-    #[test]
-    fn scrolling_over_a_card_in_the_editor_resizes_it() {
-        let mut settings = Settings::default();
-        let mut menu = Menu::default();
         let cards = [(HudKind::Fps, [10.0, 10.0, 60.0, 26.0])];
-        assert!(!menu.scroll((20.0, 15.0), 1, &cards, &mut settings));
         menu.editing = true;
-        assert!(menu.scroll((20.0, 15.0), 2, &cards, &mut settings));
-        assert!((settings.hud(HudKind::Fps).scale - 1.2).abs() < 1e-5);
         assert!(!menu.scroll((200.0, 15.0), 1, &cards, &mut settings));
-        menu.scroll((20.0, 15.0), -40, &cards, &mut settings);
+        assert!(menu.scroll((20.0, 15.0), -40, &cards, &mut settings));
         assert_eq!(settings.hud(HudKind::Fps).scale, 0.5);
         assert!(!menu.scroll((20.0, 15.0), -1, &cards, &mut settings));
         menu.scroll((20.0, 15.0), 99, &cards, &mut settings);

@@ -3567,7 +3567,41 @@ more playful; fix boot typography/spacing/clipping. Earlier Apple/glass proposal
 A standalone interactive review concept is saved outside git in the November 30 validation
 directory; it has not been opened on the owner's screen. No redesign has been shipped yet.
 
-## 113. Native Bob UI groundwork and competitor research (local draft)
+## 113. Validated Minemen camera and skin ownership hotfix
+
+Runtime revisions: ff74f951b9 (skin completion ownership), 0f4a5b3a8e (camera basis).
+The owner released the desktop restriction on November 30. The older dirty native-facing
+checkout remains untouched. This seal does not include the pending Bob menu redesign.
+
+- Managed vanilla 1.8.9 gate: 392 scoped tests pass, including owned-jar and native Metal
+  ignored tests; VANILLA_189_REFERENCE_GATE_PASS. Strict Clippy in default and alloc-count
+  modes, formatting, layers and public-tree checks pass. Seven benchmark-loader Python
+  tests, two new Watchdog anchor tests and thirteen unchanged trace-tool tests pass.
+- ARM64 default release build passes. A live local-server capture at 442397 / 442513,
+  pitch 90 degrees, completes without a non-finite frame. The image shows the ground and
+  hand normally. Ordinary-view baseline/hotfix captures retain the same nearby geometry;
+  distant loading and time-based clouds differ. This is not a pixel-equivalence claim.
+- Three alternating pairs against public 259c376810: median paired frame p50 -2.09% lobby,
+  +1.63% flyover; CPU submit p99 +0.16% / +0.52%. BENCH_REGRESSION=0 at 960x600. Fresh
+  seed-8675309 trace: these absolute numbers are not comparable with the cleared old trace.
+  All pairs retained, including flyover CPU +28.90% and frame +6.33% individual outliers.
+  Time Profiler captured both releases: render/entity submission and meshing dominate;
+  total sampled CPU 29.501s baseline / 24.670s hotfix, allocator share 1.74% / 1.75%.
+  No camera-specific hotspot or performance gain is claimed from the noisy profiles.
+- WATCHDOG_PASS packets=234 windows=2, with five real C02 attacks and five C0A swings.
+  The new natural-world trace failed the old fixed crowd timestamp; a stable flat fixture
+  also exposed late spawning. The driver now anchors the partner 100ms after the first
+  absolute player pose, before tick-15 attacks, using a validated private trace parser.
+  Packet assertions and gameplay script are unchanged. Both failed runs are retained.
+- Private evidence is retained outside Git under the November 30 validation directory:
+  reference logs, camera-vertical.png, baseline-terrain.png, hotfix-terrain.png, all six
+  paired logs, both Time Profiler traces and Watchdog logs. No game assets are published.
+
+Remaining: owner confirmation during a real Minemen match; the exact original live pose
+was not logged. World-generation mesh fencing from section 111 remains separate work.
+Next UI pass continues the approved Rust drawer, vanilla ESC coverage and launcher layout.
+
+## 114. Native Bob UI groundwork and competitor research (2faa2c56dc)
 
 Owner rejected the first HTML mockup and explicitly requested Anti-AI-Slop, Antialgorithm,
 and useful interaction patterns from other PvP clients. Published skill sources were read;
@@ -3584,10 +3618,30 @@ Preserve the live arena launcher instead of replacing it with a generic dashboar
 Native source groundwork removes the leftover H monogram, replaces the iOS glass switch/button
 helpers with flat Canvas primitives, and applies charcoal/orange/cream shared style tokens.
 All 231 non-ignored client tests and strict default Clippy pass; 13 tests remain ignored.
-This is not the completed redesign: favorites persistence, selected-mod settings, unified HUD
-editing, both presets, full vanilla ESC coverage and boot formatting still need implementation.
-No new rendering captures, performance gate, app installation or push was performed.
+At this groundwork checkpoint, favorites, selected settings, both presets and boot corrections
+were still pending; no graphics gate or app install had run. Section 115 records the subsequent
+implementation and validation. The owner later lifted the desktop restriction. The locked Mac
+prevented native mouse-based inspection; automated native Metal captures remained available.
 
-Next implementation targets: menu.rs and settings.rs for persistent favorites and distinct
-toggle/settings hit regions; use existing HUD editing state rather than a duplicate editor.
-Keep the Minemen camera fix pending live validation and preserve the no-mouse/screen constraint.
+
+## 115. Native UI checkpoint before the workshop reference (local, not published)
+
+The drawer/settings implementation passes 404 scoped reference tests, 13 trace-tool tests,
+9 Python gate tests, strict default/alloc-count Clippy, formatting and native Metal captures.
+Eight views were inspected, including both styles, selected FPS settings at 640x480, and
+scrolling to Window Size. Watchdog passes with 234 packets, five attacks and both windows.
+
+The three-pair performance gate failed under background load: frame p50 +18.17% lobby /
++15.18% flyover, CPU p99 +71.62% / +7.61%. Both releases were profiled; main-thread total
+samples were similar (6.564s / 6.723s), with renderer submission and meshing dominant. All
+failed timing logs and profiles are retained privately; no performance pass is claimed.
+The owner authorized temporarily pausing Roblox and Ollama for an isolated run. That run
+was stopped when the owner supplied a new visual target; both apps were verified resumed.
+No UI release was pushed or installed. The crash hotfix remains public at a576000b46.
+
+The latest owner image is now authoritative: a parchment workshop interface with lime
+controls, purple separators, illustrated three-column mod cards, icon navigation and a
+right-side live HUD preview. It supersedes the earlier charcoal/orange direction. Preserve
+the native Rust + Metal stack, real settings interactions and standard vanilla ESC screens.
+Do not ship the earlier drawer as the finished visual redesign. Implement the reference
+with original artwork and live values rather than a flat screenshot of its controls.

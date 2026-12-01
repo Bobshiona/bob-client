@@ -90,6 +90,8 @@ use winit::{
 
 struct App {
     renderer: Option<Renderer>,
+    /// Last requested windowed size; fullscreen clears this for restoration on exit.
+    applied_window_size: Option<[u32; 2]>,
     keyboard: Keyboard,
     captured: bool,
     focused: bool,
@@ -148,6 +150,8 @@ struct App {
     smoke_tab: bool,
     smoke_inventory: bool,
     smoke_menu: bool,
+    smoke_mod_settings: bool,
+    smoke_video_bottom: bool,
     smoke_hud_editor: bool,
     smoke_settings: bool,
     smoke_sounds: bool,
@@ -343,12 +347,23 @@ impl App {
             renderer.set_gui_scale(video.gui_scale);
             renderer.set_render_scale(video.render_scale);
             renderer.set_mipmaps(video.mipmaps);
+            let window_size = window_size_request(
+                &mut self.applied_window_size,
+                &video,
+                self.bench,
+                self.smoke_frames.is_some(),
+            );
             if renderer.window.fullscreen().is_some() != video.fullscreen {
                 renderer.window.set_fullscreen(
                     video
                         .fullscreen
                         .then_some(winit::window::Fullscreen::Borderless(None)),
                 );
+            }
+            if let Some([width, height]) = window_size {
+                let _ = renderer
+                    .window
+                    .request_inner_size(winit::dpi::LogicalSize::new(width, height));
             }
         }
     }
@@ -895,9 +910,7 @@ impl App {
                         }
                         self.save_settings();
                     }
-                    if click == menu::Click::Disconnect {
-                        self.back_to_launcher(event_loop);
-                    }
+                    open_menu_packs(click, &mut self.pause, &self.settings);
                 }
             }
             return;
@@ -1369,8 +1382,12 @@ impl ApplicationHandler for App {
                     })
                     .unwrap_or((960, 600));
                 winit::dpi::Size::Physical(winit::dpi::PhysicalSize::new(width, height))
-            } else {
+            } else if self.smoke_frames.is_some() {
+                // Preserve established capture dimensions independently of user settings.
                 winit::dpi::Size::Logical(LogicalSize::new(960.0, 600.0))
+            } else {
+                let [width, height] = self.settings.video.window_size;
+                winit::dpi::Size::Logical(LogicalSize::new(f64::from(width), f64::from(height)))
             })
             .with_min_inner_size(LogicalSize::new(320.0, 240.0));
         let result = event_loop
@@ -1429,7 +1446,15 @@ impl ApplicationHandler for App {
                 renderer.window.request_redraw();
                 self.frame_period = frame_period(&renderer.window);
                 self.pacer.set_period(refresh_period(&renderer.window));
+                // Creation already requested this size. Other video changes must not
+                // resize a window the player subsequently resized by hand.
+                self.applied_window_size =
+                    (!self.bench && self.smoke_frames.is_none() && !self.settings.video.fullscreen)
+                        .then_some(self.settings.video.window_size);
                 self.renderer = Some(renderer);
+                if self.launcher.is_some() || self.from_launcher {
+                    self.apply_video();
+                }
             }
             Err(error) => self.fail(event_loop, error),
         }
@@ -1550,7 +1575,7 @@ impl ApplicationHandler for App {
             WindowEvent::MouseWheel { delta, phase, .. } if self.menu.open => {
                 let notches = self.notches(delta, phase);
                 if let Some(layout) = self.renderer.as_ref().map(|r| r.layout) {
-                    self.menu.wheel(layout, notches);
+                    self.menu.wheel(layout, notches, &self.settings);
                 }
             }
             WindowEvent::MouseWheel { delta, phase, .. } if self.captured => {
@@ -2273,8 +2298,8 @@ impl ApplicationHandler for App {
                                         canvas,
                                         registry,
                                         &mods,
-                                        menu.editing,
-                                        menu.dragging(),
+                                        menu.editing || menu.selected_hud().is_some(),
+                                        menu.dragging().or(menu.selected_hud()),
                                     );
                                 }
                                 if overlay {
@@ -2599,6 +2624,11 @@ impl ApplicationHandler for App {
         }
         if positioned && std::mem::take(&mut self.smoke_video_settings) {
             self.pause.open_video_settings();
+            if self.smoke_video_bottom
+                && let Some(renderer) = &self.renderer
+            {
+                self.pause.scroll(renderer.layout, (0.0, 0.0), -100);
+            }
         }
         if positioned && std::mem::take(&mut self.smoke_packs) {
             self.pause.open_packs(&self.settings);
@@ -2614,6 +2644,9 @@ impl ApplicationHandler for App {
         }
         if positioned && std::mem::take(&mut self.smoke_menu) {
             self.menu.toggle();
+            if self.smoke_mod_settings {
+                self.menu.selected = Some(menu::Entry::Hud(settings::HudKind::Fps));
+            }
         }
         if positioned && std::mem::take(&mut self.smoke_hud_editor) {
             self.menu.editing = true;
@@ -2807,6 +2840,7 @@ fn main() -> Result<(), Box<dyn Error>> {
     let smoke_frames = options.smoke_frames;
     let mut app = App {
         renderer: None,
+        applied_window_size: None,
         keyboard: Keyboard::default(),
         captured: false,
         focused: false,
@@ -2855,6 +2889,8 @@ fn main() -> Result<(), Box<dyn Error>> {
         smoke_tab: options.smoke_tab,
         smoke_inventory: options.smoke_inventory,
         smoke_menu: options.smoke_menu,
+        smoke_mod_settings: options.smoke_mod_settings,
+        smoke_video_bottom: options.smoke_video_bottom,
         smoke_hud_editor: options.smoke_hud_editor,
         smoke_settings: options.smoke_settings,
         smoke_sounds: options.smoke_sounds,
@@ -2910,6 +2946,9 @@ fn main() -> Result<(), Box<dyn Error>> {
                     .then(settings::default_path)
                     .flatten(),
             );
+            if options.smoke_bob {
+                settings.menu_preset = settings::MenuPreset::Bob;
+            }
             if options.smoke_vanilla_menu {
                 settings.toggles.vanilla_menu = true;
             }
@@ -2937,11 +2976,7 @@ fn main() -> Result<(), Box<dyn Error>> {
             }
             settings
         },
-        menu: {
-            let mut menu = menu::Menu::default();
-            menu.leave = launcher_mode || from_launcher;
-            menu
-        },
+        menu: menu::Menu::default(),
         pause: {
             let mut pause = pause::Pause::default();
             pause.leave_to_launcher = launcher_mode || from_launcher;
@@ -3101,4 +3136,127 @@ fn cpu_name() -> String {
         .filter(|brand| !brand.is_empty())
         .unwrap_or_else(|| "Apple".into());
     format!("{cores}x {brand}")
+}
+
+/// Return a native resize request only when needed. Fullscreen preserves the
+/// desired settings and invalidates the request cache for the next windowed frame.
+fn window_size_request(
+    applied: &mut Option<[u32; 2]>,
+    video: &settings::Video,
+    bench: bool,
+    smoke: bool,
+) -> Option<[u32; 2]> {
+    if bench || smoke {
+        return None;
+    }
+    if video.fullscreen {
+        *applied = None;
+        None
+    } else if *applied != Some(video.window_size) {
+        *applied = Some(video.window_size);
+        Some(video.window_size)
+    } else {
+        None
+    }
+}
+
+/// Resource packs use the existing native pause page and its real reload path.
+fn open_menu_packs(click: menu::Click, pause: &mut pause::Pause, settings: &settings::Settings) {
+    if click == menu::Click::ResourcePacks {
+        pause.open_packs(settings);
+    }
+}
+
+#[cfg(test)]
+mod menu_integration_tests {
+    use super::*;
+
+    #[test]
+    fn window_size_requests_change_once_and_restore_after_fullscreen() {
+        let mut applied = None;
+        let mut video = settings::Video::default();
+        assert_eq!(
+            window_size_request(&mut applied, &video, false, false),
+            Some([960, 600])
+        );
+        assert_eq!(
+            window_size_request(&mut applied, &video, false, false),
+            None
+        );
+        video.gamma = 0.75;
+        assert_eq!(
+            window_size_request(&mut applied, &video, false, false),
+            None
+        );
+        video.window_size = [1280, 720];
+        assert_eq!(
+            window_size_request(&mut applied, &video, false, false),
+            Some([1280, 720])
+        );
+        video.fullscreen = true;
+        assert_eq!(
+            window_size_request(&mut applied, &video, false, false),
+            None
+        );
+        assert_eq!(applied, None);
+        video.window_size = [1920, 1080];
+        assert_eq!(
+            window_size_request(&mut applied, &video, false, false),
+            None
+        );
+        video.fullscreen = false;
+        assert_eq!(
+            window_size_request(&mut applied, &video, false, false),
+            Some([1920, 1080])
+        );
+        assert_eq!(
+            window_size_request(&mut applied, &video, false, false),
+            None
+        );
+    }
+
+    #[test]
+    fn benchmarks_and_smoke_captures_never_request_a_resize() {
+        let mut video = settings::Video {
+            window_size: [1920, 1080],
+            ..Default::default()
+        };
+        for (bench, smoke) in [(true, false), (false, true), (true, true)] {
+            let mut applied = Some([960, 600]);
+            assert_eq!(
+                window_size_request(&mut applied, &video, bench, smoke),
+                None
+            );
+            assert_eq!(applied, Some([960, 600]));
+            video.fullscreen = true;
+            assert_eq!(
+                window_size_request(&mut applied, &video, bench, smoke),
+                None
+            );
+            assert_eq!(applied, Some([960, 600]));
+            video.fullscreen = false;
+        }
+    }
+
+    #[test]
+    fn only_the_packs_action_opens_the_native_pack_page() {
+        let mut pause = pause::Pause::default();
+        let mut settings = settings::Settings::default();
+        settings.resource_packs = vec!["selected.zip".into()];
+        let original = settings.clone();
+        for click in [
+            menu::Click::OpenSettings,
+            menu::Click::Back,
+            menu::Click::Changed,
+            menu::Click::Nothing,
+            menu::Click::Close,
+            menu::Click::EditHud,
+        ] {
+            open_menu_packs(click, &mut pause, &settings);
+            assert!(!pause.active());
+        }
+        open_menu_packs(menu::Click::ResourcePacks, &mut pause, &settings);
+        assert!(pause.active());
+        assert_eq!(settings, original);
+    }
 }

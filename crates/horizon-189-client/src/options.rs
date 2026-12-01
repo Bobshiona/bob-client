@@ -40,6 +40,9 @@ pub struct Options {
     pub smoke_inventory: bool,
     /// Validation only: open the mod menu once in the world.
     pub smoke_menu: bool,
+    pub smoke_bob: bool,
+    pub smoke_mod_settings: bool,
+    pub smoke_video_bottom: bool,
     /// Validation only: uncapped presentation with per-frame GPU timing.
     pub bench: bool,
     /// `--bench-trace`: the packet-trace benchmark (see `trace_bench`).
@@ -141,6 +144,9 @@ pub const HELP: &str = "Horizon 1.8.9\n\
     --smoke-tab                   With --smoke-frames, hold the player-list key\n\
     --smoke-inventory             With --smoke-frames, open the inventory over a slot\n\
     --smoke-menu                  With --smoke-frames, open the mod menu\n\
+    --smoke-menu-bob              Capture the expressive Bob presentation\n\
+    --smoke-mod-settings          Capture the real FPS widget settings\n\
+    --smoke-video-bottom          Capture the bottom of Video Settings\n\
     --bench                       With --smoke-frames, time uncapped CPU and GPU frames\n\
     --bench-trace                 Packet-trace benchmark against horizon-189-trace serve\n\
     --watchdog                    Every module on, scripted session for the parity suite\n\
@@ -333,6 +339,18 @@ impl Options {
                 "--smoke-tab" => options.smoke_tab = true,
                 "--smoke-inventory" => options.smoke_inventory = true,
                 "--smoke-menu" => options.smoke_menu = true,
+                "--smoke-menu-bob" => {
+                    options.smoke_menu = true;
+                    options.smoke_bob = true;
+                }
+                "--smoke-mod-settings" => {
+                    options.smoke_menu = true;
+                    options.smoke_mod_settings = true;
+                }
+                "--smoke-video-bottom" => {
+                    options.smoke_video_settings = true;
+                    options.smoke_video_bottom = true;
+                }
                 "--bench" => options.bench = true,
                 "--watchdog" => {
                     // Every module on and a scripted session (`watchdog`).

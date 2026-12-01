@@ -162,6 +162,8 @@ enum Target {
     GuiScale,
     Bobbing,
     Fullscreen,
+    WindowSize,
+    Vsync,
     /// Graphics: Fancy / Fast.
     Graphics,
     /// Glass or vanilla menus.
@@ -218,19 +220,27 @@ impl Geometry {
 }
 
 /// `GuiVideoSettings`' options this client has, in its order.
-const VIDEO_ROWS: [Target; 12] = [
+// GuiVideoSettings (ayb), verified against the owned 1.8.9 jar. Native
+// extensions follow its sixteen options instead of displacing them.
+const VIDEO_ROWS: [Target; 18] = [
     Target::Graphics,
     Target::Slider(Slider::Distance),
+    Target::Inert("options.ao"),
     Target::FpsLimit,
+    Target::Inert("options.anaglyph"),
     Target::Bobbing,
     Target::GuiScale,
     Target::Slider(Slider::Gamma),
     Target::Clouds,
     Target::Particles,
     Target::Fullscreen,
+    Target::Vsync,
     Target::Slider(Slider::Mipmaps),
+    Target::Inert("options.blockAlternatives"),
+    Target::Inert("options.vbo"),
     Target::EntityShadows,
     Target::Slider(Slider::Scale),
+    Target::WindowSize,
 ];
 
 const BUTTON_H: f32 = 20.0;
@@ -260,12 +270,15 @@ fn vanilla_geometry(page: Page, layout: Layout) -> Geometry {
     let mut targets = Vec::new();
     match page {
         Page::Settings => {
-            // GuiOptions.initGui: FOV (and, here, Menu Style where Difficulty
-            // sits) at height/6 - 12, then the sub-screens two by two from
+            // GuiOptions.initGui: FOV and the server-owned difficulty
+            // at height/6 - 12, then the sub-screens two by two from
             // height/6 + 42; screens this client lacks are disabled.
             let (left, right) = (w / 2 - 155, w / 2 + 5);
             targets.push((Target::Slider(Slider::Fov), rect(left, h / 6 - 12, 150)));
-            targets.push((Target::MenuStyle, rect(right, h / 6 - 12, 150)));
+            targets.push((
+                Target::Inert("options.difficulty"),
+                rect(right, h / 6 - 12, 150),
+            ));
             let pairs = [
                 (
                     Target::SkinCustomization,
@@ -283,18 +296,7 @@ fn vanilla_geometry(page: Page, layout: Layout) -> Geometry {
             }
             targets.push((Target::Done, rect(w / 2 - 100, h / 6 + 168, 200)));
         }
-        Page::Video => {
-            // GuiVideoSettings: a GuiOptionsRowList from y 32 in slots of 25
-            // (buttons 4 below each slot's top), Done at height - 27.
-            for (i, target) in VIDEO_ROWS.into_iter().enumerate() {
-                let i = i as i32;
-                targets.push((
-                    target,
-                    rect(w / 2 - 155 + i % 2 * 160, 36 + 25 * (i >> 1), 150),
-                ));
-            }
-            targets.push((Target::Done, rect(w / 2 - 100, h - 27, 200)));
-        }
+        Page::Video => return vanilla_video_geometry(layout, 0),
         Page::Chat => {
             // GuiScreenChatOptions: ten options two by two, Done below.
             for option in 0..10u8 {
@@ -341,6 +343,42 @@ fn vanilla_geometry(page: Page, layout: Layout) -> Geometry {
             targets.push((Target::Leave, rect(left, top + 120, 200)));
         }
     }
+    Geometry {
+        sheet: [0.0, 0.0, w as f32, h as f32],
+        targets,
+        columns: vec![0.0],
+    }
+}
+
+fn video_visible_rows(layout: Layout) -> usize {
+    (((gui_size(layout).1 - 68).max(25)) / 25) as usize
+}
+
+fn vanilla_video_geometry(layout: Layout, scroll: usize) -> Geometry {
+    let (w, h) = gui_size(layout);
+    let rows = video_visible_rows(layout);
+    let first = scroll.min(VIDEO_ROWS.len().div_ceil(2).saturating_sub(rows));
+    let mut targets = Vec::new();
+    for (i, target) in VIDEO_ROWS
+        .iter()
+        .copied()
+        .enumerate()
+        .skip(first * 2)
+        .take(rows * 2)
+    {
+        let row = i / 2 - first;
+        let x = w / 2 - 155 + (i % 2) as i32 * 160;
+        let y = 36 + row as i32 * 25;
+        targets.push((
+            target,
+            [x as f32, y as f32, (x + 150) as f32, (y + 20) as f32],
+        ));
+    }
+    let x = w / 2 - 100;
+    targets.push((
+        Target::Done,
+        [x as f32, (h - 27) as f32, (x + 200) as f32, (h - 7) as f32],
+    ));
     Geometry {
         sheet: [0.0, 0.0, w as f32, h as f32],
         targets,
@@ -481,6 +519,8 @@ fn inside(rect: [f32; 4], (x, y): (f32, f32)) -> bool {
 #[derive(Default)]
 pub struct Pause {
     page: Page,
+    video_scroll: usize,
+    video_drag: bool,
     packs: Option<packs_screen::Screen>,
     controls: Option<crate::controls_screen::Screen>,
     /// A button took the last press: `GuiButton.playPressSound`.
@@ -497,6 +537,14 @@ pub struct Pause {
 }
 
 impl Pause {
+    fn geometry(&self, layout: Layout, vanilla: bool) -> Geometry {
+        if self.page == Page::Video && vanilla {
+            vanilla_video_geometry(layout, self.video_scroll)
+        } else {
+            geometry(self.page, layout, vanilla)
+        }
+    }
+
     pub fn active(&self) -> bool {
         self.page != Page::Closed
     }
@@ -612,6 +660,15 @@ impl Pause {
 
     /// The wheel: only the packs lists scroll.
     pub fn scroll(&mut self, layout: Layout, mouse: (f32, f32), notches: i32) {
+        if self.page == Page::Video {
+            self.release();
+            let max = VIDEO_ROWS
+                .len()
+                .div_ceil(2)
+                .saturating_sub(video_visible_rows(layout));
+            self.video_scroll =
+                (self.video_scroll as i64 - i64::from(notches)).clamp(0, max as i64) as usize;
+        }
         if let Some(screen) = self.packs.as_mut() {
             screen.scroll(layout, mouse, notches);
         }
@@ -660,7 +717,16 @@ impl Pause {
         if self.page == Page::Controls {
             return self.controls_press(layout, mouse, settings);
         }
-        let g = geometry(self.page, layout, settings.toggles.vanilla_menu);
+        let (w, h) = gui_size(layout);
+        if self.page == Page::Video
+            && settings.toggles.vanilla_menu
+            && VIDEO_ROWS.len().div_ceil(2) > video_visible_rows(layout)
+            && inside([(w - 5) as f32, 32.0, w as f32, (h - 32) as f32], mouse)
+        {
+            self.video_drag = true;
+            return self.moved(layout, mouse, settings);
+        }
+        let g = self.geometry(layout, settings.toggles.vanilla_menu);
         let Some(target) = g
             .targets
             .iter()
@@ -712,6 +778,7 @@ impl Pause {
                 Click::Nothing
             }
             Target::VideoSettings => {
+                self.video_scroll = 0;
                 self.page = Page::Video;
                 Click::Nothing
             }
@@ -774,6 +841,23 @@ impl Pause {
                 video.fullscreen = !video.fullscreen;
                 Click::Changed
             }
+            Target::Vsync => {
+                settings.toggles.fps_limit = if settings.toggles.fps_limit == 0 {
+                    u32::MAX
+                } else {
+                    0
+                };
+                Click::Changed
+            }
+            Target::WindowSize => {
+                const SIZES: [[u32; 2]; 4] = [[960, 600], [1280, 720], [1600, 900], [1920, 1080]];
+                let next = SIZES
+                    .iter()
+                    .position(|size| *size == video.window_size)
+                    .map_or(0, |i| (i + 1) % SIZES.len());
+                video.window_size = SIZES[next];
+                Click::Changed
+            }
             Target::EntityShadows => {
                 video.entity_shadows = !video.entity_shadows;
                 Click::Changed
@@ -796,12 +880,22 @@ impl Pause {
 
     /// Dragging a slider.
     pub fn moved(&mut self, layout: Layout, mouse: (f32, f32), settings: &mut Settings) -> Click {
+        if self.video_drag && self.page == Page::Video {
+            let h = gui_size(layout).1 as f32;
+            let max = VIDEO_ROWS
+                .len()
+                .div_ceil(2)
+                .saturating_sub(video_visible_rows(layout));
+            let t = ((mouse.1 - 32.0) / (h - 64.0).max(1.0)).clamp(0.0, 1.0);
+            self.video_scroll = (t * max as f32).round() as usize;
+            return Click::Nothing;
+        }
         if let Some(category) = self.drag_volume {
             return self.moved_volume(layout, mouse, settings, category);
         }
         if let Some(option) = self.drag_chat {
             let vanilla = settings.toggles.vanilla_menu;
-            let g = geometry(self.page, layout, vanilla);
+            let g = self.geometry(layout, vanilla);
             let target = Target::ChatOption(option);
             let Some(&(_, rect)) = g.targets.iter().find(|(t, _)| *t == target) else {
                 return Click::Nothing;
@@ -830,7 +924,7 @@ impl Pause {
             return Click::Nothing;
         };
         let vanilla = settings.toggles.vanilla_menu;
-        let g = geometry(self.page, layout, vanilla);
+        let g = self.geometry(layout, vanilla);
         let Some(&(_, rect)) = g.targets.iter().find(|(t, _)| *t == Target::Slider(slider)) else {
             return Click::Nothing;
         };
@@ -858,7 +952,7 @@ impl Pause {
         category: u8,
     ) -> Click {
         let vanilla = settings.toggles.vanilla_menu;
-        let g = geometry(self.page, layout, vanilla);
+        let g = self.geometry(layout, vanilla);
         let target = Target::Volume(category);
         let Some(&(_, rect)) = g.targets.iter().find(|(t, _)| *t == target) else {
             return Click::Nothing;
@@ -880,6 +974,7 @@ impl Pause {
 
     /// True when a slider drag ended (save now).
     pub fn release(&mut self) -> bool {
+        self.video_drag = false;
         let volume = self.drag_volume.take().is_some()
             | self.drag_chat.take().is_some()
             | self
@@ -1033,6 +1128,7 @@ impl Pause {
                 }
                 Target::Bobbing
                 | Target::Fullscreen
+                | Target::Vsync
                 | Target::Graphics
                 | Target::MenuStyle
                 | Target::EntityShadows => {
@@ -1042,6 +1138,9 @@ impl Pause {
                             (translate("options.entityShadows"), video.entity_shadows)
                         }
                         Target::Fullscreen => (translate("options.fullscreen"), video.fullscreen),
+                        Target::Vsync => {
+                            (translate("options.vsync"), settings.toggles.fps_limit == 0)
+                        }
                         Target::Graphics => (
                             format!(
                                 "{}: {}",
@@ -1070,7 +1169,7 @@ impl Pause {
                     );
                     button(canvas, rect, "Open", hover, false, e);
                 }
-                Target::Clouds | Target::Particles | Target::FpsLimit => {
+                Target::Clouds | Target::Particles | Target::FpsLimit | Target::WindowSize => {
                     let (name, value) = video_choice(target, settings, &translate);
                     row_label(canvas, g.label_x(rect), rect, &name, e);
                     button(canvas, rect, &value, hover, false, e);
@@ -1107,7 +1206,22 @@ impl Pause {
         canvas.centered(&title, (gw / 2) as f32, title_y, 0xFFFF_FFFF, true);
         let on_off = |on: bool| translate(if on { "options.on" } else { "options.off" });
         let video = &settings.video;
-        let g = geometry(self.page, canvas.layout, true);
+        let g = self.geometry(canvas.layout, true);
+        if self.page == Page::Video {
+            let visible = video_visible_rows(canvas.layout);
+            let total = VIDEO_ROWS.len().div_ceil(2);
+            if total > visible {
+                let (w, h) = gui_size(canvas.layout);
+                let (x, top, bottom) = ((w - 4) as f32, 32.0, (h - 32) as f32);
+                let track = bottom - top;
+                let thumb = (track * visible as f32 / total as f32).max(8.0);
+                let fraction =
+                    self.video_scroll.min(total - visible) as f32 / (total - visible) as f32;
+                let y = top + (track - thumb) * fraction;
+                canvas.rect(x, top, x + 3.0, bottom, 0xFF00_0000);
+                canvas.rect(x, y, x + 3.0, y + thumb, 0xFF80_8080);
+            }
+        }
         for &(target, rect) in &g.targets {
             let hover = inside(rect, mouse);
             let size = [rect[0], rect[1], rect[2] - rect[0], rect[3] - rect[1]];
@@ -1139,6 +1253,11 @@ impl Pause {
                     translate("options.fullscreen"),
                     on_off(video.fullscreen)
                 ),
+                Target::Vsync => format!(
+                    "{}: {}",
+                    translate("options.vsync"),
+                    on_off(settings.toggles.fps_limit == 0)
+                ),
                 Target::EntityShadows => format!(
                     "{}: {}",
                     translate("options.entityShadows"),
@@ -1156,7 +1275,7 @@ impl Pause {
                 Target::MenuStyle => "Menu Style: Vanilla".to_owned(),
                 Target::ResourcePacks => translate("options.resourcepack"),
                 Target::VideoSettings => translate("options.video"),
-                Target::Clouds | Target::Particles | Target::FpsLimit => {
+                Target::Clouds | Target::Particles | Target::FpsLimit | Target::WindowSize => {
                     let (name, value) = video_choice(target, settings, &translate);
                     format!("{name}: {value}")
                 }
@@ -1281,6 +1400,13 @@ fn video_choice(
 ) -> (String, String) {
     let video = &settings.video;
     match target {
+        Target::WindowSize => (
+            translate("horizon.options.windowSize"),
+            format!(
+                "{} x {}",
+                settings.video.window_size[0], settings.video.window_size[1]
+            ),
+        ),
         Target::Clouds => (
             translate("options.renderClouds"),
             translate(if video.clouds == 0 {
@@ -1388,6 +1514,12 @@ fn row_label(canvas: &mut Canvas<'_>, x: f32, rect: [f32; 4], label: &str, opaci
 mod tests {
     use super::*;
 
+    fn legacy_settings() -> Settings {
+        let mut settings = Settings::default();
+        settings.toggles.vanilla_menu = false;
+        settings
+    }
+
     fn centre(r: [f32; 4]) -> (f32, f32) {
         ((r[0] + r[2]) / 2.0, (r[1] + r[3]) / 2.0)
     }
@@ -1402,9 +1534,88 @@ mod tests {
     }
 
     #[test]
+    fn vanilla_video_scroll_reaches_window_size_and_disabled_slots_do_nothing() {
+        let layout = Layout::new((640, 480), 1.0, 2);
+        let mut settings = Settings::default();
+        settings.toggles.vanilla_menu = true;
+        let mut pause = Pause::default();
+        pause.open_video_settings();
+        let first = pause.geometry(layout, true);
+        let ao = first
+            .targets
+            .iter()
+            .find(|(t, _)| *t == Target::Inert("options.ao"))
+            .unwrap()
+            .1;
+        let before = settings.clone();
+        assert_eq!(
+            pause.press(layout, centre(ao), &mut settings),
+            Click::Nothing
+        );
+        assert_eq!(settings, before);
+        pause.scroll(layout, (0.0, 0.0), -100);
+        let last = pause.geometry(layout, true);
+        let window = last
+            .targets
+            .iter()
+            .find(|(t, _)| *t == Target::WindowSize)
+            .unwrap()
+            .1;
+        for (_, r) in &last.targets {
+            assert!(r[1] >= 32.0 && r[3] <= layout.height);
+        }
+        let done = last
+            .targets
+            .iter()
+            .find(|(t, _)| *t == Target::Done)
+            .unwrap()
+            .1;
+        assert!(window[3] < done[1]);
+        assert_eq!(
+            pause.press(layout, centre(window), &mut settings),
+            Click::Changed
+        );
+        assert_eq!(settings.video.window_size, [1280, 720]);
+        assert_eq!(
+            Settings::parse(&settings.to_json()).video.window_size,
+            [1280, 720]
+        );
+        let saved = settings.clone();
+        pause.scroll(layout, (0.0, 0.0), 100);
+        assert_eq!(pause.video_scroll, 0);
+        pause.press(
+            layout,
+            (layout.width - 2.0, layout.height - 33.0),
+            &mut settings,
+        );
+        assert!(pause.video_scroll > 0);
+        pause.moved(layout, (layout.width - 2.0, 32.0), &mut settings);
+        assert_eq!(pause.video_scroll, 0);
+        pause.release();
+        assert_eq!(settings, saved);
+        let g = pause.geometry(layout, true);
+        let vsync = g
+            .targets
+            .iter()
+            .find(|(t, _)| *t == Target::Vsync)
+            .unwrap()
+            .1;
+        assert_eq!(
+            pause.press(layout, centre(vsync), &mut settings),
+            Click::Changed
+        );
+        assert_eq!(settings.toggles.fps_limit, u32::MAX);
+        assert_eq!(
+            pause.press(layout, centre(vsync), &mut settings),
+            Click::Changed
+        );
+        assert_eq!(settings.toggles.fps_limit, 0);
+    }
+
+    #[test]
     fn escape_walks_back_and_buttons_route() {
         let layout = Layout::new((1440, 900), 1.0, 2);
-        let mut settings = Settings::default();
+        let mut settings = legacy_settings();
         let mut pause = Pause::default();
         assert!(!pause.active());
         pause.open();
@@ -1430,7 +1641,7 @@ mod tests {
     #[test]
     fn sliders_and_switches_change_video_settings() {
         let layout = Layout::new((1440, 900), 1.0, 2);
-        let mut settings = Settings::default();
+        let mut settings = legacy_settings();
         let mut pause = Pause {
             page: Page::Settings,
             ..Pause::default()
@@ -1554,10 +1765,10 @@ mod tests {
     }
 
     #[test]
-    fn the_vanilla_menu_is_gui_ingame_menu_and_switches_back() {
+    fn the_vanilla_menu_preserves_disabled_server_difficulty() {
         // 1920x1080 at GUI scale 4: a 480 x 270 screen.
         let layout = Layout::new((1920, 1080), 1.0, 4);
-        let mut settings = Settings::default();
+        let mut settings = legacy_settings();
         settings.toggles.vanilla_menu = true;
         let g = geometry(Page::Menu, layout, true);
         let at = |target| g.targets.iter().find(|(t, _)| *t == target).unwrap().1;
@@ -1584,7 +1795,7 @@ mod tests {
         assert!(pause.active(), "disabled buttons do nothing");
         pause.press(layout, centre(at(Target::Settings)), &mut settings);
         assert_eq!(pause.page, Page::Settings);
-        // GuiOptions.initGui: FOV and Menu Style on top, then the sub-screens.
+        // GuiOptions.initGui: FOV and server difficulty on top, then the sub-screens.
         let options = geometry(Page::Settings, layout, true);
         let row = |target| {
             options
@@ -1595,7 +1806,10 @@ mod tests {
                 .1
         };
         assert_eq!(row(Target::Slider(Slider::Fov)), [85.0, 33.0, 235.0, 53.0]);
-        assert_eq!(row(Target::MenuStyle), [245.0, 33.0, 395.0, 53.0]);
+        assert_eq!(
+            row(Target::Inert("options.difficulty")),
+            [245.0, 33.0, 395.0, 53.0]
+        );
         // height/6 + 90: Video Settings... and Controls...
         assert_eq!(row(Target::VideoSettings), [85.0, 135.0, 235.0, 155.0]);
         assert_eq!(row(Target::Controls), [245.0, 135.0, 395.0, 155.0]);
@@ -1614,11 +1828,8 @@ mod tests {
             slot(Target::Slider(Slider::Distance)),
             [245.0, 36.0, 395.0, 56.0]
         );
-        assert_eq!(slot(Target::EntityShadows), [85.0, 161.0, 235.0, 181.0]);
-        assert_eq!(
-            slot(Target::Slider(Slider::Scale)),
-            [245.0, 161.0, 395.0, 181.0]
-        );
+        assert_eq!(slot(Target::EntityShadows), [245.0, 211.0, 395.0, 231.0]);
+
         assert_eq!(slot(Target::Done), [140.0, 243.0, 340.0, 263.0]);
         // Graphics flips Fancy and Fast; Done returns to the options.
         assert!(settings.video.fancy_graphics);
@@ -1636,14 +1847,16 @@ mod tests {
         pause.moved(layout, (fov[2] - 4.0, fov[1]), &mut settings);
         assert_eq!(settings.video.fov, 110.0);
         pause.release();
-        // Menu Style switches back to the glass sheets, which can switch again.
+        // Server-owned difficulty occupies its vanilla slot and cannot
+        // change this client's presentation or send an unsupported action.
         assert_eq!(
-            pause.press(layout, centre(row(Target::MenuStyle)), &mut settings),
-            Click::Changed
+            pause.press(
+                layout,
+                centre(row(Target::Inert("options.difficulty"))),
+                &mut settings
+            ),
+            Click::Nothing
         );
-        assert!(!settings.toggles.vanilla_menu);
-        let glass = rect(Page::Settings, layout, Target::MenuStyle);
-        pause.press(layout, centre(glass), &mut settings);
         assert!(settings.toggles.vanilla_menu);
     }
 
@@ -1664,7 +1877,7 @@ mod tests {
     #[test]
     fn music_and_sounds_lays_out_like_gui_screen_options_sounds() {
         let layout = Layout::new((854, 480), 1.0, 2);
-        let mut settings = Settings::default();
+        let mut settings = legacy_settings();
         settings.toggles.vanilla_menu = true;
         let mut pause = Pause::default();
         pause.open_settings();
@@ -1721,7 +1934,7 @@ mod tests {
     #[test]
     fn skin_customization_toggles_parts_like_gui_customize_skin() {
         let layout = Layout::new((854, 480), 1.0, 2);
-        let mut settings = Settings::default();
+        let mut settings = legacy_settings();
         settings.toggles.vanilla_menu = true;
         let mut pause = Pause::default();
         pause.open_settings();
@@ -1765,7 +1978,7 @@ mod tests {
     #[test]
     fn chat_settings_follow_gui_screen_chat_options() {
         let layout = Layout::new((854, 480), 1.0, 2);
-        let mut settings = Settings::default();
+        let mut settings = legacy_settings();
         settings.toggles.vanilla_menu = true;
         let mut pause = Pause::default();
         pause.open_settings();

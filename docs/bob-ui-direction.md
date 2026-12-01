@@ -37,5 +37,7 @@ November 30 interview, superseding the earlier Apple/glass proposals.
 4. Implement the approved design with keyboard, scaling, scrolling, text-clipping and state
    persistence checks, followed by the full rendering/performance gate.
 
-Do not take over the owner's mouse or screen while they are using the laptop. No new
-launcher/mod-menu visuals have been shipped by this interview alone.
+The owner released the desktop restriction on November 30. macOS remained locked during
+native mouse-based QA, so validation uses automated native captures and the local gates.
+The approved implementation and remaining coverage gaps are recorded in HANDOFF.md and
+189-options-coverage.md. The interview alone was not treated as visual validation.

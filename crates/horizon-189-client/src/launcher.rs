@@ -10,6 +10,7 @@
 use crate::{
     settings::{CROSSHAIRS, HudKind, Settings},
     status::{Pinger, State},
+    style,
     terrain::Registry,
     ui::{Canvas, ICONS, Layout, WIDGETS},
     updater::Status,
@@ -212,10 +213,9 @@ enum Setting {
     FrameLimit,
     Fullscreen,
     ViewBobbing,
-    MenuStyle,
 }
 
-const SETTINGS: [Setting; 8] = [
+const SETTINGS: [Setting; 7] = [
     Setting::Fov,
     Setting::Sensitivity,
     Setting::RenderDistance,
@@ -223,7 +223,6 @@ const SETTINGS: [Setting; 8] = [
     Setting::FrameLimit,
     Setting::Fullscreen,
     Setting::ViewBobbing,
-    Setting::MenuStyle,
 ];
 
 /// Frame caps the Settings page steps through; 0 follows the display.
@@ -239,16 +238,12 @@ impl Setting {
             Setting::FrameLimit => "Frame Limit",
             Setting::Fullscreen => "Fullscreen",
             Setting::ViewBobbing => "View Bobbing",
-            Setting::MenuStyle => "Vanilla Menus",
         }
     }
 
     /// On or off, flipped by a click anywhere on the card.
     fn switch(self) -> bool {
-        matches!(
-            self,
-            Setting::Fullscreen | Setting::ViewBobbing | Setting::MenuStyle
-        )
+        matches!(self, Setting::Fullscreen | Setting::ViewBobbing)
     }
 
     fn value(self, settings: &Settings) -> Value {
@@ -266,7 +261,6 @@ impl Setting {
             },
             Setting::Fullscreen => return Value::Switch(v.fullscreen),
             Setting::ViewBobbing => return Value::Switch(v.view_bobbing),
-            Setting::MenuStyle => return Value::Switch(settings.toggles.vanilla_menu),
         })
     }
 
@@ -295,9 +289,6 @@ impl Setting {
             }
             Setting::Fullscreen => v.fullscreen = !v.fullscreen,
             Setting::ViewBobbing => v.view_bobbing = !v.view_bobbing,
-            Setting::MenuStyle => {
-                settings.toggles.vanilla_menu = !settings.toggles.vanilla_menu;
-            }
         }
     }
 }
@@ -894,7 +885,15 @@ impl Launcher {
                 }
                 let y = s[1] + 8.0 + 4.0 * LINE_H + 10.0;
                 canvas.rect(s[0] + 7.0, y - 5.0, s[2] - 7.0, y - 4.0, 0x6050_5070);
-                mc(canvas, &update.label(), s[0] + 10.0, y + 6.0, 1.0, GRAY);
+                let room = s[2]
+                    - s[0]
+                    - if matches!(update, Status::Ready(_)) {
+                        90.0
+                    } else {
+                        20.0
+                    };
+                let status = fit(canvas, &update.label(), room, 1.0);
+                mc(canvas, &status, s[0] + 10.0, y + 6.0, 1.0, GRAY);
                 if matches!(update, Status::Ready(_))
                     && let Some(restart) = rect(Target::Restart)
                 {
@@ -903,14 +902,19 @@ impl Launcher {
             }
         }
         if let Some(message) = &self.message {
-            let width = mc_width(canvas, message, 1.0);
-            let x = view.width - LEFT - width;
-            let y = view.height - 12.0;
+            // Keep errors above the footer and within the window, including
+            // unbroken server addresses and OAuth diagnostics.
+            let lines = wrap(canvas, message, view.width - 2.0 * LEFT - 12.0);
+            let shown = lines.len().min(3);
+            let y = view.height - 29.0 - shown as f32 * 11.0;
             tooltip(
                 canvas,
-                [x - 6.0, y - 6.0, view.width - LEFT + 4.0, y + 12.0],
+                [LEFT, y - 5.0, view.width - LEFT, y + shown as f32 * 11.0],
             );
-            mc(canvas, message, x, y, 1.0, YELLOW);
+            for (i, line) in lines.iter().take(shown).enumerate() {
+                let line = fit(canvas, line, view.width - 2.0 * LEFT - 12.0, 1.0);
+                mc(canvas, &line, LEFT + 6.0, y + i as f32 * 11.0, 1.0, YELLOW);
+            }
         }
         canvas.scale = 1.0;
     }
@@ -928,8 +932,9 @@ impl Launcher {
             return;
         };
         let right = |canvas: &mut Canvas<'_>, text: &str, right: f32, color: u32| {
-            let w = mc_width(canvas, text, 1.0);
-            mc(canvas, text, right - w, 20.0, 1.0, color);
+            let text = fit(canvas, text, right - 180.0, 1.0);
+            let w = mc_width(canvas, &text, 1.0);
+            mc(canvas, &text, right - w, 20.0, 1.0, color);
         };
         match self.account() {
             Account::Checking => right(canvas, "Checking your account...", x1, GRAY),
@@ -1003,6 +1008,7 @@ impl Launcher {
                 Some((name, _)) => format!("Play {name}"),
                 None => "Play".to_owned(),
             };
+            let label = fit(canvas, &label, play[2] - play[0] - 40.0, 2.0);
             let w = mc_width(canvas, &label, 2.0) + 22.0;
             let x = ((play[0] + play[2] - w) / 2.0).round();
             crate::hud::item_slot(canvas, registry, &item(276), x, play[1] + 12.0);
@@ -1023,16 +1029,11 @@ impl Launcher {
             } else {
                 WHITE
             };
-            mc(
-                canvas,
-                &format!("New: {}", entry.title),
-                r[0],
-                r[1] + 2.0,
-                1.0,
-                color,
-            );
+            let title = fit(canvas, &format!("New: {}", entry.title), r[2] - r[0], 1.0);
+            mc(canvas, &title, r[0], r[1] + 2.0, 1.0, color);
         }
-        mc(canvas, &update.label(), LEFT, view.height - 12.0, 1.0, GRAY);
+        let status = fit(canvas, &update.label(), view.width - 2.0 * LEFT, 1.0);
+        mc(canvas, &status, LEFT, view.height - 12.0, 1.0, GRAY);
     }
 
     /// A server in vanilla's tooltip frame: name, players and the server
@@ -1050,7 +1051,8 @@ impl Launcher {
     ) {
         let selected = index == self.selected;
         if selected {
-            frame(canvas, r, 0xF010_0010, WHITE, 0xFFA0_A0A0);
+            frame(canvas, r, style::SURFACE, style::ACCENT, style::EDGE);
+            canvas.rect(r[0], r[1], r[0] + 2.0, r[3], style::ACCENT);
         } else {
             tooltip(canvas, r);
         }
@@ -1059,7 +1061,9 @@ impl Launcher {
         } else {
             0xFFE0_E0E0
         };
-        mc(canvas, name, r[0] + 7.0, r[1] + 6.0, 1.0, name_color);
+        let name_width = r[2] - r[0] - 33.0;
+        let title = fit(canvas, name, name_width, 1.0);
+        mc(canvas, &title, r[0] + 7.0, r[1] + 6.0, 1.0, name_color);
         let state = self.state(settings, index);
         let line = match &state {
             Some(State::Online(info)) => format!("{} playing", thousands(info.online)),
@@ -1073,8 +1077,9 @@ impl Launcher {
         };
         let mut x = r[0] + 7.0;
         if r[3] - r[1] <= 30.0 && name != address {
-            x += mc_width(canvas, name, 1.0) + 8.0;
-            mc(canvas, address, x, r[1] + 6.0, 1.0, DARK_GRAY);
+            x += mc_width(canvas, &title, 1.0) + 8.0;
+            let address = fit(canvas, address, r[2] - 22.0 - x, 1.0);
+            mc(canvas, &address, x, r[1] + 6.0, 1.0, DARK_GRAY);
             x = r[0] + 7.0;
         }
         mc(canvas, &line, x, lower, 1.0, GRAY);
@@ -1238,6 +1243,23 @@ fn mc(canvas: &mut Canvas<'_>, text: &str, x: f32, y: f32, size: f32, color: u32
     w * size
 }
 
+/// Fit dynamic labels without shrinking the pixel font or splitting UTF-8.
+fn fit(canvas: &Canvas<'_>, text: &str, width: f32, size: f32) -> String {
+    if mc_width(canvas, text, size) <= width {
+        return text.to_owned();
+    }
+    let suffix = "...";
+    if mc_width(canvas, suffix, size) > width {
+        return String::new();
+    }
+    let mut label = text.to_owned();
+    while !label.is_empty() && mc_width(canvas, &(label.clone() + suffix), size) > width {
+        label.pop();
+    }
+    label.push_str(suffix);
+    label
+}
+
 fn mc_width(canvas: &Canvas<'_>, text: &str, size: f32) -> f32 {
     canvas.res.width(text) as f32 * size
 }
@@ -1260,7 +1282,7 @@ fn vanilla_button(canvas: &mut Canvas<'_>, r: [f32; 4], label: &str, hover: bool
 /// Vanilla's tooltip box (`GuiScreen.drawHoveringText`): near-black violet
 /// with a purple border fading down.
 fn tooltip(canvas: &mut Canvas<'_>, r: [f32; 4]) {
-    frame(canvas, r, 0xF010_0010, 0x5050_00FF, 0x5028_007F);
+    frame(canvas, r, style::BASE, style::EDGE, style::EDGE);
 }
 
 fn frame(canvas: &mut Canvas<'_>, [x0, y0, x1, y1]: [f32; 4], fill: u32, top: u32, bottom: u32) {

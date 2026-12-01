@@ -18,8 +18,10 @@ BIN=${BIN:-$TARGET/horizon-189-client}
 TRACE=${TRACE:-$TARGET/horizon-189-trace}
 PORT=${PORT:-25572}
 OUT=$DIR/watchdog
+# Anchor to the player's first absolute pose, not recording startup latency.
+ANCHOR=$(python3 "${0:A:h}/bob_watchdog_anchor.py" "$DIR/session.bin") || exit 1
 "$TRACE" serve --listen 127.0.0.1:$PORT --trace $DIR/session.bin --until 14000 \
-  --crowd 24 --crowd-at 2600 --seed 2 --sparring --log $OUT.client.bin > $OUT.serve.log 2>&1 &
+  --crowd 24 --crowd-at "$ANCHOR" --seed 2 --sparring --log $OUT.client.bin > $OUT.serve.log 2>&1 &
 SERVE=$!
 sleep 0.5
 "$BIN" --offline --username NativeBench --server 127.0.0.1 --port $PORT --watchdog > $OUT.log 2>&1

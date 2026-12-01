@@ -1,4 +1,5 @@
 {
+  "horizon.options.windowSize": "Window Size",
   "horizon.pvp.fps": "%s FPS",
   "horizon.pvp.cps": "%s / %s CPS",
   "horizon.connection.lost": "Connection lost",

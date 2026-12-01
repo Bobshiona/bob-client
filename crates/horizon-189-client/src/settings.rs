@@ -185,6 +185,8 @@ pub struct Video {
     pub gui_scale: u32,
     pub view_bobbing: bool,
     pub fullscreen: bool,
+    /// Requested window dimensions in logical pixels, independent of fullscreen.
+    pub window_size: [u32; 2],
     /// Vanilla's Graphics: Fancy (default) or Fast. Fast draws leaves as opaque
     /// cubes, which removes most of their GPU cost.
     pub fancy_graphics: bool,
@@ -212,6 +214,7 @@ impl Default for Video {
             gui_scale: 0,
             view_bobbing: true,
             fullscreen: false,
+            window_size: [960, 600],
             fancy_graphics: true,
             render_scale: 100,
             particles: 0,
@@ -241,17 +244,61 @@ impl Default for Toggles {
             fps_limit: 0,
             scoreboard_numbers: true,
             advanced_tooltips: false,
-            vanilla_menu: false,
+            vanilla_menu: true,
             crosshair: 0,
             outline: 0,
         }
     }
 }
 
+/// Menu appearance only; switching presets never changes mod configuration.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum MenuPreset {
+    #[default]
+    Competitive,
+    Bob,
+}
+
+impl MenuPreset {
+    pub fn key(self) -> &'static str {
+        match self {
+            Self::Competitive => "competitive",
+            Self::Bob => "bob",
+        }
+    }
+}
+
+const MAX_FAVORITE_MODS: usize = 64;
+const MAX_MOD_ID_LENGTH: usize = 40;
+
+fn valid_mod_id(id: &str) -> bool {
+    !id.is_empty()
+        && id.len() <= MAX_MOD_ID_LENGTH
+        && id
+            .bytes()
+            .all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || b == b'_')
+}
+
+fn favorite_mods<'a>(ids: impl Iterator<Item = &'a str>) -> Vec<String> {
+    let mut favorites = Vec::new();
+    for id in ids.filter(|id| valid_mod_id(id)) {
+        if !favorites.iter().any(|favorite| favorite == id) {
+            favorites.push(id.to_owned());
+            if favorites.len() == MAX_FAVORITE_MODS {
+                break;
+            }
+        }
+    }
+    favorites
+}
+
 #[derive(Clone, Debug, PartialEq)]
 pub struct Settings {
     pub hud: [Hud; 7],
     pub toggles: Toggles,
+    /// Stable mod IDs in favorite order, such as `hud_fps` or `toggle_sprint`.
+    pub favorite_mods: Vec<String>,
+    pub menu_preset: MenuPreset,
     /// The launcher's server list: shown name and `host[:port]`.
     pub servers: Vec<(String, String)>,
     pub video: Video,
@@ -284,6 +331,8 @@ impl Default for Settings {
         Self {
             hud: HudKind::ALL.map(HudKind::default_hud),
             toggles: Toggles::default(),
+            favorite_mods: Vec::new(),
+            menu_preset: MenuPreset::default(),
             servers: default_servers(),
             resource_packs: Vec::new(),
             sound: [1.0; 9],
@@ -311,6 +360,26 @@ fn unit(value: Option<&Value>, default: f32) -> f32 {
 }
 
 impl Settings {
+    pub fn is_favorite(&self, id: &str) -> bool {
+        valid_mod_id(id) && self.favorite_mods.iter().any(|favorite| favorite == id)
+    }
+
+    /// Toggle a stable mod ID, returning whether the favorites changed.
+    /// Invalid IDs and additions beyond the 64-favorite limit are ignored.
+    pub fn toggle_favorite(&mut self, id: &str) -> bool {
+        if !valid_mod_id(id) {
+            return false;
+        }
+        if self.is_favorite(id) {
+            self.favorite_mods.retain(|favorite| favorite != id);
+        } else if self.favorite_mods.len() < MAX_FAVORITE_MODS {
+            self.favorite_mods.push(id.to_owned());
+        } else {
+            return false;
+        }
+        true
+    }
+
     pub fn hud(&self, kind: HudKind) -> Hud {
         self.hud[kind.index()]
     }
@@ -333,6 +402,13 @@ impl Settings {
         let mut settings = Self::default();
         let Ok(Value::Object(root)) = serde_json::from_str::<Value>(text) else {
             return settings;
+        };
+        if let Some(Value::Array(ids)) = root.get("favorite_mods") {
+            settings.favorite_mods = favorite_mods(ids.iter().filter_map(Value::as_str));
+        }
+        settings.menu_preset = match root.get("menu_preset").and_then(Value::as_str) {
+            Some("bob") => MenuPreset::Bob,
+            _ => MenuPreset::Competitive,
         };
         if let Some(Value::Object(huds)) = root.get("hud") {
             for kind in HudKind::ALL {
@@ -436,6 +512,27 @@ impl Settings {
                 gui_scale: number("gui_scale").map_or(d.gui_scale, |n| n.clamp(0.0, 4.0) as u32),
                 view_bobbing: flag("view_bobbing", d.view_bobbing),
                 fullscreen: flag("fullscreen", d.fullscreen),
+                window_size: v
+                    .get("window_size")
+                    .and_then(Value::as_array)
+                    .filter(|pair| pair.len() == 2)
+                    .and_then(|pair| {
+                        let dimension = |value: &Value, min: i64, max: i64| {
+                            value
+                                .as_i64()
+                                .map(|n| n.clamp(min, max) as u32)
+                                .or_else(|| {
+                                    value
+                                        .as_u64()
+                                        .map(|n| n.clamp(min as u64, max as u64) as u32)
+                                })
+                        };
+                        Some([
+                            dimension(&pair[0], 640, 3840)?,
+                            dimension(&pair[1], 480, 2160)?,
+                        ])
+                    })
+                    .unwrap_or(d.window_size),
                 fancy_graphics: flag("fancy_graphics", d.fancy_graphics),
                 render_scale: number("render_scale")
                     .map_or(d.render_scale, crate::upscale::percent),
@@ -466,7 +563,8 @@ impl Settings {
                     .map_or(d.fps_limit, |v| u32::try_from(v).unwrap_or(u32::MAX)),
                 scoreboard_numbers: flag("scoreboard_numbers", d.scoreboard_numbers),
                 advanced_tooltips: flag("advanced_tooltips", d.advanced_tooltips),
-                vanilla_menu: flag("vanilla_menu", d.vanilla_menu),
+                // Migrate the retired alternate ESC menu, including explicit false.
+                vanilla_menu: true,
                 crosshair: t
                     .get("crosshair")
                     .and_then(Value::as_u64)
@@ -499,6 +597,8 @@ impl Settings {
             .collect();
         let root = json!({
             "version": 1,
+            "favorite_mods": favorite_mods(self.favorite_mods.iter().map(String::as_str)),
+            "menu_preset": self.menu_preset.key(),
             "hud": Value::Object(huds),
             "servers": servers,
             "resource_packs": self.resource_packs,
@@ -533,6 +633,7 @@ impl Settings {
                 "gui_scale": self.video.gui_scale,
                 "view_bobbing": self.video.view_bobbing,
                 "fullscreen": self.video.fullscreen,
+                "window_size": self.video.window_size,
                 "fancy_graphics": self.video.fancy_graphics,
                 "particles": self.video.particles,
                 "gamma": self.video.gamma,
@@ -580,6 +681,195 @@ impl Settings {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn retired_menu_style_always_loads_vanilla() {
+        assert!(Settings::default().toggles.vanilla_menu);
+        for text in [
+            "{}",
+            r#"{"toggles":{"vanilla_menu":false,"toggle_sprint":true}}"#,
+            r#"{"toggles":{"vanilla_menu":true}}"#,
+            r#"{"toggles":{"vanilla_menu":"bad"}}"#,
+        ] {
+            let settings = Settings::parse(text);
+            assert!(settings.toggles.vanilla_menu);
+            assert!(Settings::parse(&settings.to_json()).toggles.vanilla_menu);
+        }
+        assert!(
+            Settings::parse(r#"{"toggles":{"vanilla_menu":false,"toggle_sprint":true}}"#)
+                .toggles
+                .toggle_sprint
+        );
+    }
+
+    #[test]
+    fn window_size_round_trips_clamps_and_rejects_malformed_pairs() {
+        let mut settings = Settings::default();
+        settings.video.window_size = [1600, 900];
+        let saved = settings.to_json();
+        let json: Value = serde_json::from_str(&saved).unwrap();
+        assert_eq!(json["video"]["window_size"], json!([1600, 900]));
+        assert_eq!(Settings::parse(&saved).video.window_size, [1600, 900]);
+        for (pair, expected) in [
+            (json!([1, 9999]), [640, 2160]),
+            (json!([9999, 1]), [3840, 480]),
+            (json!([-1, -2]), [640, 480]),
+            (json!([u64::MAX, u64::MAX]), [3840, 2160]),
+            (json!([640, 480]), [640, 480]),
+            (json!([3840, 2160]), [3840, 2160]),
+        ] {
+            assert_eq!(
+                Settings::parse(&json!({"video":{"window_size":pair}}).to_string())
+                    .video
+                    .window_size,
+                expected
+            );
+        }
+        for pair in [
+            json!(null),
+            json!("960x600"),
+            json!([]),
+            json!([960]),
+            json!([960, 600, 1]),
+            json!(["960", 600]),
+            json!([960, false]),
+            json!([960.5, 600]),
+        ] {
+            assert_eq!(
+                Settings::parse(&json!({"video":{"window_size":pair}}).to_string())
+                    .video
+                    .window_size,
+                [960, 600]
+            );
+        }
+        assert_eq!(Settings::parse("{}").video.window_size, [960, 600]);
+    }
+
+    #[test]
+    fn favorites_and_menu_presets_round_trip() {
+        let mut settings = Settings::default();
+        assert!(settings.toggle_favorite("hud_fps"));
+        assert!(settings.toggle_favorite("toggle_sprint"));
+        for (preset, key) in [
+            (MenuPreset::Competitive, "competitive"),
+            (MenuPreset::Bob, "bob"),
+        ] {
+            settings.menu_preset = preset;
+            let saved = settings.to_json();
+            let json: Value = serde_json::from_str(&saved).unwrap();
+            assert_eq!(json["menu_preset"], key);
+            assert_eq!(json["favorite_mods"], json!(["hud_fps", "toggle_sprint"]));
+            assert_eq!(Settings::parse(&saved), settings);
+        }
+    }
+
+    #[test]
+    fn favorites_ignore_invalid_ids_and_duplicates_before_applying_bounds() {
+        let longest = "a".repeat(40);
+        let too_long = "a".repeat(41);
+        let mut ids = vec![
+            json!("hud_fps"),
+            json!(""),
+            json!("HUD_fps"),
+            json!("has space"),
+            json!("bad-id"),
+            json!("é"),
+            json!("bad.id"),
+            json!("bad/id"),
+            json!(too_long),
+            json!(null),
+            json!(42),
+            json!({}),
+            json!("hud_fps"),
+            json!(longest),
+            json!("toggle_sprint"),
+        ];
+        ids.extend((0..70).flat_map(|i| {
+            let id = json!(format!("mod_{i}"));
+            [id.clone(), id]
+        }));
+        let settings = Settings::parse(&json!({"favorite_mods": ids}).to_string());
+        let expected: Vec<String> = ["hud_fps".to_owned(), longest, "toggle_sprint".to_owned()]
+            .into_iter()
+            .chain((0..61).map(|i| format!("mod_{i}")))
+            .collect();
+        assert_eq!(settings.favorite_mods, expected);
+        assert_eq!(Settings::parse(&settings.to_json()).favorite_mods, expected);
+
+        // The public vector is also sanitized when persisted.
+        let direct = Settings {
+            favorite_mods: ids
+                .iter()
+                .filter_map(Value::as_str)
+                .map(str::to_owned)
+                .collect(),
+            ..Default::default()
+        };
+        assert_eq!(Settings::parse(&direct.to_json()).favorite_mods, expected);
+    }
+
+    #[test]
+    fn removing_favorites_preserves_order_and_frees_capacity() {
+        let mut settings = Settings::default();
+        for i in 0..64 {
+            assert!(settings.toggle_favorite(&format!("mod_{i}")));
+        }
+        let full = settings.favorite_mods.clone();
+        assert!(!settings.toggle_favorite("overflow"));
+        for invalid in ["", "Upper", "two words", "bad-id", "é", &"a".repeat(41)] {
+            assert!(!settings.toggle_favorite(invalid));
+            assert!(!settings.is_favorite(invalid));
+        }
+        assert_eq!(settings.favorite_mods, full);
+        assert!(settings.is_favorite("mod_1"));
+        assert!(settings.toggle_favorite("mod_1"));
+        assert!(!settings.is_favorite("mod_1"));
+        let expected: Vec<String> = (0..64)
+            .filter(|&i| i != 1)
+            .map(|i| format!("mod_{i}"))
+            .collect();
+        assert_eq!(settings.favorite_mods, expected);
+        assert!(settings.toggle_favorite("mod_1"));
+        assert_eq!(
+            settings.favorite_mods.last().map(String::as_str),
+            Some("mod_1")
+        );
+        assert_eq!(Settings::parse(&settings.to_json()), settings);
+    }
+
+    #[test]
+    fn menu_presets_leave_mod_configuration_untouched() {
+        let mut settings = Settings::default();
+        settings.hud_mut(HudKind::Fps).enabled = false;
+        settings.hud_mut(HudKind::Cps).x = 0.42;
+        settings.toggles.toggle_sprint = true;
+        settings.toggles.fullbright = true;
+        settings.toggles.crosshair = 2;
+        assert!(settings.toggle_favorite("toggle_sprint"));
+        let original = settings.clone();
+        settings.menu_preset = MenuPreset::Bob;
+        let mut parsed = Settings::parse(&settings.to_json());
+        assert_eq!(parsed.menu_preset, MenuPreset::Bob);
+        parsed.menu_preset = MenuPreset::Competitive;
+        assert_eq!(parsed, original);
+        assert_eq!(Settings::parse(&parsed.to_json()), original);
+    }
+
+    #[test]
+    fn old_or_malformed_menu_settings_keep_current_defaults() {
+        for text in [
+            "{}",
+            r#"{"favorite_mods":null,"menu_preset":"unknown"}"#,
+            r#"{"favorite_mods":"hud_fps","menu_preset":"Bob"}"#,
+            r#"{"favorite_mods":{},"menu_preset":42}"#,
+        ] {
+            assert_eq!(Settings::parse(text), Settings::default());
+        }
+        let old = Settings::parse(r#"{"toggles":{"toggle_sprint":true}}"#);
+        assert!(old.toggles.toggle_sprint);
+        assert!(old.favorite_mods.is_empty());
+        assert_eq!(old.menu_preset, MenuPreset::Competitive);
+    }
 
     #[test]
     fn toggle_sneak_is_gone_and_old_files_still_load() {
