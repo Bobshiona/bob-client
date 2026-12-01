@@ -3,7 +3,6 @@
 //! the HUD layout editor where cards are dragged into place. The open
 //! category carries the ember brackets; switches are monochrome.
 use crate::{
-    glass::Panel,
     settings::{CROSSHAIRS, HudKind, Settings},
     style,
     sysfont::Weight,
@@ -659,21 +658,10 @@ impl Menu {
         let hover = |r: [f32; 4]| self.open && inside(r, mouse);
         style::panel(canvas, g.sheet, c(style::SURFACE), c(style::EDGE));
         let t = style::hairline(canvas);
-        // Header: the mark, the title, and the search field.
-        let mark = [x0 + PAD, y0 + 10.0, x0 + PAD + 16.0, y0 + 26.0];
-        style::brackets(canvas, mark, c(style::TEXT));
-        let hw = canvas.system_width("H", 9.0, Weight::Semibold);
+        // Keep the title compact: the controls, not a slogan, lead the sheet.
         canvas.system_text(
-            "H",
-            (mark[0] + mark[2] - hw) / 2.0,
-            mark[1] + 3.5,
-            9.0,
-            Weight::Semibold,
-            c(style::TEXT),
-        );
-        canvas.system_text(
-            "Mods",
-            mark[2] + 10.0,
+            "Bob Mods",
+            x0 + PAD,
             y0 + 13.0,
             TITLE,
             Weight::Semibold,
@@ -872,28 +860,28 @@ fn flat_button(
     );
 }
 
-/// The glass sheets' body size, for the pause and options sheets' buttons.
-const GLASS_BODY: f32 = 7.5;
+/// Body size for the alternate pause/options controls.
+const CONTROL_BODY: f32 = 7.5;
 
-/// An iOS-style switch: a pill track and a white knob; `on` slides from 0
-/// (off) to 1 (on), blending the track from grey to green.
+/// A flat track with a sliding square thumb, sharing Bob's state colours.
 pub(crate) fn switch(canvas: &mut Canvas<'_>, x: f32, y: f32, on: f32, opacity: f32) {
-    let mut track = Panel::new(x, y, x + 18.0, y + 11.0);
-    track.radius = 5.5;
-    track.shadow = 0.0;
-    track.highlight = 0.3;
-    let (off, lit) = ([0.42, 0.44, 0.50, 0.70], [0.20, 0.78, 0.35, 0.92]);
-    track.tint = std::array::from_fn(|i: usize| off[i] + (lit[i] - off[i]) * on);
-    track.opacity = opacity;
-    canvas.glass(track);
+    let on = on.clamp(0.0, 1.0);
+    let c = |colour| fade(colour, opacity);
+    style::panel(
+        canvas,
+        [x, y, x + 18.0, y + 11.0],
+        c(style::BASE),
+        c(style::EDGE),
+    );
+    canvas.rect(
+        x + 1.0,
+        y + 1.0,
+        x + 17.0,
+        y + 10.0,
+        fade(style::ACCENT, opacity * on),
+    );
     let kx = x + 1.0 + 7.0 * on;
-    let mut knob = Panel::new(kx, y + 1.0, kx + 9.0, y + 10.0);
-    knob.radius = 4.5;
-    knob.shadow = 0.2;
-    knob.highlight = 0.2;
-    knob.tint = [1.0, 1.0, 1.0, 0.96];
-    knob.opacity = opacity;
-    canvas.glass(knob);
+    canvas.rect(kx, y + 1.0, kx + 9.0, y + 10.0, c(style::TEXT));
 }
 
 pub(crate) fn button(
@@ -904,25 +892,23 @@ pub(crate) fn button(
     primary: bool,
     opacity: f32,
 ) {
-    let mut panel = Panel::new(rect[0], rect[1], rect[2], rect[3]);
-    panel.radius = 10.0;
-    panel.shadow = 0.15;
-    panel.tint = match (primary, hover) {
-        (true, false) => [0.04, 0.47, 1.0, 0.85],
-        (true, true) => [0.20, 0.58, 1.0, 0.90],
-        (false, false) => [0.20, 0.22, 0.27, 0.45],
-        (false, true) => [0.32, 0.35, 0.42, 0.50],
+    let fill = if primary {
+        style::ACCENT
+    } else if hover {
+        style::HOVER
+    } else {
+        style::CARD
     };
-    panel.opacity = opacity;
-    canvas.glass(panel);
-    let w = canvas.system_width(label, GLASS_BODY, Weight::Semibold);
+    let edge = if hover { style::TEXT } else { style::EDGE };
+    style::panel(canvas, rect, fade(fill, opacity), fade(edge, opacity));
+    let w = canvas.system_width(label, CONTROL_BODY, Weight::Semibold);
     canvas.system_text(
         label,
         (rect[0] + (rect[2] - rect[0] - w) / 2.0).floor(),
-        rect[1] + (rect[3] - rect[1] - GLASS_BODY) / 2.0,
-        GLASS_BODY,
+        rect[1] + (rect[3] - rect[1] - CONTROL_BODY) / 2.0,
+        CONTROL_BODY,
         Weight::Semibold,
-        fade(0xFFFF_FFFF, opacity),
+        fade(if primary { style::BASE } else { style::TEXT }, opacity),
     );
 }
 

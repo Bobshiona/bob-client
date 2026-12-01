@@ -3566,3 +3566,28 @@ window/display sizing, Controls and Resource Packs. Keep the launcher identity b
 more playful; fix boot typography/spacing/clipping. Earlier Apple/glass proposals are rejected.
 A standalone interactive review concept is saved outside git in the November 30 validation
 directory; it has not been opened on the owner's screen. No redesign has been shipped yet.
+
+## 113. Native Bob UI groundwork and competitor research (local draft)
+
+Owner rejected the first HTML mockup and explicitly requested Anti-AI-Slop, Antialgorithm,
+and useful interaction patterns from other PvP clients. Published skill sources were read;
+the selected versions and researched client workflows are recorded in docs/pvp-ui-research.md.
+No downloaded scripts were executed. The launcher is already Rust in launcher.rs and uses
+the native Canvas/Metal renderer; a browser/WebView implementation is not authorized.
+
+Official Badlion documentation supports search/categories, favorites, mod settings and HUD
+position/scale editing. Lunar documents favorite pinning. These are design references, not a
+claim to have measured which client or feature is most loved. The revised direction makes
+the actual in-world HUD the editing canvas, with a compact mod drawer and selected settings.
+Preserve the live arena launcher instead of replacing it with a generic dashboard.
+
+Native source groundwork removes the leftover H monogram, replaces the iOS glass switch/button
+helpers with flat Canvas primitives, and applies charcoal/orange/cream shared style tokens.
+All 231 non-ignored client tests and strict default Clippy pass; 13 tests remain ignored.
+This is not the completed redesign: favorites persistence, selected-mod settings, unified HUD
+editing, both presets, full vanilla ESC coverage and boot formatting still need implementation.
+No new rendering captures, performance gate, app installation or push was performed.
+
+Next implementation targets: menu.rs and settings.rs for persistent favorites and distinct
+toggle/settings hit regions; use existing HUD editing state rather than a duplicate editor.
+Keep the Minemen camera fix pending live validation and preserve the no-mouse/screen constraint.

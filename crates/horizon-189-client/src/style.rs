@@ -5,23 +5,23 @@
 use crate::ui::Canvas;
 
 /// The window behind everything.
-pub const BASE: u32 = 0xFF0D_0E11;
+pub const BASE: u32 = 0xFF17_1816;
 /// Sidebars and sheets.
-pub const SURFACE: u32 = 0xFF14_161A;
+pub const SURFACE: u32 = 0xFF22_231F;
 /// Cards and rows on a surface.
-pub const CARD: u32 = 0xFF1A_1D22;
+pub const CARD: u32 = 0xFF2A_2B25;
 /// A card under the pointer.
-pub const HOVER: u32 = 0xFF22_262C;
+pub const HOVER: u32 = 0xFF33_342C;
 /// Hairline edges and dividers.
-pub const EDGE: u32 = 0xFF2C_3038;
-pub const TEXT: u32 = 0xFFEC_EEF2;
-pub const MUTED: u32 = 0xFF8C_93A0;
+pub const EDGE: u32 = 0xFF45_463B;
+pub const TEXT: u32 = 0xFFF4_E9D6;
+pub const MUTED: u32 = 0xFFB8_B2A5;
 /// Ember: the one accent.
-pub const ACCENT: u32 = 0xFFFF_5A1F;
+pub const ACCENT: u32 = 0xFFDD_743D;
 /// HUD cards: graphite at 66% so the world reads through without blur.
-pub const HUD: u32 = 0xA80D_0E11;
+pub const HUD: u32 = 0xA817_1816;
 /// A pressed key on the HUD.
-pub const HUD_DOWN: u32 = 0xE6EC_EEF2;
+pub const HUD_DOWN: u32 = 0xE6F4_E9D6;
 
 /// One physical pixel in GUI pixels.
 pub fn hairline(canvas: &Canvas<'_>) -> f32 {
@@ -79,8 +79,8 @@ mod tests {
 
     #[test]
     fn fade_scales_only_the_alpha() {
-        assert_eq!(fade(ACCENT, 0.5), 0x80FF_5A1F);
+        assert_eq!(fade(ACCENT, 0.5), 0x80DD_743D);
         assert_eq!(fade(HUD, 1.0), HUD);
-        assert_eq!(fade(TEXT, 0.0), 0x00EC_EEF2);
+        assert_eq!(fade(TEXT, 0.0), 0x00F4_E9D6);
     }
 }

@@ -23,9 +23,11 @@ November 30 interview, superseding the earlier Apple/glass proposals.
   presentation changes without silently enabling/disabling gameplay settings.
 - Keep unsupported vanilla controls in their standard positions and visibly disabled
   until implemented. Full functional coverage remains the goal.
-- A standalone interactive concept is saved in the private November 30 validation directory.
-  It supports preset switching, search/categories, card/settings selection and boot preview.
-  It is a review artifact, not a shipped browser/WebView UI.
+- The first standalone HTML concept was rejected as generic. Do not use it as an approved
+  build target. The revised native direction and competitor research are in pvp-ui-research.md.
+- The launcher and in-game menu must remain Rust + Metal, with no shipping browser/WebView UI.
+- Apply Anti-AI-Slop and Antialgorithm during development. The owner's selected palette and
+  both presets remain constraints; creativity must come from the game workflow, not slogans.
 
 ## Execution order
 
