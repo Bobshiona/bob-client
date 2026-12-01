@@ -1,6 +1,7 @@
 //! Native Right Shift mod drawer: warm charcoal, orange and cream. Favorites,
 //! search and quick actions share a compact inventory; card bodies open real
 //! settings, with the actual HUD visible behind them and a drag editor.
+use crate::workshop_art as art;
 use crate::{
     settings::{CROSSHAIRS, HudKind, MenuPreset, Settings},
     style,
@@ -316,24 +317,44 @@ fn shown(category: Category, query: &str, settings: &Settings) -> Vec<Entry> {
 #[derive(Debug, PartialEq)]
 pub struct Geometry {
     pub sheet: [f32; 4],
+    /// The icon column's grass block: back to every mod.
+    pub home: [f32; 4],
     pub search: [f32; 4],
     pub presets: [(MenuPreset, [f32; 4]); 2],
+    /// The category tabs.
     pub rail: Vec<(Category, [f32; 4])>,
+    /// The purple rule under the tabs.
+    pub rule: f32,
     pub content: [f32; 4],
     pub cards: Vec<(Entry, [f32; 4])>,
     pub rows: usize,
     pub visible: usize,
+    /// The live HUD preview, when the sheet is wide enough for it.
+    pub preview: Option<[f32; 4]>,
     pub edit: [f32; 4],
     pub packs: [f32; 4],
     pub done: [f32; 4],
 }
 
-const RAIL_W: f32 = 72.0;
-const HEADER: f32 = 58.0;
-const FOOTER: f32 = 32.0;
+const NAV_W: f32 = 30.0;
+const HEADER: f32 = 42.0;
+const FOOTER: f32 = 28.0;
 const PAD: f32 = 8.0;
-const GAP: f32 = 4.0;
-const BUTTON_W: f32 = 72.0;
+const GAP: f32 = 6.0;
+const TAB_H: f32 = 20.0;
+const TAB_GAP: f32 = 3.0;
+
+/// Tab widths for their titles at `BODY` with room to breathe.
+fn tab_width(category: Category) -> f32 {
+    match category {
+        Category::All => 24.0,
+        Category::Favorites => 50.0,
+        Category::Hud => 28.0,
+        Category::Gameplay => 50.0,
+        Category::Visual => 38.0,
+        Category::General => 42.0,
+    }
+}
 
 pub fn geometry(
     layout: Layout,
@@ -343,35 +364,48 @@ pub fn geometry(
     settings: &Settings,
 ) -> Geometry {
     let bob = settings.menu_preset == MenuPreset::Bob;
-    let width = (layout.width * if bob { 0.72 } else { 0.58 })
-        .clamp(288.0, if bob { 520.0 } else { 420.0 })
-        .min((layout.width - 16.0).max(0.0));
-    let height = (layout.height - 16.0).clamp(208.0, 320.0);
-    let x0 = 8.0;
-    let y0 = ((layout.height - height) / 2.0).floor().max(0.0);
+    let width = (layout.width - 16.0).clamp(0.0, 640.0);
+    let height = (layout.height - 16.0).clamp(0.0, 380.0);
+    let x0 = ((layout.width - width) / 2.0).floor();
+    let y0 = ((layout.height - height) / 2.0).floor();
     let (x1, y1) = (x0 + width, y0 + height);
-    let rail = Category::ALL
+    let preview = (width >= 440.0).then(|| {
+        let w = (width * 0.3).clamp(120.0, 180.0).floor();
+        [x1 - PAD - w, y0 + PAD, x1 - PAD, y1 - FOOTER - 4.0]
+    });
+    let left = x0 + NAV_W + 6.0;
+    let right = preview.map_or(x1 - PAD, |p| p[0] - PAD - 6.0);
+    let home = [x0 + 5.0, y0 + PAD, x0 + NAV_W - 5.0, y0 + PAD + 20.0];
+    let packs = [x0 + 5.0, home[3] + 6.0, x0 + NAV_W - 5.0, home[3] + 26.0];
+    let tabs_y = y0 + HEADER + 2.0;
+    let mut x = left;
+    let rail: Vec<_> = Category::ALL
         .iter()
-        .enumerate()
-        .map(|(i, &c)| {
-            let y = y0 + HEADER + 4.0 + i as f32 * 20.0;
-            (c, [x0 + 4.0, y, x0 + RAIL_W - 4.0, y + 20.0])
+        .map(|&c| {
+            let r = [x, tabs_y, x + tab_width(c), tabs_y + TAB_H];
+            x = r[2] + TAB_GAP;
+            (c, r)
         })
         .collect();
-    let content = [
-        x0 + RAIL_W + PAD,
-        y0 + HEADER + PAD,
-        x1 - PAD - 4.0,
-        y1 - FOOTER - PAD,
-    ];
-    let cw = content[2] - content[0];
-    let columns = (((cw + GAP) / (180.0 + GAP)).floor() as usize).clamp(1, 2);
-    let card_w = (cw - GAP * (columns - 1) as f32) / columns as f32;
-    let card_h = if settings.menu_preset == MenuPreset::Bob {
-        44.0
+    // Beside the tabs when there is room, as the workshop draws it;
+    // otherwise in the header, right of the title.
+    let search = if right - x - 5.0 >= 80.0 {
+        [x + 5.0, tabs_y, right, tabs_y + TAB_H]
     } else {
-        32.0
+        [left + 120.0, y0 + PAD + 2.0, right, y0 + PAD + 22.0]
     };
+    let rule = tabs_y + TAB_H + 5.0;
+    let content = [left, rule + 6.0, right, y1 - FOOTER - 4.0];
+    let cw = content[2] - content[0];
+    // Illustrated cards give up some picture on short screens so two rows fit.
+    let tall = if content[3] - content[1] >= 200.0 {
+        64.0
+    } else {
+        54.0
+    };
+    let (min_w, card_h) = if bob { (100.0, tall) } else { (140.0, 30.0) };
+    let columns = (((cw + GAP) / (min_w + GAP)).floor() as usize).clamp(1, 3);
+    let card_w = ((cw - GAP * (columns - 1) as f32) / columns as f32).floor();
     let list = shown(category, query, settings);
     let rows = list.len().div_ceil(columns);
     let visible = (((content[3] - content[1] + GAP) / (card_h + GAP)).floor() as usize).max(1);
@@ -387,37 +421,85 @@ pub fn geometry(
             Some((entry, [x, y, x + card_w, y + card_h]))
         })
         .collect();
-    let by = y1 - FOOTER + 6.0;
-    let button = |x: f32| [x, by, x + BUTTON_W, by + 20.0];
+    let by = y1 - FOOTER + 2.0;
+    let presets = [
+        (MenuPreset::Competitive, [left, by, left + 70.0, by + 20.0]),
+        (MenuPreset::Bob, [left + 74.0, by, left + 114.0, by + 20.0]),
+    ];
+    let (edit, done) = match preview {
+        Some(p) => (
+            [p[0], by, p[2], by + 20.0],
+            [right - 48.0, by, right, by + 20.0],
+        ),
+        None => {
+            let edit = [right - 92.0, by, right, by + 20.0];
+            (edit, [edit[0] - 52.0, by, edit[0] - 4.0, by + 20.0])
+        }
+    };
     Geometry {
         sheet: [x0, y0, x1, y1],
-        search: [x0 + PAD, y0 + 32.0, x1 - PAD, y0 + 52.0],
-        presets: [
-            (
-                MenuPreset::Competitive,
-                [x1 - PAD - 126.0, y0 + 6.0, x1 - PAD - 48.0, y0 + 26.0],
-            ),
-            (
-                MenuPreset::Bob,
-                [x1 - PAD - 44.0, y0 + 6.0, x1 - PAD, y0 + 26.0],
-            ),
-        ],
+        home,
+        search,
+        presets,
         rail,
+        rule,
         content,
         cards,
         rows,
         visible,
-        edit: button(x0 + PAD),
-        packs: button(x0 + PAD + BUTTON_W + GAP),
-        done: button(x1 - PAD - BUTTON_W),
+        preview,
+        edit,
+        packs,
+        done,
     }
 }
 
-/// Body, favorite and quick-action regions never overlap.
+/// Body, favorite and quick-action regions never overlap. Tall cards put
+/// the star in the top corner and the switch in the bottom one.
 fn card_controls(r: [f32; 4]) -> ([f32; 4], [f32; 4], [f32; 4]) {
-    let favorite = [r[2] - 58.0, r[1], r[2] - 34.0, r[3]];
-    let action = [r[2] - 34.0, r[1], r[2], r[3]];
-    ([r[0], r[1], favorite[0], r[3]], favorite, action)
+    if r[3] - r[1] >= 44.0 {
+        let favorite = [r[2] - 24.0, r[1], r[2], r[1] + 20.0];
+        let action = [r[2] - 34.0, r[3] - 20.0, r[2], r[3]];
+        ([r[0], r[1], r[2] - 34.0, r[3]], favorite, action)
+    } else {
+        let favorite = [r[2] - 58.0, r[1], r[2] - 34.0, r[3]];
+        let action = [r[2] - 34.0, r[1], r[2], r[3]];
+        ([r[0], r[1], favorite[0], r[3]], favorite, action)
+    }
+}
+
+/// The workshop illustration for a card.
+fn icon_of(entry: Entry) -> art::Icon {
+    use art::Icon;
+    match entry {
+        Entry::Hud(HudKind::Keystrokes) => Icon::Keys,
+        Entry::Hud(HudKind::Cps) | Entry::RawInput => Icon::Mouse,
+        Entry::Hud(HudKind::Fps) | Entry::FpsLimit => Icon::Fps,
+        Entry::Hud(HudKind::Armor) => Icon::Armor,
+        Entry::Hud(HudKind::Potions) => Icon::Potions,
+        Entry::Hud(HudKind::Coordinates) | Entry::KeepChunks | Entry::BlockOutline => Icon::Cube,
+        Entry::Hud(HudKind::Ping) | Entry::MetalHud | Entry::Zoom | Entry::SmoothZoom => {
+            Icon::Monitor
+        }
+        Entry::ToggleSprint | Entry::DynamicFov => Icon::Sprint,
+        Entry::Fullbright | Entry::Brightness | Entry::Particles => Icon::Brush,
+        Entry::Mipmaps | Entry::Clouds => Icon::Layers,
+        Entry::ScoreboardNumbers => Icon::Sliders,
+        Entry::Crosshair => Icon::Gear,
+    }
+}
+
+/// Short labels for the HUD preview's boxes.
+fn hud_label(kind: HudKind) -> &'static str {
+    match kind {
+        HudKind::Keystrokes => "WASD",
+        HudKind::Cps => "CPS",
+        HudKind::Fps => "FPS",
+        HudKind::Armor => "Armor",
+        HudKind::Potions => "Potions",
+        HudKind::Coordinates => "XYZ",
+        HudKind::Ping => "Ping",
+    }
 }
 
 struct Detail {
@@ -526,49 +608,7 @@ impl Menu {
     }
 
     pub fn geometry(&self, layout: Layout, settings: &Settings) -> Geometry {
-        let mut g = geometry(layout, self.category, &self.query, self.scroll, settings);
-        // On a 320-wide GUI, reserve enough canvas for the default HUD
-        // widget instead of letting the settings drawer cover its value.
-        if self.selected_hud().is_some() && layout.width < 400.0 {
-            let shrink = (g.sheet[2] - g.sheet[0] - 240.0).max(0.0);
-            g.sheet[2] -= shrink;
-            g.content[2] -= shrink;
-            g.search[2] -= shrink;
-            for (_, r) in &mut g.presets {
-                r[0] -= shrink;
-                r[2] -= shrink;
-            }
-            g.done[0] -= shrink;
-            g.done[2] -= shrink;
-        }
-        // Put settings opposite a selected left-side HUD widget so its real
-        // position and scale remain visible while changing it.
-        if self
-            .selected_hud()
-            .is_some_and(|kind| settings.hud(kind).x < 0.5)
-        {
-            let dx = (layout.width - g.sheet[2] - 8.0).max(0.0);
-            let shift = |r: &mut [f32; 4]| {
-                r[0] += dx;
-                r[2] += dx;
-            };
-            shift(&mut g.sheet);
-            shift(&mut g.search);
-            shift(&mut g.content);
-            shift(&mut g.edit);
-            shift(&mut g.packs);
-            shift(&mut g.done);
-            for (_, r) in &mut g.presets {
-                shift(r);
-            }
-            for (_, r) in &mut g.rail {
-                shift(r);
-            }
-            for (_, r) in &mut g.cards {
-                shift(r);
-            }
-        }
-        g
+        geometry(layout, self.category, &self.query, self.scroll, settings)
     }
 
     /// Advance the open/close and switch animations by `dt` seconds.
@@ -768,7 +808,14 @@ impl Menu {
             self.scroll = 0;
             return Click::Back;
         }
-        if inside(g.edit, mouse) {
+        if inside(g.home, mouse) {
+            self.category = Category::All;
+            self.selected = None;
+            self.query.clear();
+            self.scroll = 0;
+            return Click::Back;
+        }
+        if inside(g.edit, mouse) || g.preview.is_some_and(|p| inside(p, mouse)) {
             self.open = false;
             self.editing = true;
             return Click::EditHud;
@@ -812,19 +859,25 @@ impl Menu {
         self.drag.take().is_some()
     }
 
-    pub fn draw(&self, canvas: &mut Canvas<'_>, settings: &Settings, mouse: (f32, f32)) {
+    pub fn draw(
+        &self,
+        canvas: &mut Canvas<'_>,
+        settings: &Settings,
+        mouse: (f32, f32),
+        hud: &[(HudKind, [f32; 4])],
+    ) {
         if self.editing {
             let w = canvas.layout.width;
             let label = "Drag to move  ·  Scroll to resize  ·  Right Shift to finish";
-            let hint = [8.0, 6.0, w - 8.0, 26.0];
-            style::panel(canvas, hint, style::SURFACE, style::EDGE);
+            let hint = [8.0, 6.0, w - 8.0, 28.0];
+            art::panel(canvas, hint, art::PAPER, false, 1.0);
             fit_text(
                 canvas,
                 label,
-                inset(hint, 6.0),
+                inset(hint, 8.0),
                 BODY,
-                Weight::Regular,
-                style::TEXT,
+                Weight::Semibold,
+                art::INK,
             );
             return;
         }
@@ -832,259 +885,490 @@ impl Menu {
             return;
         }
         let e = ease(self.shown);
-        let c = |color: u32| style::fade(color, e);
+        let c = |color: u32| fade(color, e);
         let g = self.geometry(canvas.layout, settings);
         let [x0, y0, x1, y1] = g.sheet;
         let hover = |r| self.open && inside(r, mouse);
-        // No blurred backdrop. The world and its actual HUD stay visible.
-        style::panel(canvas, g.sheet, c(style::SURFACE), c(style::EDGE));
-        let bob = settings.menu_preset == MenuPreset::Bob;
-        canvas.rect(
-            x0,
-            y0,
-            x0 + if bob { 4.0 } else { 2.0 },
-            y1,
-            c(style::ACCENT),
-        );
-        fit_text(
-            canvas,
-            "Bob Mods",
-            [x0 + PAD, y0 + 9.0, g.presets[0].1[0] - 8.0, y0 + 25.0],
-            if bob { TITLE + 3.0 } else { TITLE },
+        let (layout_w, layout_h) = (canvas.layout.width, canvas.layout.height);
+        // The world stays in view, dimmed behind the workbench.
+        canvas.rect(0.0, 0.0, layout_w, layout_h, fade(0x7810_0C08, e));
+        art::panel(canvas, g.sheet, art::PAPER, false, e);
+        art::grass(canvas, [x0 + 2.0, y0 - 6.0, x0 + 28.0, y0 + 4.0], e);
+        art::grass(canvas, [x1 - 30.0, y1 - 8.0, x1 - 4.0, y1 + 2.0], e);
+        // The icon column: the grass block is home, the layers are packs.
+        art::button(canvas, g.home, art::LIME, hover(g.home), e);
+        art::icon(canvas, art::Icon::Cube, inset_all(g.home, 2.0), e);
+        art::button(canvas, g.packs, art::PAPER, hover(g.packs), e);
+        art::icon(canvas, art::Icon::Layers, inset_all(g.packs, 3.0), e);
+        let left = g.content[0];
+        let right = g.content[2];
+        let title = "Build your setup.";
+        let title_size = 15.0;
+        canvas.system_text(
+            title,
+            left,
+            y0 + PAD + 1.0,
+            title_size,
             Weight::Semibold,
-            c(style::TEXT),
+            c(art::INK),
         );
-        for (preset, rect) in g.presets {
-            flat_button(
+        let title_end = left + canvas.system_width(title, title_size, Weight::Semibold);
+        canvas.rect(
+            left,
+            y0 + PAD + 21.0,
+            left + 34.0,
+            y0 + PAD + 24.0,
+            c(art::LIME),
+        );
+        let header_search = g.rail.first().is_some_and(|(_, r)| g.search[1] < r[1]);
+        let art_right = if header_search {
+            g.search[0] - 6.0
+        } else {
+            right
+        };
+        if art_right - title_end >= 76.0 {
+            let w = (art_right - title_end - 10.0).min(104.0);
+            art::header_props(
                 canvas,
-                rect,
-                if preset == MenuPreset::Bob {
-                    "Bob"
-                } else {
-                    "Competitive"
-                },
-                hover(rect),
-                settings.menu_preset == preset,
+                [art_right - w, y0 + 4.0, art_right, y0 + HEADER - 2.0],
                 e,
             );
         }
-        style::panel(canvas, g.search, c(style::BASE), c(style::EDGE));
+        for (category, rect) in &g.rail {
+            let active = self.category == *category && self.selected.is_none();
+            art::button(
+                canvas,
+                *rect,
+                if active { art::LIME } else { art::PAPER },
+                hover(*rect),
+                e,
+            );
+            centered_text(canvas, category.title(), *rect, BODY, c(art::INK));
+        }
+        art::panel(canvas, g.search, art::LIGHT, !self.query.is_empty(), e);
+        let typed = !self.query.is_empty() && self.selected.is_none();
         let search = if self.selected.is_some() {
             "Mod settings".to_owned()
-        } else if self.query.is_empty() {
-            "Type to search".to_owned()
-        } else {
+        } else if typed {
             format!("{}|", self.query)
+        } else {
+            "Search mods…".to_owned()
         };
+        magnifier(
+            canvas,
+            g.search[0] + 6.0,
+            (g.search[1] + g.search[3]) / 2.0 - 4.0,
+            e,
+        );
         fit_text(
             canvas,
             &search,
-            inset(g.search, 6.0),
+            [
+                g.search[0] + 18.0,
+                g.search[1],
+                g.search[2] - 6.0,
+                g.search[3],
+            ],
             BODY,
             Weight::Regular,
-            c(style::MUTED),
+            c(if typed { art::INK } else { art::MUTED }),
         );
-        canvas.rect(x0, y0 + HEADER - 1.0, x1, y0 + HEADER, c(style::EDGE));
-        canvas.rect(x0, y1 - FOOTER, x1, y1 - FOOTER + 1.0, c(style::EDGE));
-        for (category, rect) in &g.rail {
-            if self.category == *category || hover(*rect) {
-                canvas.rect(rect[0], rect[1], rect[2], rect[3], c(style::CARD));
-            }
-            if self.category == *category {
-                canvas.rect(
-                    rect[0],
-                    rect[1] + 4.0,
-                    rect[0] + 2.0,
-                    rect[3] - 4.0,
-                    c(style::ACCENT),
-                );
-            }
-            fit_text(
-                canvas,
-                category.title(),
-                inset(*rect, 5.0),
-                BODY,
-                Weight::Semibold,
-                c(if self.category == *category {
-                    style::TEXT
-                } else {
-                    style::MUTED
-                }),
-            );
-        }
+        // The purple rule with its ornament.
+        canvas.rect(left, g.rule, right, g.rule + 1.0, c(art::PURPLE));
+        let mid = ((left + right) / 2.0).floor();
+        canvas.rect(
+            mid - 7.0,
+            g.rule - 3.0,
+            mid + 8.0,
+            g.rule + 4.0,
+            c(art::PAPER),
+        );
+        art::ornament(canvas, mid - 3.0, g.rule - 3.0, 7.0, e);
         if let Some(entry) = self.selected {
-            let d = Detail::new(g.content);
-            flat_button(canvas, d.back, "Back", hover(d.back), false, e);
-            flat_button(
+            self.draw_detail(canvas, settings, entry, &g, mouse, e);
+        } else {
+            self.draw_cards(canvas, settings, &g, mouse, e);
+        }
+        if let Some(p) = g.preview {
+            self.draw_preview(canvas, settings, p, hud, hover(p), e);
+        }
+        for (preset, rect) in g.presets {
+            let chosen = settings.menu_preset == preset;
+            art::button(
                 canvas,
-                d.favorite,
-                if settings.is_favorite(entry.id()) {
-                    "Unfavorite"
-                } else {
-                    "Favorite"
-                },
-                hover(d.favorite),
-                false,
+                rect,
+                if chosen { art::LIME } else { art::PAPER },
+                hover(rect),
                 e,
             );
-            let [x, y, right, _] = g.content;
-            fit_text(
-                canvas,
-                entry.title(),
-                [x, y + 25.0, right, y + 37.0],
-                TITLE,
-                Weight::Semibold,
-                c(style::TEXT),
-            );
-            fit_text(
-                canvas,
-                entry.note(),
-                [x, y + 40.0, right, y + 52.0],
-                BODY,
-                Weight::Regular,
-                c(style::MUTED),
-            );
-            let label = match entry.enabled(settings) {
-                Some(on) => format!("Enabled: {}", if on { "ON" } else { "OFF" }),
-                None => format!("{}  >", entry.value(settings)),
+            let label = if preset == MenuPreset::Bob {
+                "Bob"
+            } else {
+                "Competitive"
             };
-            flat_button(canvas, d.action, &label, hover(d.action), false, e);
-            if let Entry::Hud(kind) = entry {
-                let scale = settings.hud(kind).scale;
+            centered_text(canvas, label, rect, BODY, c(art::INK));
+        }
+        art::button(canvas, g.done, art::PAPER, hover(g.done), e);
+        centered_text(canvas, "Done", g.done, BODY, c(art::INK));
+        art::button(canvas, g.edit, art::LIME, hover(g.edit), e);
+        centered_text(canvas, "Open HUD Editor", g.edit, BODY + 1.0, c(art::INK));
+    }
+
+    fn draw_cards(
+        &self,
+        canvas: &mut Canvas<'_>,
+        settings: &Settings,
+        g: &Geometry,
+        mouse: (f32, f32),
+        e: f32,
+    ) {
+        let c = |color: u32| fade(color, e);
+        let hover = |r| self.open && inside(r, mouse);
+        for (entry, rect) in &g.cards {
+            let (body, favorite, action) = card_controls(*rect);
+            let tall = rect[3] - rect[1] >= 44.0;
+            let favored = settings.is_favorite(entry.id());
+            art::panel(
+                canvas,
+                *rect,
+                if hover(body) { art::LIGHT } else { art::PAPER },
+                favored,
+                e,
+            );
+            let detail = match entry.enabled(settings) {
+                Some(_) => entry.note().to_owned(),
+                None => entry.value(settings),
+            };
+            if tall {
+                let mid = ((rect[0] + rect[2]) / 2.0).floor();
+                let ih = (rect[3] - rect[1] - 32.0).max(12.0);
+                art::icon(
+                    canvas,
+                    icon_of(*entry),
+                    [
+                        mid - ih / 2.0,
+                        rect[1] + 4.0,
+                        mid + ih / 2.0,
+                        rect[1] + 4.0 + ih,
+                    ],
+                    e,
+                );
+                let ty = rect[1] + ih + 5.0;
                 fit_text(
                     canvas,
-                    &format!("Scale: {:.0}%", scale * 100.0),
-                    [x, y + 88.0, d.minus[0] - 4.0, y + 110.0],
-                    BODY,
+                    entry.title(),
+                    [rect[0] + 6.0, ty, rect[2] - 6.0, ty + 11.0],
+                    BODY + 1.0,
+                    Weight::Semibold,
+                    c(art::INK),
+                );
+                fit_text(
+                    canvas,
+                    &detail,
+                    [rect[0] + 6.0, ty + 12.0, action[0] - 2.0, ty + 22.0],
+                    SMALL,
                     Weight::Regular,
-                    c(style::TEXT),
+                    c(art::MUTED),
                 );
-                flat_button(
+            } else {
+                art::icon(
                     canvas,
-                    d.minus,
-                    "-",
-                    hover(d.minus) && scale > SCALE_RANGE.0,
-                    false,
+                    icon_of(*entry),
+                    [rect[0] + 5.0, rect[1] + 5.0, rect[0] + 25.0, rect[3] - 5.0],
                     e,
-                );
-                flat_button(
-                    canvas,
-                    d.plus,
-                    "+",
-                    hover(d.plus) && scale < SCALE_RANGE.1,
-                    false,
-                    e,
-                );
-            }
-        } else {
-            for (entry, rect) in &g.cards {
-                let (body, favorite, action) = card_controls(*rect);
-                style::panel(
-                    canvas,
-                    *rect,
-                    c(if hover(body) {
-                        style::HOVER
-                    } else {
-                        style::CARD
-                    }),
-                    c(style::EDGE),
                 );
                 fit_text(
                     canvas,
                     entry.title(),
-                    [body[0] + 6.0, body[1] + 4.0, body[2] - 4.0, body[1] + 15.0],
+                    [body[0] + 29.0, body[1] + 4.0, body[2] - 2.0, body[1] + 15.0],
                     BODY,
                     Weight::Semibold,
-                    c(style::TEXT),
+                    c(art::INK),
                 );
-                let state = if bob {
-                    entry.note().to_owned()
-                } else {
-                    match entry.enabled(settings) {
-                        Some(on) => {
-                            if on {
-                                "ON".to_owned()
-                            } else {
-                                "OFF".to_owned()
-                            }
-                        }
-                        None => entry.value(settings),
-                    }
-                };
                 fit_text(
                     canvas,
-                    &state,
-                    [body[0] + 6.0, body[1] + 18.0, body[2] - 4.0, body[3] - 3.0],
+                    &detail,
+                    [body[0] + 29.0, body[1] + 16.0, body[2] - 2.0, body[3] - 3.0],
                     SMALL,
                     Weight::Regular,
-                    c(style::MUTED),
-                );
-                flat_button(
-                    canvas,
-                    inset(favorite, 2.0),
-                    if settings.is_favorite(entry.id()) {
-                        "*"
-                    } else {
-                        "+"
-                    },
-                    hover(favorite),
-                    settings.is_favorite(entry.id()),
-                    e,
-                );
-                if let Some(on) = entry.enabled(settings) {
-                    if hover(action) {
-                        canvas.rect(action[0], action[1], action[2], action[3], c(style::HOVER));
-                    }
-                    let index = entries().iter().position(|x| x == entry).unwrap_or(0);
-                    let knob = self
-                        .knobs
-                        .get(index)
-                        .copied()
-                        .filter(|k| !k.is_nan())
-                        .unwrap_or(f32::from(u8::from(on)));
-                    square_switch(
-                        canvas,
-                        action[0] + 8.0,
-                        (action[1] + action[3]) / 2.0 - 5.0,
-                        ease(knob),
-                        e,
-                    );
-                } else {
-                    flat_button(canvas, inset(action, 2.0), ">", hover(action), false, e);
-                }
-            }
-            if g.cards.is_empty() {
-                fit_text(
-                    canvas,
-                    if self.category == Category::Favorites && self.query.is_empty() {
-                        "Use + on a mod to favorite it"
-                    } else {
-                        "No matching mods"
-                    },
-                    g.content,
-                    BODY,
-                    Weight::Regular,
-                    c(style::MUTED),
+                    c(art::MUTED),
                 );
             }
-            if g.rows > g.visible {
-                let [_, top, right, bottom] = g.content;
-                let track = bottom - top;
-                let thumb = (track * g.visible as f32 / g.rows as f32).max(8.0);
-                let most = (g.rows - g.visible) as f32;
-                let at = top + (track - thumb) * (self.scroll as f32).min(most) / most;
-                canvas.rect(right + 2.0, top, right + 3.0, bottom, c(style::EDGE));
-                canvas.rect(right + 1.5, at, right + 3.5, at + thumb, c(style::MUTED));
+            if favored || hover(favorite) {
+                let (cx, cy) = centre_of(favorite);
+                art::star(canvas, [cx - 4.5, cy - 4.5, cx + 4.5, cy + 4.5], favored, e);
+            }
+            let (cx, cy) = centre_of(action);
+            if let Some(on) = entry.enabled(settings) {
+                let index = entries().iter().position(|x| x == entry).unwrap_or(0);
+                let knob = self
+                    .knobs
+                    .get(index)
+                    .copied()
+                    .filter(|k| !k.is_nan())
+                    .unwrap_or(f32::from(u8::from(on)));
+                art::pill(canvas, cx - 10.0, cy - 5.0, ease(knob), e);
+            } else {
+                let r = [cx - 9.0, cy - 7.0, cx + 9.0, cy + 7.0];
+                art::button(canvas, r, art::PAPER, hover(action), e);
+                centered_text(canvas, "›", r, BODY + 1.0, c(art::INK));
             }
         }
-        flat_button(canvas, g.edit, "Edit HUD", hover(g.edit), false, e);
-        flat_button(canvas, g.packs, "Packs", hover(g.packs), false, e);
-        flat_button(canvas, g.done, "Done", hover(g.done), true, e);
+        if g.cards.is_empty() {
+            fit_text(
+                canvas,
+                if self.category == Category::Favorites && self.query.is_empty() {
+                    "Star a mod to pin it here"
+                } else {
+                    "No mods match that search"
+                },
+                [
+                    g.content[0],
+                    g.content[1],
+                    g.content[2],
+                    g.content[1] + 20.0,
+                ],
+                BODY,
+                Weight::Regular,
+                c(art::MUTED),
+            );
+        }
+        if g.rows > g.visible {
+            let [_, top, right, bottom] = g.content;
+            let track = bottom - top;
+            let thumb = (track * g.visible as f32 / g.rows as f32).max(8.0);
+            let most = (g.rows - g.visible) as f32;
+            let at = top + (track - thumb) * (self.scroll as f32).min(most) / most;
+            canvas.rect(right + 2.0, top, right + 3.0, bottom, c(art::SHADE));
+            canvas.rect(right + 1.0, at, right + 4.0, at + thumb, c(art::PURPLE));
+        }
+    }
+
+    fn draw_detail(
+        &self,
+        canvas: &mut Canvas<'_>,
+        settings: &Settings,
+        entry: Entry,
+        g: &Geometry,
+        mouse: (f32, f32),
+        e: f32,
+    ) {
+        let c = |color: u32| fade(color, e);
+        let hover = |r| self.open && inside(r, mouse);
+        let d = Detail::new(g.content);
+        let [x, y, right, _] = g.content;
+        art::button(canvas, d.back, art::PAPER, hover(d.back), e);
+        centered_text(canvas, "‹ Back", d.back, BODY, c(art::INK));
+        let favored = settings.is_favorite(entry.id());
+        art::button(
+            canvas,
+            d.favorite,
+            if favored { art::LIGHT } else { art::PAPER },
+            hover(d.favorite),
+            e,
+        );
+        art::star(
+            canvas,
+            [
+                d.favorite[0] + 5.0,
+                d.favorite[1] + 5.5,
+                d.favorite[0] + 14.0,
+                d.favorite[1] + 14.5,
+            ],
+            favored,
+            e,
+        );
+        fit_text(
+            canvas,
+            if favored { "Favorited" } else { "Favorite" },
+            [
+                d.favorite[0] + 18.0,
+                d.favorite[1],
+                d.favorite[2] - 4.0,
+                d.favorite[3],
+            ],
+            BODY,
+            Weight::Semibold,
+            c(art::INK),
+        );
+        art::icon(canvas, icon_of(entry), [x, y + 24.0, x + 30.0, y + 54.0], e);
+        fit_text(
+            canvas,
+            entry.title(),
+            [x + 36.0, y + 25.0, right, y + 38.0],
+            TITLE + 1.0,
+            Weight::Semibold,
+            c(art::INK),
+        );
+        fit_text(
+            canvas,
+            entry.note(),
+            [x + 36.0, y + 41.0, right, y + 52.0],
+            BODY,
+            Weight::Regular,
+            c(art::MUTED),
+        );
+        let (label, on) = match entry.enabled(settings) {
+            Some(on) => (format!("Enabled: {}", if on { "ON" } else { "OFF" }), on),
+            None => (format!("{}  ›", entry.value(settings)), false),
+        };
+        art::button(
+            canvas,
+            d.action,
+            if on { art::LIME } else { art::PAPER },
+            hover(d.action),
+            e,
+        );
+        centered_text(canvas, &label, d.action, BODY + 1.0, c(art::INK));
+        if let Entry::Hud(kind) = entry {
+            let scale = settings.hud(kind).scale;
+            fit_text(
+                canvas,
+                &format!("Scale: {:.0}%", scale * 100.0),
+                [x, y + 88.0, d.minus[0] - 4.0, y + 110.0],
+                BODY,
+                Weight::Semibold,
+                c(art::INK),
+            );
+            for (r, label, live) in [
+                (d.minus, "−", scale > SCALE_RANGE.0),
+                (d.plus, "+", scale < SCALE_RANGE.1),
+            ] {
+                art::button(canvas, r, art::PAPER, live && hover(r), e);
+                centered_text(
+                    canvas,
+                    label,
+                    r,
+                    BODY + 2.0,
+                    c(if live { art::INK } else { art::MUTED }),
+                );
+            }
+        }
+    }
+
+    /// "Your HUD": the real HUD's rectangles from this frame, laid over a
+    /// small pixel landscape in the screen's proportions.
+    fn draw_preview(
+        &self,
+        canvas: &mut Canvas<'_>,
+        settings: &Settings,
+        p: [f32; 4],
+        hud: &[(HudKind, [f32; 4])],
+        hovered: bool,
+        e: f32,
+    ) {
+        let c = |color: u32| fade(color, e);
+        let (screen_w, screen_h) = (canvas.layout.width.max(1.0), canvas.layout.height.max(1.0));
+        art::panel(canvas, p, 0xFF2B_2530, hovered, e);
+        let banner = [p[0] + 6.0, p[1] + 6.0, p[2] - 6.0, p[1] + 20.0];
+        centered_text(canvas, "YOUR HUD", banner, BODY + 1.0, c(art::LIGHT));
+        let mid = ((p[0] + p[2]) / 2.0).floor();
+        art::ornament(canvas, mid - 36.0, p[1] + 10.0, 6.0, e);
+        art::ornament(canvas, mid + 30.0, p[1] + 10.0, 6.0, e);
+        let room = [p[0] + 6.0, p[1] + 24.0, p[2] - 6.0, p[3] - 18.0];
+        // The screen in its own proportions at the top, the HUD's parts under it.
+        let fit = ((room[2] - room[0]) / screen_w).min((room[3] - room[1]) * 0.6 / screen_h);
+        let (w, h) = (screen_w * fit, screen_h * fit);
+        let sx = (room[0] + (room[2] - room[0] - w) / 2.0).floor();
+        let sy = room[1];
+        let horizon = sy + h * 0.62;
+        canvas.gradient(sx, sy, sx + w, horizon, c(0xFF5B_4E8C), c(0xFFE8_9A7A));
+        canvas.rect(
+            sx + w * 0.62,
+            sy + h * 0.22,
+            sx + w * 0.72,
+            sy + h * 0.34,
+            c(0xFFFF_E7A8),
+        );
+        canvas.rect(sx, horizon, sx + w, sy + h, c(art::GREEN));
+        canvas.rect(sx, horizon, sx + w, horizon + 2.0, c(art::LIME));
+        canvas.rect(sx, horizon + h * 0.12, sx + w, sy + h, c(0xFF3B_6C1A));
+        for &(kind, r) in hud {
+            let box_ = [
+                sx + r[0] * fit,
+                sy + r[1] * fit,
+                (sx + r[2] * fit).max(sx + r[0] * fit + 6.0),
+                (sy + r[3] * fit).max(sy + r[1] * fit + 5.0),
+            ];
+            canvas.rect(box_[0], box_[1], box_[2], box_[3], c(0x9910_0C08));
+            let selected = self.selected_hud() == Some(kind);
+            style::brackets(
+                canvas,
+                box_,
+                c(if selected { art::PURPLE } else { art::LIME }),
+            );
+            let label = hud_label(kind);
+            if canvas.system_width(label, SMALL - 1.0, Weight::Semibold) <= box_[2] - box_[0] - 2.0
+            {
+                centered_text(canvas, label, box_, SMALL - 1.0, c(art::LIGHT));
+            }
+        }
+        let mut y = sy + h + 8.0;
+        for kind in HudKind::ALL {
+            if y + 10.0 > room[3] {
+                break;
+            }
+            let on = settings.hud(kind).enabled;
+            let dot = if on { art::LIME } else { 0xFF5A_5060 };
+            canvas.rect(sx + 2.0, y + 2.0, sx + 8.0, y + 8.0, c(dot));
+            fit_text(
+                canvas,
+                kind.title(),
+                [sx + 13.0, y, sx + w, y + 10.0],
+                SMALL,
+                Weight::Semibold,
+                c(if on { art::LIGHT } else { art::MUTED }),
+            );
+            y += 12.0;
+        }
+        let note = if hovered {
+            "Click to edit"
+        } else {
+            "Live layout"
+        };
+        centered_text(
+            canvas,
+            note,
+            [p[0], p[3] - 16.0, p[2], p[3] - 4.0],
+            SMALL,
+            c(if hovered { art::LIME } else { art::SHADE }),
+        );
     }
 }
 
 fn inset(r: [f32; 4], pad: f32) -> [f32; 4] {
     [r[0] + pad, r[1], r[2] - pad, r[3]]
+}
+
+fn inset_all(r: [f32; 4], pad: f32) -> [f32; 4] {
+    [r[0] + pad, r[1] + pad, r[2] - pad, r[3] - pad]
+}
+
+fn centre_of(r: [f32; 4]) -> (f32, f32) {
+    ((r[0] + r[2]) / 2.0, (r[1] + r[3]) / 2.0)
+}
+
+/// Text centred in `r`, shortened with an ellipsis when it does not fit.
+fn centered_text(canvas: &mut Canvas<'_>, text: &str, r: [f32; 4], size: f32, color: u32) {
+    let w = canvas.system_width(text, size, Weight::Semibold);
+    let mut room = inset(r, 3.0);
+    room[0] = room[0].max(((r[0] + r[2] - w) / 2.0).floor());
+    fit_text(canvas, text, room, size, Weight::Semibold, color);
+}
+
+/// A small pixel magnifying glass, 9 by 9.
+fn magnifier(canvas: &mut Canvas<'_>, x: f32, y: f32, e: f32) {
+    let ink = fade(art::MUTED, e);
+    for (dx, dy, w, h) in [
+        (1.0, 0.0, 4.0, 1.0),
+        (0.0, 1.0, 1.0, 4.0),
+        (5.0, 1.0, 1.0, 4.0),
+        (1.0, 5.0, 4.0, 1.0),
+        (5.0, 5.0, 2.0, 2.0),
+        (7.0, 7.0, 2.0, 2.0),
+    ] {
+        canvas.rect(x + dx, y + dy, x + dx + w, y + dy + h, ink);
+    }
 }
 
 /// Fit measured native text to its own region, including fallback fonts.
@@ -1121,56 +1405,6 @@ fn fit_text(
 const TITLE: f32 = 10.0;
 const BODY: f32 = 7.0;
 const SMALL: f32 = 6.0;
-
-/// A square monochrome switch, 18x10: a hollow track with a muted knob
-/// when off, a filled track with a dark knob when on; `on` slides the knob.
-fn square_switch(canvas: &mut Canvas<'_>, x: f32, y: f32, on: f32, opacity: f32) {
-    let c = |color: u32| style::fade(color, opacity);
-    let track = [x, y, x + 18.0, y + 10.0];
-    if on >= 0.5 {
-        canvas.rect(track[0], track[1], track[2], track[3], c(style::TEXT));
-    } else {
-        style::panel(canvas, track, c(style::BASE), c(style::MUTED));
-    }
-    let kx = x + 2.0 + 8.0 * on;
-    let knob = if on >= 0.5 { style::BASE } else { style::MUTED };
-    canvas.rect(kx, y + 2.0, kx + 6.0, y + 8.0, c(knob));
-}
-
-/// A footer button: graphite, or light for the primary action.
-fn flat_button(
-    canvas: &mut Canvas<'_>,
-    r: [f32; 4],
-    label: &str,
-    hover: bool,
-    primary: bool,
-    opacity: f32,
-) {
-    let c = |color: u32| style::fade(color, opacity);
-    let (fill, text) = match (primary, hover) {
-        (true, false) => (style::TEXT, style::BASE),
-        (true, true) => (0xFFFF_FFFF, style::BASE),
-        (false, false) => (style::CARD, style::TEXT),
-        (false, true) => (style::HOVER, style::TEXT),
-    };
-    style::panel(
-        canvas,
-        r,
-        c(fill),
-        c(if primary { fill } else { style::EDGE }),
-    );
-    let w = canvas.system_width(label, BODY - 0.5, Weight::Semibold);
-    let mut text_rect = inset(r, 4.0);
-    text_rect[0] = text_rect[0].max(((r[0] + r[2] - w) / 2.0).floor());
-    fit_text(
-        canvas,
-        label,
-        text_rect,
-        BODY - 0.5,
-        Weight::Semibold,
-        c(text),
-    );
-}
 
 /// Body size for the alternate pause/options controls.
 const CONTROL_BODY: f32 = 7.5;
@@ -1269,17 +1503,25 @@ mod tests {
                     for scroll in [0, 1, 99] {
                         let g = geometry(layout, category, "", scroll, &settings);
                         assert!(contains([0.0, 0.0, layout.width, layout.height], g.sheet));
-                        assert_eq!(g.sheet[0], 8.0);
                         let width = g.sheet[2] - g.sheet[0];
-                        assert!((288.0..=520.0).contains(&width));
-                        if layout.width >= 480.0 {
-                            assert!(layout.width - g.sheet[2] >= layout.width * 0.25);
-                        }
+                        assert!(width <= 640.0 && g.sheet[3] - g.sheet[1] <= 380.0);
+                        // Centred: the same margin on both sides.
+                        assert!((g.sheet[0] - (layout.width - g.sheet[2])).abs() <= 1.0);
+                        assert_eq!(g.preview.is_some(), width >= 440.0);
                         if layout.width == 320.0 && layout.height == 240.0 {
-                            assert_eq!(g.sheet, [8.0, 8.0, 296.0, 232.0]);
-                            assert!(g.cards.iter().all(|(_, r)| r[0] == g.content[0]));
+                            assert_eq!(g.sheet, [8.0, 8.0, 312.0, 232.0]);
+                            // No room beside the tabs: search moves up by the title.
+                            assert!(g.search[3] <= g.rail[0].1[1]);
                         }
-                        let mut controls = vec![g.edit, g.packs, g.done, g.search];
+                        if preset == MenuPreset::Bob && width >= 600.0 && g.cards.len() >= 3 {
+                            let mut lefts: Vec<_> = g.cards.iter().map(|(_, r)| r[0]).collect();
+                            lefts.dedup();
+                            lefts.sort_by(f32::total_cmp);
+                            lefts.dedup();
+                            assert_eq!(lefts.len(), 3, "three illustrated columns");
+                        }
+                        let mut controls = vec![g.edit, g.packs, g.done, g.search, g.home];
+                        controls.extend(g.preview);
                         controls.extend(g.presets.iter().map(|(_, r)| *r));
                         controls.extend(g.rail.iter().map(|(_, r)| *r));
                         for (_, r) in &g.cards {
@@ -1442,8 +1684,6 @@ mod tests {
         assert_eq!(menu.selected_hud(), Some(HudKind::Fps));
         let minimum = Layout::new((640, 480), 1.0, 2);
         let narrow = menu.geometry(minimum, &settings);
-        assert_eq!(narrow.sheet[0], 72.0);
-        assert_eq!(narrow.sheet[2] - narrow.sheet[0], 240.0);
         assert!(contains(narrow.content, Detail::new(narrow.content).plus));
 
         let g = menu.geometry(layout, &settings);
@@ -1496,20 +1736,22 @@ mod tests {
         let mut menu = Menu::default();
         menu.toggle();
         let g = menu.geometry(layout, &settings);
+        // Bob is the default; Competitive only changes the presentation.
+        assert_eq!(settings.menu_preset, MenuPreset::Bob);
         assert_eq!(
-            menu.click(layout, centre(g.presets[1].1), &mut settings),
+            menu.click(layout, centre(g.presets[0].1), &mut settings),
             Click::Changed
         );
-        assert_eq!(settings.menu_preset, MenuPreset::Bob);
+        assert_eq!(settings.menu_preset, MenuPreset::Competitive);
         let mut comparison = settings.clone();
-        comparison.menu_preset = MenuPreset::Competitive;
+        comparison.menu_preset = MenuPreset::Bob;
         assert_eq!(comparison, original);
         assert_eq!(
-            menu.click(layout, centre(g.presets[1].1), &mut settings),
+            menu.click(layout, centre(g.presets[0].1), &mut settings),
             Click::Nothing
         );
         assert_eq!(
-            menu.click(layout, centre(g.presets[0].1), &mut settings),
+            menu.click(layout, centre(g.presets[1].1), &mut settings),
             Click::Changed
         );
         assert_eq!(settings, original);
@@ -1526,6 +1768,38 @@ mod tests {
         );
         menu.toggle();
         assert_eq!(menu.click(layout, (0.0, 0.0), &mut settings), Click::Close);
+    }
+
+    #[test]
+    fn home_resets_the_view_and_the_hud_preview_opens_the_editor() {
+        let wide = Layout::new((1440, 900), 1.0, 2);
+        let mut settings = Settings::default();
+        let original = settings.clone();
+        let mut menu = Menu::default();
+        menu.toggle();
+        menu.category = Category::Visual;
+        menu.query = "cloud".into();
+        menu.selected = Some(Entry::Clouds);
+        let g = menu.geometry(wide, &settings);
+        assert_eq!(menu.click(wide, centre(g.home), &mut settings), Click::Back);
+        assert_eq!(
+            (menu.category, menu.query.as_str(), menu.selected),
+            (Category::All, "", None)
+        );
+        let preview = g.preview.expect("a 720-wide GUI has room for the preview");
+        assert_eq!(
+            menu.click(wide, centre(preview), &mut settings),
+            Click::EditHud
+        );
+        assert!(menu.editing && !menu.open);
+        assert_eq!(settings, original);
+        // Tall illustrated cards keep the star and the switch in opposite
+        // corners, clear of the body.
+        settings.menu_preset = MenuPreset::Bob;
+        let g = geometry(wide, Category::All, "", 0, &settings);
+        let (body, favorite, action) = card_controls(g.cards[0].1);
+        assert!(favorite[1] < action[1] && favorite[2] == action[2]);
+        assert!(body[2] <= action[0]);
     }
 
     #[test]

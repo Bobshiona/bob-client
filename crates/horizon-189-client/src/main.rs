@@ -62,6 +62,7 @@ mod view;
 mod watchdog;
 mod weather;
 mod wheel;
+mod workshop_art;
 
 use horizon_client_platform::is_quit_shortcut_down;
 
@@ -2316,7 +2317,7 @@ impl ApplicationHandler for App {
                                     );
                                 }
                                 if menu.visible() {
-                                    menu.draw(canvas, settings, mouse);
+                                    menu.draw(canvas, settings, mouse, rects);
                                 }
                                 pause.draw(canvas, settings, mouse);
                             });

@@ -254,8 +254,9 @@ impl Default for Toggles {
 /// Menu appearance only; switching presets never changes mod configuration.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum MenuPreset {
-    #[default]
     Competitive,
+    /// The illustrated workshop look, the owner's chosen default.
+    #[default]
     Bob,
 }
 
@@ -408,7 +409,8 @@ impl Settings {
         }
         settings.menu_preset = match root.get("menu_preset").and_then(Value::as_str) {
             Some("bob") => MenuPreset::Bob,
-            _ => MenuPreset::Competitive,
+            Some("competitive") => MenuPreset::Competitive,
+            _ => MenuPreset::default(),
         };
         if let Some(Value::Object(huds)) = root.get("hud") {
             for kind in HudKind::ALL {
@@ -847,10 +849,10 @@ mod tests {
         settings.toggles.crosshair = 2;
         assert!(settings.toggle_favorite("toggle_sprint"));
         let original = settings.clone();
-        settings.menu_preset = MenuPreset::Bob;
+        settings.menu_preset = MenuPreset::Competitive;
         let mut parsed = Settings::parse(&settings.to_json());
-        assert_eq!(parsed.menu_preset, MenuPreset::Bob);
-        parsed.menu_preset = MenuPreset::Competitive;
+        assert_eq!(parsed.menu_preset, MenuPreset::Competitive);
+        parsed.menu_preset = MenuPreset::Bob;
         assert_eq!(parsed, original);
         assert_eq!(Settings::parse(&parsed.to_json()), original);
     }
@@ -868,7 +870,8 @@ mod tests {
         let old = Settings::parse(r#"{"toggles":{"toggle_sprint":true}}"#);
         assert!(old.toggles.toggle_sprint);
         assert!(old.favorite_mods.is_empty());
-        assert_eq!(old.menu_preset, MenuPreset::Competitive);
+        // Files from before presets open in the default illustrated style.
+        assert_eq!(old.menu_preset, MenuPreset::Bob);
     }
 
     #[test]
