@@ -225,6 +225,10 @@ pub struct Shared {
     pub skin_parts: Option<u8>,
     /// New chat visibility and colours for the server (C15).
     pub chat: Option<(u8, bool)>,
+    /// The Statistics screen opened: send C16 Client Status action 1.
+    pub request_stats: bool,
+    /// The last S37 Statistics reply.
+    pub stats: Option<Arc<Vec<(String, i32)>>>,
     /// Keep Chunks: the client's render distance, within which columns the
     /// server unloads stay drawn (the client-side chunk cache); `None` is off.
     pub chunk_cache: Option<u8>,
@@ -1208,6 +1212,13 @@ fn run_actor(
                             state.sounds.clear();
                         }
                     }
+                    play::Packet::Other { id: 0x37, fields } => {
+                        // A malformed reply leaves the screen downloading.
+                        match horizon_protocol_47::statistics::decode(fields) {
+                            Ok(stats) => lock(shared)?.stats = Some(Arc::new(stats)),
+                            Err(error) => eprintln!("STATISTICS_INVALID {error}"),
+                        }
+                    }
                     play::Packet::Other { id: 0x38, fields } => {
                         let updates = horizon_protocol_47::player_list::decode(fields)?;
                         let own = config.session.profile.uuid;
@@ -1859,6 +1870,10 @@ fn run_actor(
                 let chunks = state.view_distance.take();
                 let parts = state.skin_parts.take();
                 let chat_settings = state.chat.take();
+                // GuiStats.initGui: REQUEST_STATS.
+                if std::mem::take(&mut state.request_stats) {
+                    writer.send(&horizon_protocol_47::chat::client_status(1))?;
+                }
                 if chunks.is_some() || parts.is_some() || chat_settings.is_some() {
                     view_distance = chunks.unwrap_or(view_distance);
                     skin_parts = parts.unwrap_or(skin_parts);

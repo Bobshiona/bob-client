@@ -48,6 +48,7 @@ mod settings;
 mod shadows;
 mod skins;
 mod sky;
+mod stats;
 mod status;
 mod style;
 mod sysfont;
@@ -160,6 +161,7 @@ struct App {
     smoke_controls: bool,
     smoke_chat_settings: bool,
     smoke_video_settings: bool,
+    smoke_stats: bool,
     smoke_packs: bool,
     smoke_pack_reload: bool,
     smoke_pause: bool,
@@ -268,6 +270,7 @@ struct Snapshot {
     flat: bool,
     weather: sky::Weather,
     reduced_debug: bool,
+    stats: Option<Arc<Vec<(String, i32)>>>,
 }
 
 impl App {
@@ -377,6 +380,7 @@ impl App {
                 self.save_settings();
             }
             pause::Click::Mods => self.menu.toggle(),
+            pause::Click::Stats => self.request_stats(),
             pause::Click::ChatSettings => {
                 self.save_settings();
                 if let Some(network) = &self.network
@@ -421,6 +425,18 @@ impl App {
 
     /// Build a registry over the selected packs off the main thread; the
     /// frame loop swaps it in when it lands.
+    /// `GuiStats.initGui`: ask the server (C16 action 1) and show
+    /// "Downloading" until its S37 reply.
+    fn request_stats(&mut self) {
+        if let Some(network) = &self.network
+            && let Ok(mut shared) = network.shared.lock()
+        {
+            shared.stats = None;
+            shared.request_stats = true;
+        }
+        self.pause.stats = None;
+    }
+
     fn reload_packs(&mut self) {
         let Some(jar) = self.assets.clone() else {
             return;
@@ -1691,6 +1707,7 @@ impl ApplicationHandler for App {
                         flat: s.flat,
                         weather: s.weather,
                         reduced_debug: s.reduced_debug,
+                        stats: s.stats.clone(),
                     })
                 });
                 if let Some(s) = &snapshot {
@@ -1699,6 +1716,8 @@ impl ApplicationHandler for App {
                         self.container_pointer.clear();
                         self.metrics.release_input();
                     }
+                    // The Statistics screen shows the latest S37 reply.
+                    self.pause.stats.clone_from(&s.stats);
                     if self.world_epoch != s.world_epoch {
                         self.world_epoch = s.world_epoch;
                         self.particles = particles::Particles::default();
@@ -2623,6 +2642,10 @@ impl ApplicationHandler for App {
         if positioned && std::mem::take(&mut self.smoke_chat_settings) {
             self.pause.open_chat_settings();
         }
+        if positioned && std::mem::take(&mut self.smoke_stats) {
+            self.pause.open_stats();
+            self.request_stats();
+        }
         if positioned && std::mem::take(&mut self.smoke_video_settings) {
             self.pause.open_video_settings();
             if self.smoke_video_bottom
@@ -2899,6 +2922,7 @@ fn main() -> Result<(), Box<dyn Error>> {
         smoke_controls: options.smoke_controls,
         smoke_chat_settings: options.smoke_chat_settings,
         smoke_video_settings: options.smoke_video_settings,
+        smoke_stats: options.smoke_stats,
         smoke_packs: options.smoke_packs,
         smoke_pack_reload: options.smoke_pack_reload,
         smoke_pause: options.smoke_pause,

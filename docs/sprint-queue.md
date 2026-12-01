@@ -208,6 +208,7 @@ pixel-identical. Visible Vsync model measurements are inconclusive; no input lat
 ### 3.1 ESC menu and option screens (persisted, synced through C15)
 - [ ] ESC menu: Back to Game, Achievements, Statistics (S37), Options, Open to LAN (disabled in
       multiplayer), Disconnect to the launcher.
+      Done: Statistics, General list (HANDOFF 119); Blocks, Items and Mobs lists remain.
 - [x] FOV slider (30-110, Quake Pro) and dynamic FOV with its toggle. (HANDOFF 102)
 - [ ] Complete Video Settings, vanilla and native performance controls. Done: render
       distance, graphics, FPS limit, fullscreen, GUI scale, particles (HANDOFF 105),

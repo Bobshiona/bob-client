@@ -73,6 +73,8 @@ pub struct Options {
     pub smoke_chat_settings: bool,
     /// Validation only: open Video Settings once in the world.
     pub smoke_video_settings: bool,
+    /// Validation only: open Statistics once in the world.
+    pub smoke_stats: bool,
     /// Validation only: open the resource packs screen once in the world.
     pub smoke_packs: bool,
     /// Validation only: select every pack in the folder and reload once in
@@ -153,6 +155,7 @@ pub const HELP: &str = "Horizon 1.8.9\n\
     --smoke-launcher              With --smoke-frames, show the launcher signed out\n\
     --smoke-page N                With --smoke-launcher, open page N (0 Home to 4 Settings)\n\
     --smoke-settings              With --smoke-frames, open the settings screen\n\
+    --smoke-stats                 With --smoke-frames, open Statistics and request them\n\
     --smoke-pitch DEGREES         With --smoke-frames, look down (or up, negative) once in the world\n\
     --smoke-gamma 0..1            With --smoke-frames, set Brightness (0 Moody, 1 Bright)\n\
     --smoke-mipmaps 0..4          With --smoke-frames, set Mipmap Levels\n\
@@ -372,6 +375,7 @@ impl Options {
                 "--smoke-controls" => options.smoke_controls = true,
                 "--smoke-chat-settings" => options.smoke_chat_settings = true,
                 "--smoke-video-settings" => options.smoke_video_settings = true,
+                "--smoke-stats" => options.smoke_stats = true,
                 "--smoke-packs" => options.smoke_packs = true,
                 "--smoke-pack-reload" => options.smoke_pack_reload = true,
                 "--smoke-hide-gui" => options.smoke_hide_gui = true,

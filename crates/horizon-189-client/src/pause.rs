@@ -37,6 +37,8 @@ enum Page {
     Chat,
     /// `GuiVideoSettings`.
     Video,
+    /// `GuiStats`, General list.
+    Stats,
 }
 
 /// What a click asked the app to do.
@@ -56,6 +58,8 @@ pub enum Click {
     ChatSettings,
     /// Open Resource Pack Folder.
     OpenFolder,
+    /// Statistics opened: request them from the server (C16 action 1).
+    Stats,
     Nothing,
 }
 
@@ -190,6 +194,10 @@ enum Target {
     FpsLimit,
     /// Entity Shadows: ON / OFF.
     EntityShadows,
+    /// Statistics on the game menu.
+    Stats,
+    /// GuiStats' General tab: the only list this client draws.
+    StatsGeneral,
     /// One of `GuiScreenChatOptions`' ten, by index in `CHAT_OPTIONS`.
     ChatOption(u8),
     /// An `EnumPlayerModelParts` toggle, by bit.
@@ -218,6 +226,14 @@ impl Geometry {
             + PAD
     }
 }
+
+/// `GuiStats`' rows: the General list's slot height and length.
+const STAT_SLOT: f32 = 10.0;
+const STAT_ROWS: f32 = crate::stats::GENERAL.len() as f32;
+/// `GuiScreen`'s searching dots, a frame each 150 ms.
+const SEARCHING: [&str; 7] = [
+    "oooooo", "Oooooo", "oOoooo", "ooOooo", "oooOoo", "ooooOo", "oooooO",
+];
 
 /// `GuiVideoSettings`' options this client has, in its order.
 // GuiVideoSettings (ayb), verified against the owned 1.8.9 jar. Native
@@ -332,12 +348,26 @@ fn vanilla_geometry(page: Page, layout: Layout) -> Geometry {
             }
             targets.push((Target::Done, rect(w / 2 - 100, h / 6 + 168, 200)));
         }
+        Page::Stats => {
+            // GuiStats.initButtons: Done, then the four tabs above it.
+            targets.push((Target::Done, rect(w / 2 + 4, h - 28, 150)));
+            targets.push((Target::StatsGeneral, rect(w / 2 - 160, h - 52, 80)));
+            targets.push((
+                Target::Inert("stat.blocksButton"),
+                rect(w / 2 - 80, h - 52, 80),
+            ));
+            targets.push((Target::Inert("stat.itemsButton"), rect(w / 2, h - 52, 80)));
+            targets.push((
+                Target::Inert("stat.mobsButton"),
+                rect(w / 2 + 80, h - 52, 80),
+            ));
+        }
         _ => {
             // GuiIngameMenu.initGui, with its -16 offset.
             let (left, right, top) = (w / 2 - 100, w / 2 + 2, h / 4 - 16);
             targets.push((Target::Resume, rect(left, top + 24, 200)));
             targets.push((Target::Inert("gui.achievements"), rect(left, top + 48, 98)));
-            targets.push((Target::Inert("gui.stats"), rect(right, top + 48, 98)));
+            targets.push((Target::Stats, rect(right, top + 48, 98)));
             targets.push((Target::Settings, rect(left, top + 96, 98)));
             targets.push((Target::Inert("menu.shareToLan"), rect(right, top + 96, 98)));
             targets.push((Target::Leave, rect(left, top + 120, 200)));
@@ -387,7 +417,7 @@ fn vanilla_video_geometry(layout: Layout, scroll: usize) -> Geometry {
 }
 
 fn geometry(page: Page, layout: Layout, vanilla: bool) -> Geometry {
-    if vanilla {
+    if vanilla || page == Page::Stats {
         return vanilla_geometry(page, layout);
     }
     match page {
@@ -520,6 +550,10 @@ fn inside(rect: [f32; 4], (x, y): (f32, f32)) -> bool {
 pub struct Pause {
     page: Page,
     video_scroll: usize,
+    /// The last S37 Statistics reply; `None` while downloading.
+    pub stats: Option<std::sync::Arc<Vec<(String, i32)>>>,
+    /// GUI pixels the General list is scrolled.
+    stats_scroll: f32,
     video_drag: bool,
     packs: Option<packs_screen::Screen>,
     controls: Option<crate::controls_screen::Screen>,
@@ -540,6 +574,11 @@ impl Pause {
     fn geometry(&self, layout: Layout, vanilla: bool) -> Geometry {
         if self.page == Page::Video && vanilla {
             vanilla_video_geometry(layout, self.video_scroll)
+        } else if self.page == Page::Stats && self.stats.is_none() {
+            // GuiStats adds its buttons only once the statistics arrive.
+            let mut g = geometry(self.page, layout, true);
+            g.targets.clear();
+            g
         } else {
             geometry(self.page, layout, vanilla)
         }
@@ -563,6 +602,14 @@ impl Pause {
     /// Straight to Chat Settings (validation captures).
     pub fn open_chat_settings(&mut self) {
         self.page = Page::Chat;
+        self.shown = 1.0;
+    }
+
+    /// Straight to Statistics, downloading (validation captures).
+    pub fn open_stats(&mut self) {
+        self.page = Page::Stats;
+        self.stats = None;
+        self.stats_scroll = 0.0;
         self.shown = 1.0;
     }
 
@@ -616,7 +663,7 @@ impl Pause {
             Page::Packs | Page::Sounds | Page::Skin | Page::Controls | Page::Chat | Page::Video => {
                 Page::Settings
             }
-            Page::Settings => Page::Menu,
+            Page::Settings | Page::Stats => Page::Menu,
             _ => Page::Closed,
         };
         if self.page != Page::Packs {
@@ -660,6 +707,14 @@ impl Pause {
 
     /// The wheel: only the packs lists scroll.
     pub fn scroll(&mut self, layout: Layout, mouse: (f32, f32), notches: i32) {
+        if self.page == Page::Stats {
+            // GuiSlot: half a slot a notch, within the list's height.
+            let (_, h) = gui_size(layout);
+            let most = (STAT_ROWS * STAT_SLOT + 4.0 - (h as f32 - 96.0)).max(0.0);
+            self.stats_scroll =
+                (self.stats_scroll - notches as f32 * STAT_SLOT / 2.0).clamp(0.0, most);
+            return;
+        }
         if self.page == Page::Video {
             self.release();
             let max = VIDEO_ROWS
@@ -874,7 +929,12 @@ impl Pause {
                 self.open_packs(settings);
                 Click::Nothing
             }
-            Target::Inert(_) => Click::Nothing,
+            Target::Inert(_) | Target::StatsGeneral => Click::Nothing,
+            Target::Stats => {
+                self.page = Page::Stats;
+                self.stats_scroll = 0.0;
+                Click::Stats
+            }
         }
     }
 
@@ -1001,7 +1061,7 @@ impl Pause {
             screen.draw(canvas, settings, mouse);
             return;
         }
-        if settings.toggles.vanilla_menu {
+        if settings.toggles.vanilla_menu || self.page == Page::Stats {
             self.draw_vanilla(canvas, settings, mouse);
             return;
         }
@@ -1049,6 +1109,10 @@ impl Pause {
                     button(canvas, rect, &translate("menu.options"), hover, false, e)
                 }
                 Target::Mods => button(canvas, rect, "Mods", hover, false, e),
+                // The statistics screen always draws the vanilla way.
+                Target::Stats | Target::StatsGeneral => {
+                    button(canvas, rect, &translate("gui.stats"), hover, false, e)
+                }
                 Target::Leave => {
                     let label = if self.leave_to_launcher {
                         translate("menu.disconnect")
@@ -1179,11 +1243,58 @@ impl Pause {
         }
     }
 
+    /// `GuiStats.drawScreen`: "Downloading" with the searching dots until
+    /// the reply, then `StatsGeneral` rows in white and grey.
+    fn draw_stats(&self, canvas: &mut Canvas<'_>, translate: &dyn Fn(&str) -> String) {
+        let (w, h) = gui_size(canvas.layout);
+        let centre = (w / 2) as f32;
+        let Some(stats) = &self.stats else {
+            let notice = translate("multiplayer.downloadingStats");
+            canvas.centered(&notice, centre, (h / 2) as f32, 0xFFFF_FFFF, true);
+            let dots = SEARCHING[(crate::models::millis() / 150 % SEARCHING.len() as u64) as usize];
+            canvas.centered(dots, centre, (h / 2 + 18) as f32, 0xFFFF_FFFF, true);
+            return;
+        };
+        let (top, bottom) = (32.0, h as f32 - 64.0);
+        let left = (w / 2 - 110) as f32 + 2.0;
+        for (i, (id, key, kind)) in crate::stats::GENERAL.iter().enumerate() {
+            let y = top + 4.0 + i as f32 * STAT_SLOT - self.stats_scroll;
+            if y < top || y + STAT_SLOT > bottom {
+                continue;
+            }
+            let value = stats
+                .iter()
+                .find(|(name, _)| name == id)
+                .map_or(0, |(_, v)| *v);
+            let color = if i % 2 == 0 { 0xFFFF_FFFF } else { 0xFF90_9090 };
+            canvas.text(&translate(key), left + 2.0, y + 1.0, color, true);
+            let text = crate::stats::format(*kind, value);
+            let width = canvas.res.width(&text) as f32;
+            canvas.text(&text, left + 2.0 + 213.0 - width, y + 1.0, color, true);
+        }
+        // GuiSlot.drawScreen's scrollbar beside the list.
+        let view = bottom - top;
+        let most = STAT_ROWS * STAT_SLOT - (view - 4.0);
+        if most > 0.0 {
+            let thumb = (view * view / (STAT_ROWS * STAT_SLOT)).clamp(32.0, view - 8.0);
+            let y = (self.stats_scroll * (view - thumb) / most + top).max(top);
+            let x = (w / 2 + 124) as f32;
+            canvas.rect(x, top, x + 6.0, bottom, 0xFF00_0000);
+            canvas.rect(x, y, x + 6.0, y + thumb, 0xFF80_8080);
+            canvas.rect(x, y, x + 5.0, y + thumb - 1.0, 0xFFC0_C0C0);
+        }
+    }
+
     /// `GuiIngameMenu` and `GuiOptions` as vanilla draws them: the dark
     /// default background, a white title, widgets.png buttons and sliders.
     fn draw_vanilla(&self, canvas: &mut Canvas<'_>, settings: &Settings, mouse: (f32, f32)) {
         let (w, h) = (canvas.layout.width, canvas.layout.height);
-        if self.page == Page::Video {
+        if self.page == Page::Stats && self.stats.is_some() {
+            canvas.dirt(0.0, 0.0, w, h, 64.0 / 255.0);
+            canvas.dirt(0.0, 32.0, w, h - 64.0, 32.0 / 255.0);
+            canvas.gradient(0.0, 32.0, w, 36.0, 0xFF00_0000, 0x0000_0000);
+            canvas.gradient(0.0, h - 68.0, w, h - 64.0, 0x0000_0000, 0xFF00_0000);
+        } else if self.page == Page::Video {
             // GuiSlot: the darker dirt list between two dirt bands.
             canvas.dirt(0.0, 0.0, w, h, 64.0 / 255.0);
             canvas.dirt(0.0, 32.0, w, h - 32.0, 32.0 / 255.0);
@@ -1200,13 +1311,20 @@ impl Pause {
             Page::Skin => (translate("options.skinCustomisation.title"), 20.0),
             Page::Chat => (translate("options.chat.title"), 20.0),
             Page::Video => (translate("options.videoTitle"), 5.0),
+            Page::Stats => (translate("gui.stats"), 20.0),
             _ => (translate("menu.game"), 40.0),
         };
         let (gw, _) = gui_size(canvas.layout);
-        canvas.centered(&title, (gw / 2) as f32, title_y, 0xFFFF_FFFF, true);
+        // While downloading GuiStats draws only the notice and the dots.
+        if self.page != Page::Stats || self.stats.is_some() {
+            canvas.centered(&title, (gw / 2) as f32, title_y, 0xFFFF_FFFF, true);
+        }
         let on_off = |on: bool| translate(if on { "options.on" } else { "options.off" });
         let video = &settings.video;
         let g = self.geometry(canvas.layout, true);
+        if self.page == Page::Stats {
+            self.draw_stats(canvas, &translate);
+        }
         if self.page == Page::Video {
             let visible = video_visible_rows(canvas.layout);
             let total = VIDEO_ROWS.len().div_ceil(2);
@@ -1233,6 +1351,8 @@ impl Pause {
                 Target::Leave => translate("menu.quit"),
                 Target::Done => translate("gui.done"),
                 Target::Inert(key) => translate(key),
+                Target::Stats => translate("gui.stats"),
+                Target::StatsGeneral => translate("stat.generalButton"),
                 Target::GuiScale => {
                     let value = match video.gui_scale {
                         0 => translate("options.guiScale.auto"),
@@ -1765,6 +1885,49 @@ mod tests {
     }
 
     #[test]
+    fn statistics_follow_gui_stats() {
+        // 1920x1080 at GUI scale 4: a 480 x 270 screen.
+        let layout = Layout::new((1920, 1080), 1.0, 4);
+        let mut settings = legacy_settings();
+        let mut pause = Pause::default();
+        pause.open();
+        // The game menu's Statistics opens the screen from either style.
+        let stats = |pause: &Pause| {
+            let g = pause.geometry(layout, true);
+            g.targets
+                .iter()
+                .find(|(t, _)| *t == Target::Stats)
+                .map(|(_, r)| *r)
+        };
+        settings.toggles.vanilla_menu = true;
+        let r = stats(&pause).unwrap();
+        let centre = ((r[0] + r[2]) / 2.0, (r[1] + r[3]) / 2.0);
+        assert_eq!(pause.press(layout, centre, &mut settings), Click::Stats);
+        assert_eq!(pause.page, Page::Stats);
+        // Downloading: GuiStats has no buttons until the reply.
+        assert!(pause.geometry(layout, false).targets.is_empty());
+        pause.stats = Some(std::sync::Arc::new(vec![("stat.jump".into(), 3)]));
+        let g = pause.geometry(layout, false);
+        let at = |target| g.targets.iter().find(|(t, _)| *t == target).unwrap().1;
+        // GuiStats.initButtons at 480 x 270.
+        assert_eq!(at(Target::Done), [244.0, 242.0, 394.0, 262.0]);
+        assert_eq!(at(Target::StatsGeneral), [80.0, 218.0, 160.0, 238.0]);
+        assert_eq!(
+            at(Target::Inert("stat.mobsButton")),
+            [320.0, 218.0, 400.0, 238.0]
+        );
+        // Half a slot a notch, clamped to 48 rows in a 174 px list.
+        pause.scroll(layout, (240.0, 100.0), -1);
+        assert_eq!(pause.stats_scroll, 5.0);
+        pause.scroll(layout, (240.0, 100.0), -1000);
+        assert_eq!(pause.stats_scroll, 480.0 + 4.0 - 174.0);
+        pause.scroll(layout, (240.0, 100.0), 1000);
+        assert_eq!(pause.stats_scroll, 0.0);
+        pause.back();
+        assert_eq!(pause.page, Page::Menu);
+    }
+
+    #[test]
     fn the_vanilla_menu_preserves_disabled_server_difficulty() {
         // 1920x1080 at GUI scale 4: a 480 x 270 screen.
         let layout = Layout::new((1920, 1080), 1.0, 4);
@@ -1778,7 +1941,7 @@ mod tests {
             at(Target::Inert("gui.achievements")),
             [140.0, 99.0, 238.0, 119.0]
         );
-        assert_eq!(at(Target::Inert("gui.stats")), [242.0, 99.0, 340.0, 119.0]);
+        assert_eq!(at(Target::Stats), [242.0, 99.0, 340.0, 119.0]);
         assert_eq!(at(Target::Settings), [140.0, 147.0, 238.0, 167.0]);
         assert_eq!(
             at(Target::Inert("menu.shareToLan")),

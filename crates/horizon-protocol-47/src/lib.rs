@@ -15,6 +15,7 @@ pub mod play;
 pub mod player;
 pub mod player_list;
 pub mod scoreboard;
+pub mod statistics;
 #[cfg(test)]
 mod tests;
 pub mod text;

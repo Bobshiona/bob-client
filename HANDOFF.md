@@ -3726,3 +3726,40 @@ Benchmarks: 3-pair trace A/B against the same-way release build of a576000b46: l
 p50 +0.73%, CPU p99 +8.22%; flyover frame p50 +1.20%, CPU p99 +8.76%. BENCH_REGRESSION=0.
 The launcher does not run in the benchmark.
 
+## 119. Statistics screen (GuiStats, General)
+
+Previous commit: d71d746da9.
+
+- The game menu's Statistics button, until now visibly disabled, opens vanilla's GuiStats.
+  Opening it sends C16 Client Status action 1 and shows "Downloading statistics &
+  achievements..." with the searching dots (a frame each 150 ms) and nothing else, as
+  vanilla does before its buttons exist. The S37 reply (new `statistics` decoder in the
+  protocol crate) fills the General list: StatList's 48 general stats in registration
+  order, white and grey rows 10 px apart, names at width/2-106, values right-aligned to
+  width/2+107, the dirt list between 32 and height-64, and GuiSlot's scrollbar at
+  width/2+124. The wheel moves half a slot a notch, clamped to the list.
+- Values use StatBase's formatters from the jar: integers with US grouping, ticks as
+  y/d/h/m past a half unit and seconds otherwise, centimetres as km/m/cm, and damage as
+  tenths with two places.
+- General, Blocks, Items, Mobs and Done sit where GuiStats.initButtons puts them. Blocks,
+  Items and Mobs are shown disabled: those lists need item and block icons per row and are
+  not built yet. Done returns to the game menu. The screen always draws the vanilla way,
+  also when the Bob menu style is on. A malformed S37 leaves the screen downloading and
+  logs STATISTICS_INVALID.
+- `--smoke-stats` opens the screen in the world and sends the request, for captures.
+- Captures: the list against a copy of the flat reference server (which answers C16) at
+  960x600 and 640x480, and the downloading state against the trace server (which never
+  answers). The workshop menu and Video Settings were recaptured unchanged.
+
+Gate: 408 scoped reference tests (259 client) with VANILLA_189_REFERENCE_GATE_PASS, 13 trace
+tests, Python tests, strict Clippy in default and alloc-count modes, formatting, layers,
+public tree, added-line privacy, ARM64 release build, WATCHDOG_PASS packets=234 windows=2.
+
+Benchmarks: the Mac was in use (video playback, another process at a full core). The first
+two 3-pair runs against the same-way release build of a576000b46 failed on lobby frame p50
+(+7.23%, then +9.32%). An A/A control of that base against a copy of itself, in the same
+conditions, failed harder: lobby p50 +9.76%, flyover p50 +11.50%. The third unchanged run
+passed: lobby frame p50 -15.42%, CPU p99 -0.66%; flyover frame p50 -11.53%, CPU p99 -4.39%;
+BENCH_REGRESSION=0. Pairs spread by up to 30% in every run, so none of these medians
+measures this change. Per frame it adds one `Option<Arc>` clone; nothing on the
+render path changed.
