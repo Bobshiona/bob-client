@@ -142,6 +142,12 @@ fn held_lines(frame: &ModFrame<'_>, canvas: &Canvas<'_>) -> Option<(String, Stri
     Some((name, detail))
 }
 
+/// An item's durability left and its maximum, for items that wear out.
+fn durability(item: &Item) -> Option<(u16, u16)> {
+    let max = crate::tooltip::max_damage(item);
+    (max > 0).then(|| (max.saturating_sub(item.damage.max(0) as u16), max))
+}
+
 /// The compass strip's width in GUI pixels at scale 1.
 const STRIP: f32 = 100.0;
 
@@ -180,6 +186,17 @@ fn content(kind: HudKind, frame: &ModFrame<'_>, canvas: &Canvas<'_>, editing: bo
             (20.0 + width(&name).max(width(&detail)).ceil(), 16.0)
         }
         HudKind::Keystrokes => (3.0 * KEY + 2.0 * GAP, 4.0 * KEY + 3.0 * GAP - 8.0),
+        HudKind::Armor if frame.settings.toggles.armor_durability => {
+            // The widest durability shown (or a placeholder in the editor).
+            let w = frame
+                .armor
+                .iter()
+                .flatten()
+                .filter_map(durability)
+                .map(|(left, _)| width(&left.to_string()))
+                .fold(width("000"), f32::max);
+            (20.0 + w.ceil(), 4.0 * 17.0)
+        }
         HudKind::Armor => (18.0, 4.0 * 17.0),
         HudKind::Potions => {
             let lines = potion_lines(frame, canvas);
@@ -498,6 +515,27 @@ pub fn draw(
                     slot(canvas, theme, ix, iy, mark);
                     if let Some(item) = item {
                         crate::hud::item_slot(canvas, registry, item, ix, iy);
+                        // Armor Durability: what's left, green to red.
+                        if let Some((left, max)) = durability(item)
+                            && frame.settings.toggles.armor_durability
+                        {
+                            let share = f32::from(left) / f32::from(max);
+                            let color = if share > 0.5 {
+                                0xFF7C_D84C
+                            } else if share > 0.25 {
+                                0xFFF2_C230
+                            } else {
+                                0xFFF0_5050
+                            };
+                            canvas.system_text(
+                                &left.to_string(),
+                                ix + 19.0,
+                                iy + 4.0,
+                                LINE,
+                                Weight::Semibold,
+                                color,
+                            );
+                        }
                     }
                 }
             }
@@ -802,7 +840,7 @@ mod tests {
             HudKind::Keystrokes => (66.0, 78.0),
             HudKind::Cps => (70.0, 16.0),
             HudKind::Fps => (80.0, 16.0),
-            HudKind::Armor => (26.0, 76.0),
+            HudKind::Armor => (50.0, 76.0),
             HudKind::Potions => (110.0, 42.0),
             HudKind::Coordinates => (80.0, 43.0),
             HudKind::Ping => (40.0, 16.0),
@@ -856,6 +894,20 @@ mod tests {
         assert_eq!(bearing(180.0), 0.0);
         assert_eq!(bearing(-90.0), 90.0);
         assert_eq!(bearing(-450.0), 90.0);
+    }
+
+    #[test]
+    fn durability_counts_down_from_the_items_maximum() {
+        let item = |id, damage| Item {
+            id,
+            count: 1,
+            damage,
+            nbt: None,
+        };
+        // A diamond chestplate (ItemArmor: 16 * 33 = 528) with 100 used.
+        assert_eq!(durability(&item(311, 100)), Some((428, 528)));
+        // Blocks and other items that never wear show nothing.
+        assert_eq!(durability(&item(1, 0)), None);
     }
 
     #[test]

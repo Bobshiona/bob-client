@@ -4029,3 +4029,23 @@ Benchmarks: the first run against 418b067bc9 failed lobby frame p50 (pairs +3.74
 (BENCH_REGRESSION=0): lobby frame p50 median -0.89%, CPU p99 median +0.34%; flyover frame p50
 median -4.73%, CPU p99 median -23.42%. Nick Hider is off by default and costs one flag check per
 frame while off.
+
+## 129. Particle Multiplier and Armor Durability
+
+Previous commit: b670df1052.
+
+- Particle Multiplier (Visual): a hit that makes crit or Sharpness particles shows that burst
+  1x (vanilla, the default) to 5x.
+- Armor Durability (HUD, on by default): Armor Status shows each worn piece's durability left
+  beside it, green above half, yellow above a quarter, red below; the card widens to fit the
+  largest number. Items that never wear show nothing (test). Turn it off for the old narrow
+  card.
+
+Gate: 273 client tests with VANILLA_189_REFERENCE_GATE_PASS, trace tests, Python tests, strict
+Clippy in default and alloc-count modes, formatting, layers, public tree, added-line privacy,
+ARM64 release build, WATCHDOG_PASS packets=234 windows=2.
+
+Benchmarks: three alternating release pairs against b670df1052 passed (BENCH_REGRESSION=0)
+while the owner was using the Mac, so pairs swung widely (lobby p50 pairs -56.78%, +30.81%,
+-0.76%): a no-regression check only. Medians: lobby frame p50 -0.76%, CPU p99 -13.67%; flyover
+frame p50 -8.43%, CPU p99 -20.54%. The bench player wears no armour.

@@ -1775,8 +1775,16 @@ impl ApplicationHandler for App {
                             pose.as_ref().map_or([0.0; 3], |(pose, _, _)| pose.position),
                         );
                     }
+                    // Particle Multiplier: each hit's crit or Sharpness burst,
+                    // that many times.
+                    let times = settings::PARTICLE_MULTIPLIERS[usize::from(
+                        self.settings.toggles.particle_multiplier,
+                    ) % settings::PARTICLE_MULTIPLIERS
+                        .len()];
                     for &(entity, magic) in &snapshot.effects {
-                        self.particles.emit(entity, magic);
+                        for _ in 0..times {
+                            self.particles.emit(entity, magic);
+                        }
                     }
                     if let Some(registry) = &registry {
                         for &(at, state) in &snapshot.breaks {

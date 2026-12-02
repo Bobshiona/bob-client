@@ -38,6 +38,8 @@ pub enum Entry {
     HitColor,
     GlintColor,
     NickHider,
+    ParticleMultiplier,
+    ArmorDurability,
     Mode(GameMode),
 }
 
@@ -66,8 +68,10 @@ fn entries() -> Vec<Entry> {
         Entry::TimeChanger,
         Entry::ClearWeather,
         Entry::NoHurtCam,
+        Entry::ArmorDurability,
         Entry::HitColor,
         Entry::GlintColor,
+        Entry::ParticleMultiplier,
         Entry::ChatTimestamps,
         Entry::CompactChat,
         Entry::NickHider,
@@ -163,6 +167,8 @@ impl Entry {
             Self::NoHurtCam => "no_hurt_cam",
             Self::HitColor => "hit_color",
             Self::NickHider => "nick_hider",
+            Self::ParticleMultiplier => "particle_multiplier",
+            Self::ArmorDurability => "armor_durability",
             Self::GlintColor => "glint_color",
             Self::Mode(mode) => mode.key(),
         }
@@ -195,6 +201,8 @@ impl Entry {
             Entry::NoHurtCam => "No Hurt Cam",
             Entry::HitColor => "Hit Color",
             Entry::NickHider => "Nick Hider",
+            Entry::ParticleMultiplier => "Particle Multiplier",
+            Entry::ArmorDurability => "Armor Durability",
             Entry::GlintColor => "Glint Color",
             Entry::Mode(mode) => mode.title(),
         }
@@ -226,7 +234,8 @@ impl Entry {
             | Entry::NickHider => Category::General,
             Entry::NoHurtCam => Category::Gameplay,
             Entry::Mode(_) => Category::Modes,
-            Entry::HitColor | Entry::GlintColor => Category::Visual,
+            Entry::ArmorDurability => Category::Hud,
+            Entry::HitColor | Entry::GlintColor | Entry::ParticleMultiplier => Category::Visual,
         }
     }
 
@@ -249,6 +258,7 @@ impl Entry {
             Entry::ChatTimestamps => "Local time on each message",
             Entry::CompactChat => "Repeats stack as (x2)",
             Entry::NickHider => "Your name shows as You",
+            Entry::ArmorDurability => "Numbers on Armor Status",
             Entry::NoHurtCam => "No camera shake on damage",
             _ => self.category().title(),
         }
@@ -272,11 +282,13 @@ impl Entry {
             Entry::ClearWeather => t.clear_weather,
             Entry::NoHurtCam => t.no_hurt_cam,
             Entry::NickHider => t.nick_hider,
+            Entry::ArmorDurability => t.armor_durability,
             Entry::ChatTimestamps => settings.chat.timestamps,
             Entry::CompactChat => settings.chat.compact,
             Entry::TimeChanger
             | Entry::HitColor
             | Entry::GlintColor
+            | Entry::ParticleMultiplier
             | Entry::Mode(_)
             | Entry::HudTheme
             | Entry::Crosshair
@@ -339,6 +351,13 @@ impl Entry {
                 .0
                 .to_owned();
         }
+        if self == Entry::ParticleMultiplier {
+            let times = crate::settings::PARTICLE_MULTIPLIERS;
+            return format!(
+                "{}x hit particles",
+                times[usize::from(settings.toggles.particle_multiplier) % times.len()]
+            );
+        }
         if self == Entry::GlintColor {
             let colors = crate::settings::GLINT_COLORS;
             return colors[usize::from(settings.toggles.glint_color) % colors.len()]
@@ -390,6 +409,11 @@ impl Entry {
             Entry::ClearWeather => t.clear_weather = !t.clear_weather,
             Entry::NoHurtCam => t.no_hurt_cam = !t.no_hurt_cam,
             Entry::NickHider => t.nick_hider = !t.nick_hider,
+            Entry::ArmorDurability => t.armor_durability = !t.armor_durability,
+            Entry::ParticleMultiplier => {
+                t.particle_multiplier =
+                    (t.particle_multiplier + 1) % crate::settings::PARTICLE_MULTIPLIERS.len() as u8;
+            }
             Entry::HitColor => {
                 t.hit_color = (t.hit_color + 1) % crate::settings::HIT_COLORS.len() as u8;
             }
@@ -633,6 +657,8 @@ fn module_art(entry: Entry, settings: &Settings) -> crate::art::Image {
         Entry::NoHurtCam => Module::NoHurtCam,
         Entry::HitColor => Module::HitColor,
         Entry::NickHider => Module::NickHider,
+        Entry::ParticleMultiplier => Module::ParticleMultiplier,
+        Entry::ArmorDurability => Module::ArmorDurability,
         Entry::GlintColor => Module::GlintColor,
         Entry::Mode(mode) => return Image::Mode(mode.badge()),
         Entry::HudTheme => {
