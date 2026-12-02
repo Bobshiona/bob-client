@@ -4235,3 +4235,41 @@ Benchmarks (default settings, Max FPS off): three alternating release pairs agai
 on a cool, idle Mac (display kept awake, indexers paused): lobby frame p50 median -4.70% (pairs
 +0.47%, -4.70%, -7.28%), CPU p99 median -3.85%; flyover frame p50 median -0.28%, CPU p99 median
 -0.54%. BENCH_REGRESSION=0. The default path does no extra work, so these are noise.
+
+## 136. Display mode holds 240 Hz; live comparison with OneClient
+
+Previous commit: 8e1a2f99ad.
+
+- Measured both clients live on a 240 Hz 3440x1440 monitor, each in a 3440x1382 window (the
+  size OneClient opens at), on a local vanilla 1.8.9 server at the same spot. OneClient ran
+  its own Metal PvP setup under an offline name, with its presentation stats. Bob ran the
+  workshop build from a throwaway home, with fps from Metal HUD log frame counters.
+  - OneClient: 239.0 presents/s, none dropped, about 20 ms from frame start to present. Its
+    Metal settings cap it at 240 (`targetFps=240`).
+  - Bob before this change: Display 229 fps (worst second 208), Unlimited 232, Unlimited +
+    Max FPS 240 (235-241), + Render Scale 67% 240 flat.
+  - A window can't be shown faster than the display refreshes, so on this monitor both
+    clients top out at 240; what differs is how many refreshes get a new frame, and how old
+    its input is.
+- The cause in Display mode: the just-in-time pacer capped a frame's lead at three quarters
+  of a period. At 240 Hz that is 3.1 ms, and the pacer sat at the cap and kept missing (94
+  and 224 of 6000 frames in two runs; input age p50 3.3 ms). The cap is now the period less
+  300 us (`CAP_MARGIN`), so the lead can grow to 3.9 ms at 240 Hz. At 60 Hz the budget
+  never gets near either cap.
+- With the new cap (experiment build at the same window size, two runs): misses 42 and 64 of
+  6000, frame interval p99 5.1 / 5.0 ms (was 5.5 / 7.1), worst second 236 / 228 fps (was
+  168 / 226), input age p50 4.5 ms (was 3.3). That is still about a quarter of OneClient's
+  delay.
+- Tried and not kept: two frames in flight under vsync with the lead up to 1.75 periods. No
+  fewer missed refreshes, and input age p95 rose to 7.4 ms in one run.
+- New regression test: at 240 Hz repeated cheap misses take the budget past three quarters
+  of a period to the period less the margin, and a heavy frame caps there too.
+
+Gate: 277 client tests with VANILLA_189_REFERENCE_GATE_PASS, trace tests, Python tests, strict
+Clippy in default and alloc-count modes, formatting, layers, public tree, added-line privacy,
+ARM64 release build, WATCHDOG_PASS packets=234 windows=2.
+
+Benchmarks: three alternating release pairs against 8e1a2f99ad (cool, idle, indexers
+paused): lobby frame p50 median -0.45%, CPU p99 median +0.58%; flyover frame p50 median
+-0.35%, CPU p99 median -0.79%. BENCH_REGRESSION=0. The offscreen bench doesn't use the vsync
+pacer.

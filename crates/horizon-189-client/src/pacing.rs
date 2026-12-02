@@ -23,6 +23,11 @@ const START_BUDGET: Duration = Duration::from_millis(4);
 const SYNC_EVERY: u32 = 120;
 /// Shrink the budget after this many frames without a miss.
 const SHRINK_AFTER: u32 = 240;
+/// The budget stays this far inside one period. A frame may start almost as
+/// soon as the drawable it needs comes free: at 240 Hz the old cap of three
+/// quarters of a period (3.1 ms) was shorter than a slow frame plus the
+/// compositor, and Display mode missed about 1.5% of refreshes.
+const CAP_MARGIN: Duration = Duration::from_micros(300);
 
 /// How the main loop schedules and presents frames.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -175,6 +180,11 @@ impl Pacer {
         self.budget
     }
 
+    /// The most lead a frame gets (see [`CAP_MARGIN`]).
+    fn cap(&self) -> Duration {
+        self.period.saturating_sub(CAP_MARGIN)
+    }
+
     /// Whether the vsync phase is known, so `next_start` plans frames
     /// instead of starting them at once.
     pub fn has_phase(&self) -> bool {
@@ -211,7 +221,7 @@ impl Pacer {
                 self.misses += 1;
                 self.clean = 0;
                 if self.last_cost < self.last_lead {
-                    self.budget = (self.budget + Duration::from_millis(1)).min(self.period * 3 / 4);
+                    self.budget = (self.budget + Duration::from_millis(1)).min(self.cap());
                 }
             }
             self.vsync = Some(frame.acquired);
@@ -251,7 +261,7 @@ impl Pacer {
         // Never start so late that the frame's own cost overruns the vsync.
         let floor = (self.cost + Duration::from_millis(1)).max(MIN_BUDGET);
         if self.budget < floor {
-            self.budget = floor.min(self.period * 3 / 4);
+            self.budget = floor.min(self.cap());
         }
         self.last_presented = Some(frame.presented);
         self.last_cost = cost;
@@ -501,5 +511,33 @@ mod tests {
         // A heavy frame raises the floor at once.
         pacer.presented(frame(t0, Duration::ZERO, Duration::from_millis(6)));
         assert!(pacer.budget() >= Duration::from_millis(7));
+    }
+
+    #[test]
+    fn at_240_hz_misses_widen_the_budget_to_nearly_a_period() {
+        // 240 Hz: a cheap frame plus the compositor can need more than three
+        // quarters of a 4.17 ms period; repeated misses may take the lead to
+        // the period less the margin, never past it.
+        let period = Duration::from_micros(4167);
+        let t0 = Instant::now() + Duration::from_secs(1);
+        let mut pacer = Pacer::new(period);
+        pacer.presented(frame(
+            t0,
+            Duration::from_millis(3),
+            Duration::from_millis(1),
+        ));
+        for i in 1..20 {
+            pacer.presented(frame(
+                t0 + period * i,
+                Duration::from_millis(2),
+                Duration::from_millis(1),
+            ));
+        }
+        assert!(pacer.misses > 0);
+        assert!(pacer.budget() > period * 3 / 4, "{:?}", pacer.budget());
+        assert_eq!(pacer.budget(), period - CAP_MARGIN);
+        // A frame heavier than the whole period caps there too.
+        pacer.presented(frame(t0, Duration::ZERO, Duration::from_millis(9)));
+        assert_eq!(pacer.budget(), period - CAP_MARGIN);
     }
 }
