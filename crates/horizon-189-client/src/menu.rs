@@ -42,6 +42,7 @@ pub enum Entry {
     ArmorDurability,
     OwnNametag,
     LowFire,
+    OldAnimations,
     Mode(GameMode),
 }
 
@@ -76,6 +77,7 @@ fn entries() -> Vec<Entry> {
         Entry::ParticleMultiplier,
         Entry::OwnNametag,
         Entry::LowFire,
+        Entry::OldAnimations,
         Entry::ChatTimestamps,
         Entry::CompactChat,
         Entry::NickHider,
@@ -175,6 +177,7 @@ impl Entry {
             Self::ArmorDurability => "armor_durability",
             Self::OwnNametag => "own_nametag",
             Self::LowFire => "low_fire",
+            Self::OldAnimations => "old_animations",
             Self::GlintColor => "glint_color",
             Self::Mode(mode) => mode.key(),
         }
@@ -211,6 +214,7 @@ impl Entry {
             Entry::ArmorDurability => "Armor Durability",
             Entry::OwnNametag => "Own Nametag",
             Entry::LowFire => "Low Fire",
+            Entry::OldAnimations => "1.7 Animations",
             Entry::GlintColor => "Glint Color",
             Entry::Mode(mode) => mode.title(),
         }
@@ -243,7 +247,7 @@ impl Entry {
             Entry::NoHurtCam => Category::Gameplay,
             Entry::Mode(_) => Category::Modes,
             Entry::ArmorDurability => Category::Hud,
-            Entry::OwnNametag | Entry::LowFire => Category::Visual,
+            Entry::OwnNametag | Entry::LowFire | Entry::OldAnimations => Category::Visual,
             Entry::HitColor | Entry::GlintColor | Entry::ParticleMultiplier => Category::Visual,
         }
     }
@@ -270,6 +274,7 @@ impl Entry {
             Entry::ArmorDurability => "Numbers on Armor Status",
             Entry::OwnNametag => "Your name over you in F5",
             Entry::LowFire => "Burning flames sit lower",
+            Entry::OldAnimations => "Block-hits show the swing",
             Entry::NoHurtCam => "No camera shake on damage",
             _ => self.category().title(),
         }
@@ -296,6 +301,7 @@ impl Entry {
             Entry::ArmorDurability => t.armor_durability,
             Entry::OwnNametag => t.own_nametag,
             Entry::LowFire => t.low_fire,
+            Entry::OldAnimations => t.old_animations,
             Entry::ChatTimestamps => settings.chat.timestamps,
             Entry::CompactChat => settings.chat.compact,
             Entry::TimeChanger
@@ -425,6 +431,7 @@ impl Entry {
             Entry::ArmorDurability => t.armor_durability = !t.armor_durability,
             Entry::OwnNametag => t.own_nametag = !t.own_nametag,
             Entry::LowFire => t.low_fire = !t.low_fire,
+            Entry::OldAnimations => t.old_animations = !t.old_animations,
             Entry::ParticleMultiplier => {
                 t.particle_multiplier =
                     (t.particle_multiplier + 1) % crate::settings::PARTICLE_MULTIPLIERS.len() as u8;
@@ -676,6 +683,7 @@ fn module_art(entry: Entry, settings: &Settings) -> crate::art::Image {
         Entry::ArmorDurability => Module::ArmorDurability,
         Entry::OwnNametag => Module::OwnNametag,
         Entry::LowFire => Module::LowFire,
+        Entry::OldAnimations => Module::OldAnimations,
         Entry::GlintColor => Module::GlintColor,
         Entry::Mode(mode) => return Image::Mode(mode.badge()),
         Entry::HudTheme => {

@@ -182,6 +182,8 @@ pub struct Toggles {
     /// Nick Hider: your own name reads "You" in chat, the tab list and the
     /// sidebar.
     pub nick_hider: bool,
+    /// 1.7 Animations: the first-person item keeps swinging while in use.
+    pub old_animations: bool,
     /// Low Fire: the first-person fire overlay sits lower.
     pub low_fire: bool,
     /// Own Nametag: your name over your own model in third person.
@@ -495,6 +497,7 @@ impl Default for Toggles {
             armor_durability: true,
             own_nametag: false,
             low_fire: false,
+            old_animations: false,
             particle_multiplier: 0,
             hit_color: 0,
             glint_color: 0,
@@ -838,6 +841,7 @@ impl Settings {
                 armor_durability: flag("armor_durability", d.armor_durability),
                 own_nametag: flag("own_nametag", d.own_nametag),
                 low_fire: flag("low_fire", d.low_fire),
+                old_animations: flag("old_animations", d.old_animations),
                 particle_multiplier: t
                     .get("particle_multiplier")
                     .and_then(Value::as_u64)
@@ -959,6 +963,7 @@ impl Settings {
                 "armor_durability": t.armor_durability,
                 "own_nametag": t.own_nametag,
                 "low_fire": t.low_fire,
+                "old_animations": t.old_animations,
                 "particle_multiplier": t.particle_multiplier,
                 "hit_color": t.hit_color,
                 "glint_color": t.glint_color,

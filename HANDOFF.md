@@ -4106,3 +4106,31 @@ idle): lobby frame p50 874 -> 857 us (pairs -0.46%, -3.71%, -1.63%; median -1.63
 median -2.82%; flyover frame p50 1425 -> 1417 us (median +0.28%), CPU p99 median -1.57% (the
 third pair's +59.17% was one outlier). BENCH_REGRESSION=0. The bench player never burns: the
 fire costs nothing until it is on screen, then one draw of 12 vertices.
+
+## 132. 1.7 Animations (block-hitting); staging pool rejected
+
+Previous commit: c2642aacf6.
+
+- 1.7 Animations (Visual, off by default): while blocking, eating, drinking or drawing a bow,
+  the first-person item keeps the swing. 1.8.9's `renderItemInFirstPerson` passes 0 to
+  `transformFirstPersonItem` in those poses; 1.7 passed the swing progress, which is what makes
+  block-hitting visible. Vanilla 1.8 ignores the attack button while an item is in use, and so
+  does this client: nothing more is sent, and Watchdog parity is unchanged. With the setting on,
+  pressing attack while using starts a visual-only swing over vanilla's six ticks.
+- The pose choice moved into `hand::item_pose` (tested: 1.8 ignores the swing while blocking,
+  1.7 Animations shows it, and an idle item swings and lunges either way).
+- The parked wgpu-core staging-buffer pool (stash "staging-pool+oncpu", HANDOFF 120 candidate)
+  was A/B tested twice more on top of HANDOFF 131: lobby CPU p99 medians +15.48% and then
+  +25.69% (pairs +25.32%, +25.69%, +69.94%: a regression), after the earlier +37% flyover.
+  Rejected; the stash stays only as a record.
+
+Gate: 275 client tests with VANILLA_189_REFERENCE_GATE_PASS, trace tests, Python tests, strict
+Clippy in default and alloc-count modes, formatting, layers, public tree, added-line privacy,
+ARM64 release build, WATCHDOG_PASS packets=234 windows=2.
+
+Benchmarks: the first A/B against c2642aacf6 failed lobby frame p50 (pairs +26.20%, +0.35%,
++5.88%) while Spotlight re-indexed (corespotlightd 141% CPU); the unchanged rerun, with the
+indexers paused for the run, passed (BENCH_REGRESSION=0): lobby frame p50 median +0.69%, CPU
+p99 median -13.75%; flyover frame p50 median -2.87%, CPU p99 median -0.77%. Both builds still
+ran well below the idle Mac's rate, so this bounds regressions loosely. The setting is off by
+default and only chooses one float per frame.

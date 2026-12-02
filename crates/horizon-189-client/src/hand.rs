@@ -245,6 +245,27 @@ fn use_action(item: &Item) -> Option<UseAction> {
     }
 }
 
+/// `renderItemInFirstPerson`'s item transform: in use, the action's pose
+/// with `using_swing` (0 in 1.8, the swing under 1.7 Animations); otherwise
+/// the swing and its lunge.
+fn item_pose(
+    m: Mat4,
+    equip: f32,
+    swing: f32,
+    using_swing: f32,
+    used: Option<f32>,
+    action: Option<UseAction>,
+) -> Mat4 {
+    match (used, action) {
+        (Some(used), Some(UseAction::Eat | UseAction::Drink)) => {
+            transform_item(drink_pose(m, used), equip, using_swing)
+        }
+        (Some(_), Some(UseAction::Block)) => block_pose(transform_item(m, equip, using_swing)),
+        (Some(used), Some(UseAction::Bow)) => bow_pose(transform_item(m, equip, using_swing), used),
+        _ => transform_item(swing_lunge(m, swing), equip, swing),
+    }
+}
+
 /// `transformFirstPersonItem`.
 fn transform_item(m: Mat4, equip: f32, swing: f32) -> Mat4 {
     let f = (swing * swing * PI).sin();
@@ -648,6 +669,10 @@ pub struct Frame<'a> {
     pub bobbing: bool,
     /// Damage tilts the hand (off with No Hurt Cam).
     pub hurt_shake: bool,
+    /// 1.7 Animations: blocking, eating, drinking and drawing a bow keep
+    /// the swing, as 1.7's `transformFirstPersonItem(f, f1)` did where 1.8
+    /// passes 0 (block-hitting shows).
+    pub old_animations: bool,
     /// The camera's pitch and yaw this frame.
     pub look: [f32; 2],
     /// The local player's bobber is out.
@@ -674,18 +699,14 @@ pub fn draw(
         * rotate((pitch - arm_pitch) * 0.1, X)
         * rotate((yaw - arm_yaw) * 0.1, Y);
     let used = state.using.map(|ticks| ticks as f32 + t);
+    let using_swing = if frame.old_animations {
+        frame.swing
+    } else {
+        0.0
+    };
     match &state.item {
         Some(item) => {
-            match (used, use_action(item)) {
-                (Some(used), Some(UseAction::Eat | UseAction::Drink)) => {
-                    m = transform_item(drink_pose(m, used), equip, 0.0);
-                }
-                (Some(_), Some(UseAction::Block)) => m = block_pose(transform_item(m, equip, 0.0)),
-                (Some(used), Some(UseAction::Bow)) => {
-                    m = bow_pose(transform_item(m, equip, 0.0), used)
-                }
-                _ => m = transform_item(swing_lunge(m, frame.swing), equip, frame.swing),
-            }
+            m = item_pose(m, equip, frame.swing, using_swing, used, use_action(item));
             let start = out.len();
             held_item(out, m, item, registry, used, frame.cast);
             if let Some(layer) = registry
@@ -713,6 +734,24 @@ pub fn draw(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn old_animations_keep_the_swing_while_blocking() {
+        let block = Some(UseAction::Block);
+        let pose = |using_swing| item_pose(Mat4::IDENTITY, 0.0, 0.5, using_swing, Some(3.0), block);
+        // 1.8 ignores the swing while blocking; 1.7 Animations shows it.
+        assert!(pose(0.0).abs_diff_eq(
+            item_pose(Mat4::IDENTITY, 0.0, 0.9, 0.0, Some(3.0), block),
+            1e-6
+        ));
+        assert!(!pose(0.5).abs_diff_eq(pose(0.0), 1e-3));
+        // Not in use: the swing and its lunge, whatever the setting.
+        let idle = item_pose(Mat4::IDENTITY, 0.0, 0.5, 0.0, None, block);
+        assert!(idle.abs_diff_eq(
+            transform_item(swing_lunge(Mat4::IDENTITY, 0.5), 0.0, 0.5),
+            1e-6
+        ));
+    }
 
     #[test]
     fn fire_overlay_matches_render_fire_in_first_person() {

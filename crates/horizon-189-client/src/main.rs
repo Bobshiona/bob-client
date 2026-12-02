@@ -225,6 +225,9 @@ struct App {
     zoom_at: Instant,
     /// Toggle Sprint / Toggle Sneak latches.
     sprint_latched: bool,
+    /// 1.7 Animations: when the attack button was pressed while using an
+    /// item (vanilla 1.8 ignores it, so nothing is sent); the hand swings.
+    using_swing: Option<Instant>,
     /// The fullbright state the terrain was last meshed with.
     fullbright: bool,
     menu: menu::Menu,
@@ -1031,6 +1034,12 @@ impl App {
                 let action = match button {
                     MouseButton::Left => {
                         state.input.attack = pressed;
+                        if pressed
+                            && self.settings.toggles.old_animations
+                            && state.hand.using.is_some()
+                        {
+                            self.using_swing = Some(Instant::now());
+                        }
                         Some(gameplay::Action::Attack)
                     }
                     MouseButton::Right => {
@@ -2079,15 +2088,24 @@ impl ApplicationHandler for App {
                                 hand::Frame {
                                     state: &s.hand,
                                     partial,
-                                    swing: s
-                                        .swing
-                                        .map_or(0.0, |v| ((f32::from(v) + partial) / 6.0).min(1.0)),
+                                    swing: {
+                                        let sent = s.swing.map_or(0.0, |v| {
+                                            ((f32::from(v) + partial) / 6.0).min(1.0)
+                                        });
+                                        // A visual-only swing over vanilla's six ticks.
+                                        let shown = self
+                                            .using_swing
+                                            .map(|at| at.elapsed().as_secs_f32() / 0.3)
+                                            .filter(|&p| p < 1.0 && s.hand.using.is_some());
+                                        shown.unwrap_or(sent)
+                                    },
                                     skin,
                                     slim,
                                     sleeve: true,
                                     invisible: s.vitals.effects & (1 << 14) != 0,
                                     bobbing: self.view_bobbing,
                                     hurt_shake: !self.settings.toggles.no_hurt_cam,
+                                    old_animations: self.settings.toggles.old_animations,
                                     look: [pose.pitch, pose.yaw],
                                     millis: models::millis(),
                                     cast: entities.iter().any(|(_, entity)| {
@@ -3171,6 +3189,7 @@ fn main() -> Result<(), Box<dyn Error>> {
         zoom: 1.0,
         zoom_at: Instant::now(),
         sprint_latched: false,
+        using_swing: None,
         fullbright: false,
     };
     if launcher_mode || from_launcher {
