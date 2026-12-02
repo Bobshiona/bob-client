@@ -63,6 +63,8 @@ pub struct Options {
     pub smoke_page: usize,
     /// Validation only: the launcher scene (`LAUNCHER_SCENES` index).
     pub smoke_scene: Option<u8>,
+    /// Validation only: the HUD theme (`HUD_THEMES` index).
+    pub smoke_hud_theme: Option<u8>,
     /// Validation only: open the settings screen once in the world.
     pub smoke_settings: bool,
     /// Validation only: open Music & Sounds once in the world.
@@ -157,6 +159,7 @@ pub const HELP: &str = "Horizon 1.8.9\n\
     --smoke-launcher              With --smoke-frames, show the launcher signed out\n\
     --smoke-page N                With --smoke-launcher, open page N (0 Home to 4 Settings)\n\
     --smoke-scene N               With --smoke-launcher, the launcher scene (0 artwork to 3 End)\n\
+    --smoke-hud-theme N           The HUD theme (0 Classic, 1 Stone, 2 Obsidian, 3 Glass)\n\
     --smoke-settings              With --smoke-frames, open the settings screen\n\
     --smoke-stats                 With --smoke-frames, open Statistics and request them\n\
     --smoke-pitch DEGREES         With --smoke-frames, look down (or up, negative) once in the world\n\
@@ -378,6 +381,13 @@ impl Options {
                         return Err("--smoke-scene is out of range".into());
                     }
                     options.smoke_scene = Some(scene);
+                }
+                "--smoke-hud-theme" => {
+                    let theme = value()?.parse::<u8>()?;
+                    if usize::from(theme) >= crate::settings::HUD_THEMES.len() {
+                        return Err("--smoke-hud-theme is out of range".into());
+                    }
+                    options.smoke_hud_theme = Some(theme);
                 }
                 "--smoke-settings" => options.smoke_settings = true,
                 "--smoke-sounds" => options.smoke_sounds = true,

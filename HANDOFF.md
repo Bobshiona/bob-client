@@ -3870,3 +3870,39 @@ Lobby frame p50 883 -> 880 us (pairs +3.72%, -0.79%, -1.02%; median -0.79%), CPU
 895 us (median +1.57%). Flyover frame p50 1422 -> 1423 us (median -0.21%), CPU p99 1141 ->
 1142 us (median -1.23%). BENCH_REGRESSION=0. The art array is untouched in game until an
 illustrated screen opens; the new cards cost one settings lookup per kind per frame while off.
+
+## 123. Cutstone expansion 3: HUD skins, the new modules' icons, mode badges
+
+Previous commit: c424670ef7.
+
+- The owner's expansion 3, byte for byte: `art/module-icons-3.png` (31 module icons),
+  `art/modes.png` (7 game-mode badges) and `art/hud-{stone,obsidian,glass}.png` (22 HUD
+  surfaces each). The source sheets, prompts and validation stay in the owner's kit.
+- HUD skins replace the plain grey cards. Settings > Mods > General > HUD Theme steps Classic
+  (the old cards), Stone (the default), Obsidian and Glass. Every text card is the theme's
+  plate; Keystrokes uses its keycaps (the pressed keycap while held, the wide keycap for the
+  space bar); Armor, Item Counter, Bed Wars Resources and Held Item Info put each item in an
+  empty slot skin; Direction HUD is the compass strip with the theme's own marker over its top
+  edge. Skins nine-slice from the manifests' material bounds and cuts at one consistent scale
+  (one GUI pixel per six source pixels, so a plate is exactly a 16-pixel card line with 4-pixel
+  corners) and never stretch whole images. Values, items and directions are still drawn live.
+- Art layers grow from 4 to 8: layer 4 holds expansion 3's icons and badges (7x7 cells), and
+  layers 5-7 one theme each, of which only the chosen theme is ever decoded or uploaded. A card
+  shows the plain style for the few frames its theme takes to load. Sheets now decode to bytes
+  and premultiply while resampling, which cuts the decoder's peak memory to a quarter (the
+  1536x5632 icon sheet would have been 138 MB as floats).
+- Every new module card has its own icon now, not the Bob mark; HUD Theme's card shows the
+  chosen theme's keycap. The badges are in the texture for the game-mode presets still to come.
+- `--smoke-hud-theme N` picks the theme for captures. Captures, inspected: Edit HUD in Stone,
+  Obsidian and Glass, and the Mods menu.
+
+Gate: 267 client tests with VANILLA_189_REFERENCE_GATE_PASS, trace tests, Python tests, strict
+Clippy in default and alloc-count modes, formatting, layers, public tree, added-line privacy,
+ARM64 release build, WATCHDOG_PASS packets=234 windows=2.
+
+Benchmarks: three alternating release pairs against c424670ef7 with the default HUD cards on
+(now skinned): lobby frame p50 871 -> 887 us (pairs +3.12%, +1.84%, -1.12%; median +1.84%), CPU
+p99 901 -> 886 us (median -2.53%); flyover frame p50 1420 -> 1424 us (median +0.28%), CPU p99
+1166 -> 1159 us (median +0.35%). GPU p99 rose about 5% in both scenes (1188 -> 1245 us lobby,
+1597 -> 1676 us flyover): the skinned cards sample the art texture with trilinear filtering.
+BENCH_REGRESSION=0. Background system indexing was running during the pairs.

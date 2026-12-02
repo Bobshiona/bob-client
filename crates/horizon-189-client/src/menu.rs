@@ -31,6 +31,7 @@ pub enum Entry {
     MetalHud,
     TimeChanger,
     ClearWeather,
+    HudTheme,
 }
 
 /// Frame caps the FPS card cycles through; 0 follows the display.
@@ -57,6 +58,7 @@ fn entries() -> Vec<Entry> {
         Entry::MetalHud,
         Entry::TimeChanger,
         Entry::ClearWeather,
+        Entry::HudTheme,
     ]);
     list
 }
@@ -136,6 +138,7 @@ impl Entry {
             Self::MetalHud => "metal_hud",
             Self::TimeChanger => "time_changer",
             Self::ClearWeather => "clear_weather",
+            Self::HudTheme => "hud_theme",
         }
     }
 
@@ -160,6 +163,7 @@ impl Entry {
             Entry::MetalHud => "Metal HUD",
             Entry::TimeChanger => "Time Changer",
             Entry::ClearWeather => "Clear Weather",
+            Entry::HudTheme => "HUD Theme",
         }
     }
 
@@ -181,7 +185,7 @@ impl Entry {
             | Entry::BlockOutline
             | Entry::TimeChanger
             | Entry::ClearWeather => Category::Visual,
-            Entry::FpsLimit | Entry::MetalHud => Category::General,
+            Entry::FpsLimit | Entry::MetalHud | Entry::HudTheme => Category::General,
         }
     }
 
@@ -200,6 +204,7 @@ impl Entry {
             Entry::Clouds => "Off is faster",
             Entry::TimeChanger => "Your sky only",
             Entry::ClearWeather => "No rain or snow, your view only",
+            Entry::HudTheme => "Skin for every HUD card",
             _ => self.category().title(),
         }
     }
@@ -221,6 +226,7 @@ impl Entry {
             Entry::MetalHud => t.metal_hud,
             Entry::ClearWeather => t.clear_weather,
             Entry::TimeChanger
+            | Entry::HudTheme
             | Entry::Crosshair
             | Entry::BlockOutline
             | Entry::FpsLimit
@@ -268,6 +274,10 @@ impl Entry {
             return CROSSHAIRS[usize::from(settings.toggles.crosshair) % CROSSHAIRS.len()]
                 .to_owned();
         }
+        if self == Entry::HudTheme {
+            let themes = crate::settings::HUD_THEMES;
+            return themes[usize::from(settings.toggles.hud_theme) % themes.len()].to_owned();
+        }
         if self == Entry::TimeChanger {
             let times = crate::settings::TIMES;
             return times[usize::from(settings.toggles.time_changer) % times.len()]
@@ -309,6 +319,9 @@ impl Entry {
             Entry::ClearWeather => t.clear_weather = !t.clear_weather,
             Entry::TimeChanger => {
                 t.time_changer = (t.time_changer + 1) % crate::settings::TIMES.len() as u8;
+            }
+            Entry::HudTheme => {
+                t.hud_theme = (t.hud_theme + 1) % crate::settings::HUD_THEMES.len() as u8;
             }
             Entry::Crosshair => t.crosshair = (t.crosshair + 1) % CROSSHAIRS.len() as u8,
             Entry::BlockOutline => {
@@ -488,9 +501,8 @@ fn card_controls(r: [f32; 4]) -> ([f32; 4], [f32; 4], [f32; 4]) {
 }
 
 /// The module's illustration: the Cutstone kit's supplied art, never a
-/// drawing of it. Modules newer than the supplied sheets show the Bob mark
-/// until their own icons arrive.
-fn module_art(entry: Entry) -> crate::art::Image {
+/// drawing of it. HUD Theme shows the chosen theme's own keycap.
+fn module_art(entry: Entry, settings: &Settings) -> crate::art::Image {
     use crate::art::{Image, Module};
     Image::Module(match entry {
         Entry::Hud(HudKind::Keystrokes) => Module::Keystrokes,
@@ -516,26 +528,29 @@ fn module_art(entry: Entry) -> crate::art::Image {
         Entry::RawInput => Module::RawInput,
         Entry::DynamicFov => Module::DynamicFov,
         Entry::FpsLimit => Module::FrameLimit,
-        Entry::Hud(
-            HudKind::Clock
-            | HudKind::Direction
-            | HudKind::Items
-            | HudKind::Resources
-            | HudKind::Saturation
-            | HudKind::Held
-            | HudKind::Server
-            | HudKind::Pack
-            | HudKind::Memory
-            | HudKind::Day,
-        )
-        | Entry::TimeChanger
-        | Entry::ClearWeather => return Image::Mark,
+        Entry::Hud(HudKind::Clock) => Module::Clock,
+        Entry::Hud(HudKind::Direction) => Module::DirectionHud,
+        Entry::Hud(HudKind::Items) => Module::ItemCounter,
+        Entry::Hud(HudKind::Resources) => Module::BedwarsResources,
+        Entry::Hud(HudKind::Saturation) => Module::Saturation,
+        Entry::Hud(HudKind::Held) => Module::HeldItemInfo,
+        Entry::Hud(HudKind::Server) => Module::ServerAddress,
+        Entry::Hud(HudKind::Pack) => Module::PackDisplay,
+        Entry::Hud(HudKind::Memory) => Module::Memory,
+        Entry::Hud(HudKind::Day) => Module::DayCounter,
+        Entry::TimeChanger => Module::TimeChanger,
+        Entry::ClearWeather => Module::WeatherChanger,
+        Entry::HudTheme => {
+            return settings.toggles.theme().map_or(Image::Mark, |theme| {
+                Image::Skin(theme, crate::art::Skin::Keycap)
+            });
+        }
     })
 }
 
 /// A card's icon, fitted into `rect`.
-fn entry_icon(canvas: &mut Canvas<'_>, entry: Entry, rect: [f32; 4], e: f32) {
-    canvas.art_fit(module_art(entry), rect, e);
+fn entry_icon(canvas: &mut Canvas<'_>, entry: Entry, settings: &Settings, rect: [f32; 4], e: f32) {
+    canvas.art_fit(module_art(entry, settings), rect, e);
 }
 
 struct Detail {
@@ -1080,6 +1095,7 @@ impl Menu {
                 entry_icon(
                     canvas,
                     *entry,
+                    settings,
                     [
                         mid - ih / 2.0,
                         rect[1] + 4.0,
@@ -1109,6 +1125,7 @@ impl Menu {
                 entry_icon(
                     canvas,
                     *entry,
+                    settings,
                     [rect[0] + 5.0, rect[1] + 5.0, rect[0] + 25.0, rect[3] - 5.0],
                     e,
                 );
@@ -1226,7 +1243,13 @@ impl Menu {
             Weight::Semibold,
             c(art::INK),
         );
-        entry_icon(canvas, entry, [x, y + 24.0, x + 30.0, y + 54.0], e);
+        entry_icon(
+            canvas,
+            entry,
+            settings,
+            [x, y + 24.0, x + 30.0, y + 54.0],
+            e,
+        );
         fit_text(
             canvas,
             entry.title(),

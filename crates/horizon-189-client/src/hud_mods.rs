@@ -4,6 +4,7 @@
 //! card with the ember corner brackets. Each card's placement comes from
 //! `Settings`; drawing returns the card rectangles for the HUD editor.
 use crate::{
+    art::{Image, Skin, Slice, Theme},
     settings::{Hud, HudKind, Settings},
     style,
     sysfont::Weight,
@@ -340,6 +341,14 @@ enum Mark {
 }
 
 impl Mark {
+    /// Skins fade like the plain cards' fill.
+    fn opacity(self) -> f32 {
+        match self {
+            Mark::Idle { off: true } => 0.75,
+            _ => 1.0,
+        }
+    }
+
     fn fill(self) -> u32 {
         match self {
             Mark::Idle { off: true } => style::fade(style::HUD, 0.75),
@@ -356,9 +365,32 @@ impl Mark {
     }
 }
 
-fn card(canvas: &mut Canvas<'_>, rect: [f32; 4], mark: Mark) {
-    style::panel(canvas, rect, mark.fill(), style::fade(style::EDGE, 0.7));
+/// Expansion 3's skins draw at `UNIT` GUI pixels per source pixel, so a
+/// plate's 98-pixel surface is one 16-pixel card line and every card keeps
+/// the same 4-pixel corners.
+const UNIT: f32 = 1.0 / 6.0;
+
+/// The theme to draw with: `None` for the plain cards, or while the theme's
+/// art loads (a few frames after it is first chosen).
+fn skinned(canvas: &Canvas<'_>, theme: Option<Theme>) -> Option<Theme> {
+    theme.filter(|&t| canvas.art_loaded(Image::Skin(t, Skin::Plate).place().0))
+}
+
+fn card(canvas: &mut Canvas<'_>, theme: Option<Theme>, rect: [f32; 4], mark: Mark) {
+    match skinned(canvas, theme) {
+        Some(t) => canvas.art_slice(Slice::of(t, Skin::Plate), rect, UNIT, mark.opacity()),
+        None => style::panel(canvas, rect, mark.fill(), style::fade(style::EDGE, 0.7)),
+    }
     mark.brackets(canvas, rect);
+}
+
+/// The theme's empty slot behind a 16-pixel item at (x, y); nothing on the
+/// plain cards.
+fn slot(canvas: &mut Canvas<'_>, theme: Option<Theme>, x: f32, y: f32, mark: Mark) {
+    if let Some(t) = skinned(canvas, theme) {
+        let rect = [x - 1.0, y - 1.0, x + 17.0, y + 17.0];
+        canvas.art_slice(Slice::of(t, Skin::Slot), rect, UNIT * 0.75, mark.opacity());
+    }
 }
 
 /// Where a card of unscaled `size` sits on a `screen`-sized interface:
@@ -386,6 +418,7 @@ pub fn draw(
 ) -> Vec<(HudKind, [f32; 4])> {
     let mut rects = Vec::new();
     let (screen_w, screen_h) = (canvas.layout.width, canvas.layout.height);
+    let theme = frame.settings.toggles.theme();
     for kind in HudKind::ALL {
         let hud = frame.settings.hud(kind);
         if !hud.enabled && !editing {
@@ -427,23 +460,19 @@ pub fn draw(
             Mark::None
         };
         match kind {
-            HudKind::Keystrokes => keystrokes(canvas, frame, x, y, mark),
+            HudKind::Keystrokes => keystrokes(canvas, frame, theme, x, y, mark),
             HudKind::Armor => {
-                card(canvas, rect, mark);
+                card(canvas, theme, rect, mark);
                 for (i, item) in frame.armor.iter().enumerate() {
+                    let (ix, iy) = (x + PAD + 1.0, y + PAD + i as f32 * 17.0);
+                    slot(canvas, theme, ix, iy, mark);
                     if let Some(item) = item {
-                        crate::hud::item_slot(
-                            canvas,
-                            registry,
-                            item,
-                            x + PAD + 1.0,
-                            y + PAD + i as f32 * 17.0,
-                        );
+                        crate::hud::item_slot(canvas, registry, item, ix, iy);
                     }
                 }
             }
             HudKind::Potions => {
-                card(canvas, rect, mark);
+                card(canvas, theme, rect, mark);
                 let lines = potion_lines(frame, canvas);
                 if lines.is_empty() {
                     canvas.system_text(PLACEHOLDER, x + PAD, y + PAD, LINE, Weight::Regular, DIM);
@@ -474,12 +503,13 @@ pub fn draw(
                 }
             }
             HudKind::Items | HudKind::Resources => {
-                card(canvas, rect, mark);
+                card(canvas, theme, rect, mark);
                 for (i, (item, total)) in counter_rows(kind, frame.inventory, editing)
                     .iter()
                     .enumerate()
                 {
                     let ly = y + PAD + i as f32 * 18.0;
+                    slot(canvas, theme, x + PAD, ly, mark);
                     crate::hud::item_slot(canvas, registry, item, x + PAD, ly);
                     let color = if *total == 0 { DIM } else { TEXT };
                     canvas.system_text(
@@ -493,7 +523,8 @@ pub fn draw(
                 }
             }
             HudKind::Held => {
-                card(canvas, rect, mark);
+                card(canvas, theme, rect, mark);
+                slot(canvas, theme, x + PAD, y + PAD, mark);
                 if let Some(item) = frame.held {
                     crate::hud::item_slot(canvas, registry, item, x + PAD, y + PAD);
                 }
@@ -514,15 +545,42 @@ pub fn draw(
                 );
             }
             HudKind::Direction => {
-                card(canvas, rect, mark);
+                let skinned = skinned(canvas, theme);
+                match skinned {
+                    Some(t) => {
+                        canvas.art_slice(
+                            Slice::of(t, Skin::CompassStrip),
+                            rect,
+                            UNIT,
+                            mark.opacity(),
+                        );
+                        mark.brackets(canvas, rect);
+                    }
+                    None => card(canvas, None, rect, mark),
+                }
                 compass(
                     canvas,
                     frame.yaw,
                     [x + PAD, y + PAD, x + PAD + STRIP, y + PAD + LINE + 6.0],
+                    skinned.is_none(),
                 );
+                if let Some(t) = skinned {
+                    // The theme's marker, its own size, over the strip's top edge.
+                    let marker = Slice::of(t, Skin::CompassMarker);
+                    let (mw, mh) = marker.size();
+                    let (mw, mh) = (mw * UNIT, mh * UNIT);
+                    let mid = (rect[0] + rect[2]) / 2.0;
+                    let top = rect[1] - mh / 2.0;
+                    canvas.art_slice(
+                        marker,
+                        [mid - mw / 2.0, top, mid + mw / 2.0, top + mh],
+                        UNIT,
+                        mark.opacity(),
+                    );
+                }
             }
             _ => {
-                card(canvas, rect, mark);
+                card(canvas, theme, rect, mark);
                 for (i, line) in text_lines(kind, frame).iter().enumerate() {
                     let color = if disabled { DIM } else { TEXT };
                     let ly = y + PAD + i as f32 * (LINE + 1.0);
@@ -536,8 +594,9 @@ pub fn draw(
 }
 
 /// The compass strip: the eight points 60 degrees either side of where the
-/// player faces, faded toward the ends, and a notch at the centre.
-fn compass(canvas: &mut Canvas<'_>, yaw: f32, [x0, y0, x1, y1]: [f32; 4]) {
+/// player faces, faded toward the ends, and on the plain card a notch at the
+/// centre (a skin brings its own marker).
+fn compass(canvas: &mut Canvas<'_>, yaw: f32, [x0, y0, x1, y1]: [f32; 4], notch: bool) {
     const POINTS: [(&str, f32); 8] = [
         ("N", 0.0),
         ("NE", 45.0),
@@ -569,14 +628,33 @@ fn compass(canvas: &mut Canvas<'_>, yaw: f32, [x0, y0, x1, y1]: [f32; 4]) {
             color,
         );
     }
-    canvas.rect(mid - 0.5, y1 - 4.0, mid + 0.5, y1, style::ACCENT);
+    if notch {
+        canvas.rect(mid - 0.5, y1 - 4.0, mid + 0.5, y1, style::ACCENT);
+    }
 }
 
-fn keystrokes(canvas: &mut Canvas<'_>, frame: &ModFrame<'_>, x: f32, y: f32, mark: Mark) {
+fn keystrokes(
+    canvas: &mut Canvas<'_>,
+    frame: &ModFrame<'_>,
+    theme: Option<Theme>,
+    x: f32,
+    y: f32,
+    mark: Mark,
+) {
+    let theme = skinned(canvas, theme);
     let key =
         |canvas: &mut Canvas<'_>, kx: f32, ky: f32, w: f32, h: f32, label: &str, down: bool| {
             let rect = [kx, ky, kx + w, ky + h];
-            if down {
+            if let Some(t) = theme {
+                // The space bar is the wide keycap; it has no pressed form,
+                // so a held jump lights it with the pressed keycap.
+                let skin = match (label.is_empty(), down) {
+                    (_, true) => Skin::KeycapPressed,
+                    (true, false) => Skin::KeycapWide,
+                    (false, false) => Skin::Keycap,
+                };
+                canvas.art_slice(Slice::of(t, skin), rect, UNIT, mark.opacity());
+            } else if down {
                 canvas.rect(kx, ky, kx + w, ky + h, style::HUD_DOWN);
             } else {
                 style::panel(canvas, rect, mark.fill(), style::fade(style::EDGE, 0.7));

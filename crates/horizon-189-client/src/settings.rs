@@ -172,6 +172,8 @@ pub struct Toggles {
     pub time_changer: u8,
     /// Clear Weather: no rain or snow drawn or heard, whatever the server says.
     pub clear_weather: bool,
+    /// The HUD cards' skin: a `HUD_THEMES` index, Stone by default.
+    pub hud_theme: u8,
     /// Behind the launcher: 0 the still Cutstone artwork, 1 the live island
     /// with your character on it (the default).
     pub launcher_scene: u8,
@@ -286,6 +288,19 @@ impl Default for Video {
     }
 }
 
+impl Toggles {
+    /// The selected HUD skin theme, or `None` for the plain cards.
+    pub fn theme(&self) -> Option<crate::art::Theme> {
+        crate::art::Theme::ALL
+            .get(usize::from(self.hud_theme).checked_sub(1)?)
+            .copied()
+    }
+}
+
+/// HUD skins: the plain cards, then expansion 3's themes in `art::Theme`
+/// order.
+pub const HUD_THEMES: [&str; 4] = ["Classic", "Stone", "Obsidian", "Glass"];
+
 /// Time Changer's choices: off (the server's), then a time of day in ticks.
 pub const TIMES: [(&str, i64); 5] = [
     ("OFF", -1),
@@ -321,6 +336,7 @@ impl Default for Toggles {
             launcher_scene: 1,
             time_changer: 0,
             clear_weather: false,
+            hud_theme: 1,
             outline: 0,
         }
     }
@@ -653,6 +669,11 @@ impl Settings {
                     .filter(|&v| v < TIMES.len() as u64)
                     .map_or(d.time_changer, |v| v as u8),
                 clear_weather: flag("clear_weather", d.clear_weather),
+                hud_theme: t
+                    .get("hud_theme")
+                    .and_then(Value::as_u64)
+                    .filter(|&v| v < HUD_THEMES.len() as u64)
+                    .map_or(d.hud_theme, |v| v as u8),
                 launcher_scene: t
                     .get("launcher_scene")
                     .and_then(Value::as_u64)
@@ -747,6 +768,7 @@ impl Settings {
                 "launcher_scene": t.launcher_scene,
                 "time_changer": t.time_changer,
                 "clear_weather": t.clear_weather,
+                "hud_theme": t.hud_theme,
                 "crosshair": t.crosshair,
                 "outline": t.outline,
             },

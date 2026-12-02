@@ -3061,6 +3061,9 @@ fn main() -> Result<(), Box<dyn Error>> {
             if let Some(scene) = options.smoke_scene {
                 settings.toggles.launcher_scene = scene;
             }
+            if let Some(theme) = options.smoke_hud_theme {
+                settings.toggles.hud_theme = theme;
+            }
             if options.raw_input {
                 settings.toggles.raw_input = true;
             }

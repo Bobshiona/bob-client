@@ -7,8 +7,10 @@
 /// Side of one art layer in texels.
 pub const SIZE: u32 = 1024;
 /// Layers: 0 icons (4x4 cells), 1 the launcher's hero, 2 Cutstone controls,
-/// 3 the expansion's module icons (5x5 cells).
-pub const LAYERS: u32 = 4;
+/// 3 expansion 2's module icons (5x5 cells), 4 expansion 3's module icons and
+/// game-mode badges (7x7 cells), 5-7 the Stone, Obsidian and Glass HUD skins
+/// (4x6 cells). Only the selected HUD theme's layer is ever decoded.
+pub const LAYERS: u32 = 8;
 /// Mip levels of a layer, down to one texel.
 pub const MIPS: u32 = SIZE.ilog2() + 1;
 /// A vertex's layer flag for art; the low bits hold the art layer.
@@ -19,14 +21,23 @@ const CELL: u32 = SIZE / 4;
 /// Expansion icon cells in layer 3: a 5x5 grid, at least twice the size they
 /// are shown at on Retina.
 const SMALL_CELL: u32 = SIZE / 5;
+/// Expansion 3's icon and badge cells in layer 4: a 7x7 grid.
+const TINY_CELL: u32 = SIZE / 7;
+/// HUD skin cells in layers 5-7: 4 columns by 6 rows.
+const SKIN_CELL: u32 = SIZE / 6;
+/// A HUD skin cell's side in source pixels.
+const SKIN_SOURCE: u32 = 256;
 /// Control cells in layer 2: the controls sheet's 3x3 grid.
 const CONTROL_CELL: u32 = SIZE / 3;
 /// The controls sheet's cell side in source pixels.
 const CONTROL_SOURCE: u32 = 418;
 
 /// The module illustrations: the kit's six (`assets/cutstone/icons`), then
-/// expansion 2's seventeen (`icons-2`), each in its atlas's order.
+/// expansion 2's seventeen (`icons-2`) and expansion 3's thirty-one
+/// (`icons-3`), each in its atlas's order. Some of expansion 3's are for
+/// modules still to come.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[allow(dead_code)]
 pub enum Module {
     Keystrokes,
     Fps,
@@ -51,12 +62,216 @@ pub enum Module {
     RawInput,
     DynamicFov,
     FrameLimit,
+    Clock,
+    DirectionHud,
+    ComboCounter,
+    ItemCounter,
+    Saturation,
+    ServerAddress,
+    PackDisplay,
+    Memory,
+    DayCounter,
+    HitColor,
+    BlockOverlay,
+    OldAnimations,
+    TimeChanger,
+    WeatherChanger,
+    LowFire,
+    NoHurtCam,
+    GlintColor,
+    ParticleMultiplier,
+    NickHider,
+    ChatTimestamps,
+    CompactChat,
+    OwnNametag,
+    ArmorDurability,
+    HeldItemInfo,
+    PotionCounter,
+    ArrowCounter,
+    PearlCounter,
+    GoldenAppleCounter,
+    BedwarsResources,
+    BridgeHud,
+    TntTimer,
 }
 
-/// The kit's module sheet holds the first six; the rest are expansion 2's.
+/// The kit's module sheet holds the first six; the rest are the expansions'.
 const FIRST_MODULES: u32 = 6;
 /// Expansion 2's module sheet: seventeen cells.
 const SECOND_MODULES: u32 = 17;
+/// Expansion 3's module sheet: thirty-one cells.
+const THIRD_MODULES: u32 = 31;
+
+/// Expansion 3's game-mode badges (`modes`), in atlas order.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[allow(dead_code)]
+pub enum Mode {
+    All,
+    BedWars,
+    SkyWars,
+    Duels,
+    Bridge,
+    Uhc,
+    Practice,
+}
+
+/// Game-mode badges: seven cells.
+const MODES: u32 = 7;
+
+/// Expansion 3's HUD skin themes (`hud-themes`).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Theme {
+    Stone,
+    Obsidian,
+    Glass,
+}
+
+impl Theme {
+    pub const ALL: [Theme; 3] = [Theme::Stone, Theme::Obsidian, Theme::Glass];
+}
+
+/// One theme's HUD surfaces, in atlas order. Every skin is empty: values,
+/// items and directions are drawn over it.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[allow(dead_code)]
+pub enum Skin {
+    Plate,
+    PlateGreen,
+    PlateRed,
+    PlateGold,
+    Badge,
+    Keycap,
+    KeycapPressed,
+    KeycapWide,
+    MouseLeft,
+    MouseLeftPressed,
+    MouseRight,
+    MouseRightPressed,
+    Slot,
+    SlotHighlight,
+    BarTrack,
+    BarGreen,
+    BarYellow,
+    BarRed,
+    CompassStrip,
+    CompassMarker,
+    ComboBurst,
+    Divider,
+}
+
+/// HUD skins per theme.
+const SKINS: u32 = 22;
+
+/// From each theme's manifest, in source pixels of its 256-pixel cell: the
+/// material bounds (x0, y0, x1, y1), then the nine-slice cuts (x1, y1, x2,
+/// y2) from `nine_slice_insets_full_cell_ltrb`.
+const SKIN_BOUNDS: [[[u16; 8]; SKINS as usize]; 3] = [
+    [
+        [17, 87, 240, 185, 41, 111, 216, 161],
+        [17, 88, 240, 185, 41, 112, 216, 161],
+        [17, 88, 240, 185, 41, 112, 216, 161],
+        [16, 88, 240, 185, 40, 112, 216, 161],
+        [16, 61, 244, 206, 116, 85, 220, 182],
+        [46, 45, 214, 217, 70, 69, 190, 193],
+        [44, 45, 213, 217, 68, 69, 189, 193],
+        [15, 92, 242, 174, 39, 116, 218, 150],
+        [62, 41, 198, 225, 86, 65, 174, 201],
+        [62, 41, 198, 225, 86, 65, 174, 201],
+        [60, 41, 196, 225, 84, 65, 172, 201],
+        [60, 41, 196, 225, 84, 65, 172, 201],
+        [32, 32, 229, 226, 56, 56, 205, 202],
+        [32, 32, 228, 226, 56, 56, 204, 202],
+        [18, 94, 238, 164, 40, 116, 216, 142],
+        [18, 94, 238, 164, 40, 116, 216, 142],
+        [20, 94, 239, 164, 42, 116, 217, 142],
+        [20, 94, 239, 164, 42, 116, 217, 142],
+        [10, 88, 247, 170, 34, 112, 223, 146],
+        [92, 102, 166, 157, 109, 119, 149, 140],
+        [16, 73, 244, 184, 40, 97, 220, 160],
+        [18, 104, 242, 151, 33, 119, 227, 136],
+    ],
+    [
+        [21, 101, 237, 200, 45, 125, 213, 176],
+        [20, 101, 237, 200, 44, 125, 213, 176],
+        [20, 101, 237, 200, 44, 125, 213, 176],
+        [20, 101, 237, 200, 44, 125, 213, 176],
+        [19, 71, 237, 202, 119, 95, 213, 178],
+        [51, 58, 207, 215, 75, 82, 183, 191],
+        [51, 58, 206, 215, 75, 82, 182, 191],
+        [12, 87, 245, 185, 36, 111, 221, 161],
+        [61, 41, 196, 227, 85, 65, 172, 203],
+        [60, 41, 196, 227, 84, 65, 172, 203],
+        [60, 41, 196, 227, 84, 65, 172, 203],
+        [60, 41, 196, 227, 84, 65, 172, 203],
+        [36, 40, 221, 221, 60, 64, 197, 197],
+        [36, 40, 220, 221, 60, 64, 196, 197],
+        [16, 102, 240, 162, 35, 121, 221, 143],
+        [17, 102, 240, 162, 36, 121, 221, 143],
+        [17, 102, 240, 162, 36, 121, 221, 143],
+        [17, 101, 240, 162, 36, 120, 221, 143],
+        [10, 96, 247, 167, 33, 119, 224, 144],
+        [91, 111, 166, 152, 104, 124, 153, 139],
+        [18, 67, 238, 188, 42, 91, 214, 164],
+        [23, 107, 234, 145, 35, 119, 222, 133],
+    ],
+    [
+        [19, 79, 239, 182, 43, 103, 215, 158],
+        [19, 79, 239, 182, 43, 103, 215, 158],
+        [17, 79, 238, 182, 41, 103, 214, 158],
+        [18, 79, 238, 182, 42, 103, 214, 158],
+        [18, 69, 240, 196, 118, 93, 216, 172],
+        [38, 41, 220, 222, 62, 65, 196, 198],
+        [37, 41, 218, 222, 61, 65, 194, 198],
+        [15, 88, 242, 174, 39, 112, 218, 150],
+        [57, 32, 199, 226, 81, 56, 175, 202],
+        [57, 33, 199, 226, 81, 57, 175, 202],
+        [57, 32, 199, 226, 81, 56, 175, 202],
+        [57, 33, 199, 226, 81, 57, 175, 202],
+        [32, 35, 225, 226, 56, 59, 201, 202],
+        [32, 35, 226, 226, 56, 59, 202, 202],
+        [19, 102, 238, 159, 37, 120, 220, 141],
+        [20, 102, 238, 159, 38, 120, 220, 141],
+        [19, 102, 237, 158, 37, 120, 219, 140],
+        [18, 102, 238, 158, 36, 120, 220, 140],
+        [12, 93, 244, 163, 34, 115, 222, 141],
+        [89, 105, 167, 156, 105, 121, 151, 140],
+        [21, 60, 237, 197, 45, 84, 213, 173],
+        [24, 111, 233, 145, 34, 121, 223, 135],
+    ],
+];
+
+/// A HUD skin's nine-slice in its art layer.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Slice {
+    pub layer: u32,
+    /// Texel columns: material left, the cuts, material right.
+    pub us: [f32; 4],
+    /// Texel rows, likewise.
+    pub vs: [f32; 4],
+    /// The fixed edges (left, top, right, bottom) in source pixels.
+    pub edges: [f32; 4],
+}
+
+impl Slice {
+    pub fn of(theme: Theme, skin: Skin) -> Slice {
+        let (layer, [x, y, ..]) = Image::Skin(theme, skin).place();
+        let b = SKIN_BOUNDS[theme as usize][skin as usize].map(f32::from);
+        let k = SKIN_CELL as f32 / SKIN_SOURCE as f32;
+        let (x, y) = (x as f32, y as f32);
+        Slice {
+            layer,
+            us: [b[0], b[4], b[6], b[2]].map(|u| x + u * k),
+            vs: [b[1], b[5], b[7], b[3]].map(|v| y + v * k),
+            edges: [b[4] - b[0], b[5] - b[1], b[2] - b[6], b[3] - b[7]],
+        }
+    }
+
+    /// The material's size in source pixels.
+    pub fn size(self) -> (f32, f32) {
+        let k = SKIN_SOURCE as f32 / SKIN_CELL as f32;
+        ((self.us[3] - self.us[0]) * k, (self.vs[3] - self.vs[0]) * k)
+    }
+}
 
 /// The launcher's illustrated icons (`assets/cutstone/launcher`), in order.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -128,18 +343,31 @@ pub enum Image {
     /// The B monument illustration (`launcher/hero.png`).
     Hero,
     Control(Control),
+    #[allow(dead_code)]
+    Mode(Mode),
+    Skin(Theme, Skin),
 }
 
 impl Image {
     /// The art layer and the image's texel rectangle in it (x, y, w, h).
     pub fn place(self) -> (u32, [u32; 4]) {
         let cell = |index: u32| (0, [index % 4 * CELL, index / 4 * CELL, CELL, CELL]);
+        let tiny = |i: u32| {
+            let side = TINY_CELL;
+            (4, [i % 7 * side, i / 7 * side, side, side])
+        };
         match self {
             Image::Module(module) if (module as u32) < FIRST_MODULES => cell(module as u32),
-            Image::Module(module) => {
+            Image::Module(module) if (module as u32) < FIRST_MODULES + SECOND_MODULES => {
                 let i = module as u32 - FIRST_MODULES;
                 let side = SMALL_CELL;
                 (3, [i % 5 * side, i / 5 * side, side, side])
+            }
+            Image::Module(module) => tiny(module as u32 - FIRST_MODULES - SECOND_MODULES),
+            Image::Mode(mode) => tiny(THIRD_MODULES + mode as u32),
+            Image::Skin(theme, skin) => {
+                let (i, side) = (skin as u32, SKIN_CELL);
+                (5 + theme as u32, [i % 4 * side, i / 4 * side, side, side])
             }
             // The kit's six take cells 6-11; expansion 2's two follow the mark.
             Image::Launcher(icon) if (icon as u32) < 6 => cell(6 + icon as u32),
@@ -175,6 +403,34 @@ const LAUNCHER_ICONS_2: &[u8] = include_bytes!("../art/launcher-icons-2.png");
 const MARK: &[u8] = include_bytes!("../art/bob-mark.png");
 const HERO: &[u8] = include_bytes!("../art/hero.png");
 const CONTROLS: &[u8] = include_bytes!("../art/controls.png");
+const MODULE_ICONS_3: &[u8] = include_bytes!("../art/module-icons-3.png");
+const MODES_SHEET: &[u8] = include_bytes!("../art/modes.png");
+const HUD_SHEETS: [&[u8]; 3] = [
+    include_bytes!("../art/hud-stone.png"),
+    include_bytes!("../art/hud-obsidian.png"),
+    include_bytes!("../art/hud-glass.png"),
+];
+
+/// A decoded sheet: straight-alpha RGBA bytes, as supplied.
+struct Sheet {
+    width: u32,
+    height: u32,
+    rgba: Vec<u8>,
+}
+
+impl Sheet {
+    /// The texel at byte offset `at`, premultiplied for filtering.
+    fn texel(&self, at: usize) -> [f32; 4] {
+        let p = &self.rgba[at..at + 4];
+        let a = f32::from(p[3]) / 255.0;
+        [
+            f32::from(p[0]) / 255.0 * a,
+            f32::from(p[1]) / 255.0 * a,
+            f32::from(p[2]) / 255.0 * a,
+            a,
+        ]
+    }
+}
 
 /// Premultiplied RGBA, `width` x `height`.
 struct Image8 {
@@ -183,33 +439,18 @@ struct Image8 {
     rgba: Vec<f32>,
 }
 
-fn decode(png: &[u8]) -> Result<Image8, String> {
+fn decode(png: &[u8]) -> Result<Sheet, String> {
     let texture = horizon_assets_189::Assets::decode_png(png).map_err(|e| e.to_string())?;
-    // Straight alpha in the PNG; filtering needs it premultiplied.
-    let rgba = texture
-        .rgba
-        .as_chunks::<4>()
-        .0
-        .iter()
-        .flat_map(|p| {
-            let a = f32::from(p[3]) / 255.0;
-            [
-                f32::from(p[0]) / 255.0 * a,
-                f32::from(p[1]) / 255.0 * a,
-                f32::from(p[2]) / 255.0 * a,
-                a,
-            ]
-        })
-        .collect();
-    Ok(Image8 {
+    Ok(Sheet {
         width: texture.width,
         height: texture.height,
-        rgba,
+        rgba: texture.rgba,
     })
 }
 
-/// Area-average `source`'s `crop` (x, y, w, h) down to `width` x `height`.
-fn resample(source: &Image8, crop: [u32; 4], width: u32, height: u32) -> Image8 {
+/// Area-average `source`'s `crop` (x, y, w, h) down to `width` x `height`,
+/// premultiplying as it reads.
+fn resample(source: &Sheet, crop: [u32; 4], width: u32, height: u32) -> Image8 {
     let [cx, cy, cw, ch] = crop;
     // Per output column (and row): the source span it covers, with weights.
     let spans = |from: u32, length: u32, to: u32| -> Vec<Vec<(u32, f32)>> {
@@ -238,9 +479,9 @@ fn resample(source: &Image8, crop: [u32; 4], width: u32, height: u32) -> Image8 
         for (x, weights) in xs.iter().enumerate() {
             let mut sum = [0.0f32; 4];
             for &(s, w) in weights {
-                let at = line + s as usize * 4;
-                for (c, total) in sum.iter_mut().enumerate() {
-                    *total += source.rgba[at + c] * w;
+                let texel = source.texel(line + s as usize * 4);
+                for (total, v) in sum.iter_mut().zip(texel) {
+                    *total += v * w;
                 }
             }
             let at = ((y * width) as usize + x) * 4;
@@ -344,6 +585,41 @@ fn layer(index: u32) -> Result<Vec<f32>, String> {
                 blit(&mut layer, &cell, i % 5 * SMALL_CELL, i / 5 * SMALL_CELL);
             }
         }
+        4 => {
+            // 3 columns of 512-pixel cells: 31 icons, then 7 badges.
+            let icons = decode(MODULE_ICONS_3)?;
+            for i in 0..THIRD_MODULES {
+                let cell = resample(
+                    &icons,
+                    [i % 3 * 512, i / 3 * 512, 512, 512],
+                    TINY_CELL,
+                    TINY_CELL,
+                );
+                blit(&mut layer, &cell, i % 7 * TINY_CELL, i / 7 * TINY_CELL);
+            }
+            drop(icons);
+            let modes = decode(MODES_SHEET)?;
+            for m in 0..MODES {
+                let i = THIRD_MODULES + m;
+                let cell = resample(
+                    &modes,
+                    [m % 3 * 512, m / 3 * 512, 512, 512],
+                    TINY_CELL,
+                    TINY_CELL,
+                );
+                blit(&mut layer, &cell, i % 7 * TINY_CELL, i / 7 * TINY_CELL);
+            }
+        }
+        5..=7 => {
+            // 4 columns of 256-pixel cells, 22 used.
+            let sheet = decode(HUD_SHEETS[(index - 5) as usize])?;
+            for i in 0..SKINS {
+                let s = SKIN_SOURCE;
+                let crop = [i % 4 * s, i / 4 * s, s, s];
+                let cell = resample(&sheet, crop, SKIN_CELL, SKIN_CELL);
+                blit(&mut layer, &cell, i % 4 * SKIN_CELL, i / 4 * SKIN_CELL);
+            }
+        }
         _ => return Err(format!("no art layer {index}")),
     }
     Ok(layer)
@@ -423,6 +699,38 @@ mod tests {
             Module::FrameLimit as u32 + 1,
             FIRST_MODULES + SECOND_MODULES
         );
+        assert_eq!(
+            Module::TntTimer as u32 + 1,
+            FIRST_MODULES + SECOND_MODULES + THIRD_MODULES
+        );
+        for m in [
+            Module::Clock,
+            Module::DirectionHud,
+            Module::BedwarsResources,
+            Module::BridgeHud,
+            Module::TntTimer,
+        ] {
+            images.push(Image::Module(m));
+        }
+        for mode in [
+            Mode::All,
+            Mode::BedWars,
+            Mode::SkyWars,
+            Mode::Duels,
+            Mode::Bridge,
+            Mode::Uhc,
+            Mode::Practice,
+        ] {
+            images.push(Image::Mode(mode));
+        }
+        assert_eq!(Mode::Practice as u32 + 1, MODES);
+        const { assert!(THIRD_MODULES + MODES <= 49) };
+        for theme in Theme::ALL {
+            for skin in [Skin::Plate, Skin::Keycap, Skin::Slot, Skin::Divider] {
+                images.push(Image::Skin(theme, skin));
+            }
+        }
+        assert_eq!(Skin::Divider as u32 + 1, SKINS);
         for l in [
             Launcher::Launch,
             Launcher::Account,
@@ -455,30 +763,50 @@ mod tests {
     }
 
     #[test]
+    fn hud_skins_slice_inside_their_own_cells() {
+        for theme in Theme::ALL {
+            for i in 0..SKINS as usize {
+                let b = SKIN_BOUNDS[theme as usize][i];
+                // Material left < cut < cut < material right, and likewise down.
+                assert!(b[0] <= b[4] && b[4] < b[6] && b[6] <= b[2], "{theme:?} {i}");
+                assert!(b[1] <= b[5] && b[5] < b[7] && b[7] <= b[3], "{theme:?} {i}");
+                assert!(b[2] <= 256 && b[3] <= 256);
+            }
+            let plate = Slice::of(theme, Skin::Plate);
+            let (_, [x, y, w, h]) = Image::Skin(theme, Skin::Plate).place();
+            assert!(plate.us[0] >= x as f32 && plate.us[3] <= (x + w) as f32);
+            assert!(plate.vs[0] >= y as f32 && plate.vs[3] <= (y + h) as f32);
+            // Stone's plate: 24-pixel corners on a 223 x 98 surface.
+            if theme == Theme::Stone {
+                assert_eq!(plate.edges, [24.0, 24.0, 24.0, 24.0]);
+                let (pw, ph) = plate.size();
+                assert!((pw - 223.0).abs() < 0.01 && (ph - 98.0).abs() < 0.01);
+            }
+        }
+    }
+
+    #[test]
     fn area_resampling_keeps_coverage_and_colour() {
         // A 4x4 half-transparent white square averages to the same at 3x3.
-        let source = Image8 {
+        let source = Sheet {
             width: 4,
             height: 4,
-            rgba: [0.5, 0.5, 0.5, 0.5].repeat(16),
+            rgba: [255, 255, 255, 128].repeat(16),
         };
         let out = resample(&source, [0, 0, 4, 4], 3, 3);
         for v in out.rgba {
-            assert!((v - 0.5).abs() < 1e-5);
+            assert!((v - 128.0 / 255.0).abs() < 1e-5);
         }
         // An opaque left half and clear right half meet at a mixed column.
         let mut rgba = Vec::new();
         for _ in 0..2 {
-            rgba.extend([1.0, 0.0, 0.0, 1.0, 1.0, 0.0, 0.0, 1.0]);
-            rgba.extend([0.0; 8]);
+            rgba.extend([255, 0, 0, 255, 255, 0, 0, 255]);
+            rgba.extend([0; 8]);
         }
-        let half = Image8 {
+        let half = Sheet {
             width: 4,
             height: 2,
-            rgba: rgba
-                .chunks(16)
-                .flat_map(|r| r.to_vec())
-                .collect::<Vec<f32>>(),
+            rgba,
         };
         let out = resample(&half, [0, 0, 4, 1], 3, 1);
         assert!((out.rgba[3] - 1.0).abs() < 1e-5);
@@ -497,6 +825,11 @@ mod tests {
             (CONTROLS, (1254, 1254)),
             (MODULE_ICONS_2, (1536, 3072)),
             (LAUNCHER_ICONS_2, (1536, 512)),
+            (MODULE_ICONS_3, (1536, 5632)),
+            (MODES_SHEET, (1536, 1536)),
+            (HUD_SHEETS[0], (1024, 1536)),
+            (HUD_SHEETS[1], (1024, 1536)),
+            (HUD_SHEETS[2], (1024, 1536)),
         ] {
             let image = decode(png).unwrap();
             assert_eq!((image.width, image.height), size);

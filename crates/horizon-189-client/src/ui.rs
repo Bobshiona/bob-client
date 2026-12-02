@@ -403,6 +403,8 @@ pub struct Pages {
     icons: std::cell::RefCell<Icons>,
     /// Art layers something drew from; uploaded ones draw, the rest load.
     art: std::cell::Cell<[bool; crate::art::LAYERS as usize]>,
+    /// Art layers uploaded so far.
+    art_resident: std::cell::Cell<[bool; crate::art::LAYERS as usize]>,
 }
 
 /// Pack icons resident in the icon layers, least recently drawn replaced.
@@ -475,6 +477,7 @@ impl Default for Pages {
                 ..Icons::default()
             }),
             art: std::cell::Cell::new([false; crate::art::LAYERS as usize]),
+            art_resident: std::cell::Cell::new([false; crate::art::LAYERS as usize]),
         }
     }
 }
@@ -831,6 +834,41 @@ impl<'a> Canvas<'a> {
                 }
                 self.art_quad(
                     layer,
+                    [xs[column], ys[row], xs[column + 1], ys[row + 1]],
+                    [us[column], vs[row], us[column + 1], vs[row + 1]],
+                    opacity,
+                );
+            }
+        }
+    }
+
+    /// Whether art `layer` is uploaded; asks for it if not, so a caller can
+    /// draw something plain for the few frames it takes to load.
+    pub fn art_loaded(&self, layer: u32) -> bool {
+        let mut wanted = self.pages.art.get();
+        wanted[layer as usize] = true;
+        self.pages.art.set(wanted);
+        self.pages.art_resident.get()[layer as usize]
+    }
+
+    /// A HUD skin nine-sliced over `rect`: its fixed edges `unit` GUI pixels
+    /// per source pixel (shrunk together if `rect` is too small for them),
+    /// the middle stretched.
+    pub fn art_slice(&mut self, slice: crate::art::Slice, rect: [f32; 4], unit: f32, opacity: f32) {
+        let [l, t, r, b] = slice.edges.map(|e| e * unit);
+        let fit_x = ((rect[2] - rect[0]) / (l + r)).min(1.0);
+        let fit_y = ((rect[3] - rect[1]) / (t + b)).min(1.0);
+        let xs = [rect[0], rect[0] + l * fit_x, rect[2] - r * fit_x, rect[2]];
+        let ys = [rect[1], rect[1] + t * fit_y, rect[3] - b * fit_y, rect[3]];
+        let s = crate::art::SIZE as f32;
+        let (us, vs) = (slice.us.map(|u| u / s), slice.vs.map(|v| v / s));
+        for row in 0..3 {
+            for column in 0..3 {
+                if xs[column + 1] <= xs[column] || ys[row + 1] <= ys[row] {
+                    continue;
+                }
+                self.art_quad(
+                    slice.layer,
                     [xs[column], ys[row], xs[column + 1], ys[row + 1]],
                     [us[column], vs[row], us[column + 1], vs[row + 1]],
                     opacity,
@@ -1514,6 +1552,9 @@ impl Pass {
                         side = (side / 2).max(1);
                     }
                     self.art_resident[layer as usize] = true;
+                    let mut resident = self.pages.art_resident.get();
+                    resident[layer as usize] = true;
+                    self.pages.art_resident.set(resident);
                     eprintln!("ART_LAYER_LOADED layer={layer}");
                 }
                 Err(error) => eprintln!("ART_LAYER_FAILED layer={layer} {error}"),
