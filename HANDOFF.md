@@ -4273,3 +4273,45 @@ Benchmarks: three alternating release pairs against 8e1a2f99ad (cool, idle, inde
 paused): lobby frame p50 median -0.45%, CPU p99 median +0.58%; flyover frame p50 median
 -0.35%, CPU p99 median -0.79%. BENCH_REGRESSION=0. The offscreen bench doesn't use the vsync
 pacer.
+
+## 137. TNT Timer on screen; correction to 136
+
+Previous commit: 5d55e15aab.
+
+- TNT Timer was seen on screen for the first time. On a local vanilla server, lit TNT was
+  summoned in front of the player and the frame captured with the new `--tnt-timer` flag.
+  Validation runs use default settings and ignore the settings file, so the switch needs a
+  flag, like `--own-nametag`. Before the fuse is learned the countdown runs from vanilla's
+  80 ticks. After the first explosion it uses the server's fuse: a 127-tick fuse showed
+  2.0 s where 80 ticks would have shown 0.0 s.
+- Fixed: the label was 1.3 blocks up. In its last half second `RenderTNTPrimed` swells the
+  block up to 1.3 times about its centre, to 1.15 blocks, and the depth-tested text dipped
+  into it, half hidden. The label now sits where `renderLivingLabel` puts names: the
+  entity's height (0.98) plus half a block. New test: the label's backing clears the fully
+  swollen block.
+- Correction to HANDOFF 136: its before/after pacing runs (misses 94/224 → 42/64, interval
+  p99, input age) used `--smoke-frames`, which ignores the settings file, so they ran in
+  960x600 windows, not 3440x1382. Re-measured without smoke at 3440x1378 on the 240 Hz
+  monitor, Display mode, Metal HUD fps over 12 s:
+  - 8e1a2f99ad: 233 avg (worst second 220) and 224 (164).
+  - 5d55e15aab: 239 (236) and 239 (236).
+  The OneClient comparison in 136 was already measured without smoke, at full size.
+- Per-miss probe at 240 Hz (not committed): most of the pacer's counted misses are cheap
+  frames that blocked waiting for a drawable (cost ~0.45 ms, lead ~4.3 ms, waited ~3.7 ms),
+  not dropped refreshes. A windowed drawable seems to come free after the compositor's next
+  pass, not at the display vsync. Capping the whole lead (budget plus lateness) gave input
+  age p50 3.4 ms (vs 3.9) but interval p99 5.1 ms (vs 4.6); not kept.
+- Meshing with Max FPS + 67% at 3440x1440, rechecked cool: lobby ~1100 fps, mesh p50 4.5 ms;
+  flyover ~665 fps, mesh p50 8.0 ms. The slowdown noted in 135 was thermal. Interactive-QoS
+  mesh workers meshed slightly faster but cost 2-3% fps and flyover 1% lows; not kept.
+- 1.7 Animations still needs a live check: it needs a held block and attack input, which no
+  smoke flag fakes. Its pose is covered by `old_animations_keep_the_swing_while_blocking`.
+- Captures, inspected: TNT Timer before and after the fix, at eye level and from above.
+
+Gate: 278 client tests with VANILLA_189_REFERENCE_GATE_PASS, trace tests, Python tests, strict
+Clippy in default and alloc-count modes, formatting, layers, public tree, added-line privacy,
+ARM64 release build, WATCHDOG_PASS packets=234 windows=2.
+
+Benchmarks: three alternating release pairs against 5d55e15aab (cool, idle, indexers
+paused): lobby frame p50 median +0.59%, CPU p99 median -1.61%; flyover frame p50 median
+-0.49%, CPU p99 median -0.36%. BENCH_REGRESSION=0.

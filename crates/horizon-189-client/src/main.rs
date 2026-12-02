@@ -3163,6 +3163,9 @@ fn main() -> Result<(), Box<dyn Error>> {
             if options.own_nametag {
                 settings.toggles.own_nametag = true;
             }
+            if options.tnt_timer {
+                settings.toggles.tnt_timer = true;
+            }
             if options.low_fire {
                 settings.toggles.low_fire = true;
             }

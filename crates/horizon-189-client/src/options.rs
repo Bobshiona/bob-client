@@ -26,6 +26,8 @@ pub struct Options {
     pub own_nametag: bool,
     /// Low Fire for this run.
     pub low_fire: bool,
+    /// TNT Timer for this run.
+    pub tnt_timer: bool,
     /// Max FPS (two frames in flight when uncapped) for this run.
     pub max_fps: bool,
     /// Keep Chunks (client-side chunk cache) for this run.
@@ -332,6 +334,7 @@ impl Options {
                 "--own-nametag" => options.own_nametag = true,
                 "--smoke-burning" => options.smoke_burning = true,
                 "--low-fire" => options.low_fire = true,
+                "--tnt-timer" => options.tnt_timer = true,
                 "--max-fps" => options.max_fps = true,
                 "--keep-chunks" => options.keep_chunks = true,
                 "--resource-pack" => options.resource_packs.push(value()?.into()),

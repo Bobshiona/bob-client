@@ -1179,6 +1179,11 @@ pub fn entities(
     }
 }
 
+/// The TNT Timer label's height: `renderLivingLabel`'s entity height plus
+/// half a block, with primed TNT 0.98 tall. Lower, the text dipped into the
+/// block once it swells (up to 1.3 times, about its centre) before exploding.
+const TNT_LABEL: f32 = 0.98 + 0.5;
+
 /// TNT Timer's label: seconds left of `fuse` ticks after `age`, green, then
 /// yellow under two seconds and red under one.
 pub fn tnt_label(fuse: u32, age: u32, partial: f32) -> String {
@@ -1637,7 +1642,7 @@ pub fn nametags(
                 if distance > 64.0 * 64.0 {
                     continue;
                 }
-                let at = position(entity, partial, origin) + Vec3::new(0.0, 1.3, 0.0);
+                let at = position(entity, partial, origin) + Vec3::new(0.0, TNT_LABEL, 0.0);
                 label(
                     through,
                     tested,
@@ -2579,6 +2584,19 @@ mod tests {
         assert_eq!(tnt_label(52, 40, 0.0), "\u{a7}c0.6s");
         // Past the fuse it holds at zero rather than counting up.
         assert_eq!(tnt_label(52, 60, 0.0), "\u{a7}c0.0s");
+    }
+
+    #[test]
+    fn the_tnt_timer_label_clears_the_swollen_block() {
+        // RenderTNTPrimed scales the block up to 1.3 times about its centre,
+        // half a block up; the label's backing reaches 9 font pixels down
+        // at the nametag scale.
+        let swollen_top = 0.5 + 0.5 * 1.3;
+        let label_bottom = TNT_LABEL - 9.0 * 0.016_666_668 * 1.6;
+        assert!(
+            label_bottom > swollen_top,
+            "{label_bottom} <= {swollen_top}"
+        );
     }
 
     #[test]
