@@ -172,6 +172,8 @@ pub struct Toggles {
     pub time_changer: u8,
     /// Clear Weather: no rain or snow drawn or heard, whatever the server says.
     pub clear_weather: bool,
+    /// No Hurt Cam: taking damage doesn't tilt the camera or the hand.
+    pub no_hurt_cam: bool,
     /// The HUD cards' skin: a `HUD_THEMES` index, Stone by default.
     pub hud_theme: u8,
     /// Behind the launcher: 0 the still Cutstone artwork, 1 the live island
@@ -198,6 +200,11 @@ pub struct ChatOptions {
     pub unfocused: f32,
     pub width: f32,
     pub reduced_debug: bool,
+    /// Chat Timestamps: each message starts with the local time it arrived.
+    pub timestamps: bool,
+    /// Compact Chat: a message repeating the one before replaces it with a
+    /// count.
+    pub compact: bool,
 }
 
 impl Default for ChatOptions {
@@ -213,6 +220,8 @@ impl Default for ChatOptions {
             unfocused: 0.443_661_96,
             width: 1.0,
             reduced_debug: false,
+            timestamps: false,
+            compact: false,
         }
     }
 }
@@ -336,6 +345,7 @@ impl Default for Toggles {
             launcher_scene: 1,
             time_changer: 0,
             clear_weather: false,
+            no_hurt_cam: false,
             hud_theme: 1,
             outline: 0,
         }
@@ -559,6 +569,8 @@ impl Settings {
                 unfocused: level("unfocused", d.unfocused),
                 width: level("width", d.width),
                 reduced_debug: flag("reduced_debug", d.reduced_debug),
+                timestamps: flag("timestamps", d.timestamps),
+                compact: flag("compact", d.compact),
             };
         }
         if let Some(Value::Object(keys)) = root.get("keys") {
@@ -669,6 +681,7 @@ impl Settings {
                     .filter(|&v| v < TIMES.len() as u64)
                     .map_or(d.time_changer, |v| v as u8),
                 clear_weather: flag("clear_weather", d.clear_weather),
+                no_hurt_cam: flag("no_hurt_cam", d.no_hurt_cam),
                 hud_theme: t
                     .get("hud_theme")
                     .and_then(Value::as_u64)
@@ -723,6 +736,8 @@ impl Settings {
                 "unfocused": self.chat.unfocused,
                 "width": self.chat.width,
                 "reduced_debug": self.chat.reduced_debug,
+                "timestamps": self.chat.timestamps,
+                "compact": self.chat.compact,
             },
             "keys": self
                 .bindings
@@ -768,6 +783,7 @@ impl Settings {
                 "launcher_scene": t.launcher_scene,
                 "time_changer": t.time_changer,
                 "clear_weather": t.clear_weather,
+                "no_hurt_cam": t.no_hurt_cam,
                 "hud_theme": t.hud_theme,
                 "crosshair": t.crosshair,
                 "outline": t.outline,

@@ -238,6 +238,16 @@ fn text_lines(kind: HudKind, frame: &ModFrame<'_>) -> Vec<String> {
     }
 }
 
+/// The local time now as `3:07 PM`, where the OS gives the time zone.
+pub fn local_clock() -> Option<String> {
+    let now = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .ok()?
+        .as_secs() as i64;
+    let local = now + horizon_threads::utc_offset()?;
+    Some(clock(u32::try_from(local.rem_euclid(86_400)).ok()?))
+}
+
 /// `3:07 PM` from local seconds since midnight.
 fn clock(seconds: u32) -> String {
     let (h, m) = (seconds / 3600 % 24, seconds / 60 % 60);

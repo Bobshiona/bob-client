@@ -56,6 +56,19 @@ pub struct Chat {
     found: Vec<String>,
     found_index: usize,
     names_found: bool,
+    /// Compact Chat: the last message as received, how many times in a row
+    /// it came, and how many lines it took.
+    repeat: Option<(String, u32, usize)>,
+}
+
+/// Prefix `text` (and its tags) with `prefix`, which has no events.
+fn prefixed(prefix: &str, text: &str, tags: &[u16]) -> (String, Vec<u16>) {
+    let mut out = String::with_capacity(prefix.len() + text.len());
+    out.push_str(prefix);
+    out.push_str(text);
+    let mut kept = vec![0; prefix.chars().count()];
+    kept.extend_from_slice(tags);
+    (out, kept)
 }
 
 fn allowed(c: char) -> bool {
@@ -84,14 +97,38 @@ impl Chat {
     pub fn receive(&mut self, res: &Resources, message: &Formatted, tick: f64) {
         eprintln!("[CHAT] {}", strip(&message.text));
         let events = Arc::new(message.events.clone());
+        // Compact Chat: a repeat replaces the lines of the one before (while
+        // the chat isn't scrolled back) and says how many came.
+        let mut count = 1;
+        if self.options.compact
+            && self.scroll == 0
+            && let Some((last, n, lines)) = &self.repeat
+            && *last == message.text
+            && *lines <= self.lines.len()
+        {
+            count = n + 1;
+            self.lines.drain(..*lines);
+        }
+        let (mut text, mut tags) = (message.text.clone(), message.tags.clone());
+        if count > 1 {
+            let suffix = format!(" \u{a7}7(x{count})");
+            tags.extend(std::iter::repeat_n(0, suffix.chars().count()));
+            text.push_str(&suffix);
+        }
+        if self.options.timestamps
+            && let Some(time) = crate::hud_mods::local_clock()
+        {
+            (text, tags) = prefixed(&format!("\u{a7}7[{time}]\u{a7}r "), &text, &tags);
+        }
         // setChatLine wraps at getChatWidth / getChatScale; without Colors
         // the formatting codes go (GuiUtilRenderComponents).
         let width = (self.options.box_width() as f32 / self.options.scale.max(0.01)).floor() as i32;
         let (text, tags) = if self.options.colors {
-            (message.text.clone(), message.tags.clone())
+            (text, tags)
         } else {
-            without_codes(&message.text, &message.tags)
+            without_codes(&text, &tags)
         };
+        let before = self.lines.len();
         for (text, tags) in res.wrap(&text, &tags, width) {
             if self.open && self.scroll > 0 {
                 self.scrolled = true;
@@ -104,6 +141,8 @@ impl Chat {
                 added: tick,
             });
         }
+        let added = self.lines.len() - before;
+        self.repeat = Some((message.text.clone(), count, added));
         self.lines.truncate(MAX_LINES);
     }
 
@@ -771,5 +810,38 @@ mod tests {
         // Late answers after another key are ignored.
         chat.key(KeyCode::KeyA, Some("x"), ModifiersState::empty());
         assert_eq!(chat.completions(vec!["Zed".into()]), None);
+    }
+
+    #[test]
+    fn compact_chat_stacks_repeats_and_timestamps_lead() {
+        let res = crate::ui::test_resources();
+        let mut chat = Chat::default();
+        chat.options.compact = true;
+        let say = |chat: &mut Chat, text: &str| chat.receive(&res, &Formatted::plain(text), 0.0);
+        say(&mut chat, "Cages open in 5 seconds");
+        say(&mut chat, "Cages open in 5 seconds");
+        say(&mut chat, "Cages open in 5 seconds");
+        let texts: Vec<_> = chat.lines.iter().map(|l| l.text.as_str()).collect();
+        assert_eq!(texts, ["Cages open in 5 seconds \u{a7}7(x3)"]);
+        // Tags stay one per character; the count has no click events.
+        assert_eq!(chat.lines[0].tags.len(), chat.lines[0].text.chars().count());
+        say(&mut chat, "GO!");
+        say(&mut chat, "Cages open in 5 seconds");
+        assert_eq!(chat.lines.len(), 3);
+        assert_eq!(chat.lines[0].text, "Cages open in 5 seconds");
+        // Off, repeats are separate lines.
+        chat.options.compact = false;
+        say(&mut chat, "Cages open in 5 seconds");
+        assert_eq!(chat.lines.len(), 4);
+        chat.options.timestamps = true;
+        say(&mut chat, "hi");
+        if horizon_threads::utc_offset().is_some() {
+            let first = &chat.lines[0].text;
+            assert!(
+                first.starts_with("\u{a7}7[") && first.ends_with("]\u{a7}r hi"),
+                "{first}"
+            );
+            assert!(first.contains("AM]") || first.contains("PM]"));
+        }
     }
 }

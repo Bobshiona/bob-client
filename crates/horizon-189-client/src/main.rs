@@ -1861,8 +1861,12 @@ impl ApplicationHandler for App {
                     }
                     if let Some((pose, partial, entities)) = pose {
                         if let Some(snapshot) = &snapshot {
-                            let effects =
-                                hand::camera_effects(&snapshot.hand, partial, self.view_bobbing);
+                            let effects = hand::camera_effects(
+                                &snapshot.hand,
+                                partial,
+                                self.view_bobbing,
+                                !self.settings.toggles.no_hurt_cam,
+                            );
                             renderer.set_camera_effects(effects);
                         }
                         // F5: `orientCamera` moves the view; the player's own
@@ -2049,6 +2053,7 @@ impl ApplicationHandler for App {
                                     sleeve: true,
                                     invisible: s.vitals.effects & (1 << 14) != 0,
                                     bobbing: self.view_bobbing,
+                                    hurt_shake: !self.settings.toggles.no_hurt_cam,
                                     look: [pose.pitch, pose.yaw],
                                     millis: models::millis(),
                                     cast: entities.iter().any(|(_, entity)| {

@@ -32,6 +32,9 @@ pub enum Entry {
     TimeChanger,
     ClearWeather,
     HudTheme,
+    ChatTimestamps,
+    CompactChat,
+    NoHurtCam,
 }
 
 /// Frame caps the FPS card cycles through; 0 follows the display.
@@ -58,6 +61,9 @@ fn entries() -> Vec<Entry> {
         Entry::MetalHud,
         Entry::TimeChanger,
         Entry::ClearWeather,
+        Entry::NoHurtCam,
+        Entry::ChatTimestamps,
+        Entry::CompactChat,
         Entry::HudTheme,
     ]);
     list
@@ -139,6 +145,9 @@ impl Entry {
             Self::TimeChanger => "time_changer",
             Self::ClearWeather => "clear_weather",
             Self::HudTheme => "hud_theme",
+            Self::ChatTimestamps => "chat_timestamps",
+            Self::CompactChat => "compact_chat",
+            Self::NoHurtCam => "no_hurt_cam",
         }
     }
 
@@ -164,6 +173,9 @@ impl Entry {
             Entry::TimeChanger => "Time Changer",
             Entry::ClearWeather => "Clear Weather",
             Entry::HudTheme => "HUD Theme",
+            Entry::ChatTimestamps => "Chat Timestamps",
+            Entry::CompactChat => "Compact Chat",
+            Entry::NoHurtCam => "No Hurt Cam",
         }
     }
 
@@ -185,7 +197,12 @@ impl Entry {
             | Entry::BlockOutline
             | Entry::TimeChanger
             | Entry::ClearWeather => Category::Visual,
-            Entry::FpsLimit | Entry::MetalHud | Entry::HudTheme => Category::General,
+            Entry::FpsLimit
+            | Entry::MetalHud
+            | Entry::HudTheme
+            | Entry::ChatTimestamps
+            | Entry::CompactChat => Category::General,
+            Entry::NoHurtCam => Category::Gameplay,
         }
     }
 
@@ -205,6 +222,9 @@ impl Entry {
             Entry::TimeChanger => "Your sky only",
             Entry::ClearWeather => "No rain or snow, your view only",
             Entry::HudTheme => "Skin for every HUD card",
+            Entry::ChatTimestamps => "Local time on each message",
+            Entry::CompactChat => "Repeats stack as (x2)",
+            Entry::NoHurtCam => "No camera shake on damage",
             _ => self.category().title(),
         }
     }
@@ -225,6 +245,9 @@ impl Entry {
             Entry::ScoreboardNumbers => t.scoreboard_numbers,
             Entry::MetalHud => t.metal_hud,
             Entry::ClearWeather => t.clear_weather,
+            Entry::NoHurtCam => t.no_hurt_cam,
+            Entry::ChatTimestamps => settings.chat.timestamps,
+            Entry::CompactChat => settings.chat.compact,
             Entry::TimeChanger
             | Entry::HudTheme
             | Entry::Crosshair
@@ -317,6 +340,9 @@ impl Entry {
             Entry::ScoreboardNumbers => t.scoreboard_numbers = !t.scoreboard_numbers,
             Entry::MetalHud => t.metal_hud = !t.metal_hud,
             Entry::ClearWeather => t.clear_weather = !t.clear_weather,
+            Entry::NoHurtCam => t.no_hurt_cam = !t.no_hurt_cam,
+            Entry::ChatTimestamps => settings.chat.timestamps = !settings.chat.timestamps,
+            Entry::CompactChat => settings.chat.compact = !settings.chat.compact,
             Entry::TimeChanger => {
                 t.time_changer = (t.time_changer + 1) % crate::settings::TIMES.len() as u8;
             }
@@ -540,6 +566,9 @@ fn module_art(entry: Entry, settings: &Settings) -> crate::art::Image {
         Entry::Hud(HudKind::Day) => Module::DayCounter,
         Entry::TimeChanger => Module::TimeChanger,
         Entry::ClearWeather => Module::WeatherChanger,
+        Entry::ChatTimestamps => Module::ChatTimestamps,
+        Entry::CompactChat => Module::CompactChat,
+        Entry::NoHurtCam => Module::NoHurtCam,
         Entry::HudTheme => {
             return settings.toggles.theme().map_or(Image::Mark, |theme| {
                 Image::Skin(theme, crate::art::Skin::Keycap)
@@ -1795,7 +1824,7 @@ mod tests {
             menu.geometry(layout, &settings)
                 .cards
                 .iter()
-                .any(|(e, _)| *e == Entry::MetalHud)
+                .any(|(e, _)| Some(e) == entries().last())
         );
         menu.wheel(layout, 99, &settings);
         assert_eq!(menu.scroll, 0);

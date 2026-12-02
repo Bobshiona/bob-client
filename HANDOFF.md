@@ -3906,3 +3906,29 @@ p99 901 -> 886 us (median -2.53%); flyover frame p50 1420 -> 1424 us (median +0.
 1166 -> 1159 us (median +0.35%). GPU p99 rose about 5% in both scenes (1188 -> 1245 us lobby,
 1597 -> 1676 us flyover): the skinned cards sample the art texture with trilinear filtering.
 BENCH_REGRESSION=0. Background system indexing was running during the pairs.
+
+## 124. Chat Timestamps, Compact Chat, No Hurt Cam
+
+Previous commit: e871ad74fa.
+
+- Chat Timestamps (General): each message starts with the local time it arrived, grey, as
+  `[3:07 PM]`. It is added before wrapping, so long messages wrap as one line would; with Colors
+  off the colour codes go with the rest.
+- Compact Chat (General): a message identical to the one before replaces that one's lines and
+  ends with a grey `(x2)`, `(x3)` and so on; anything in between starts a new count. It waits
+  while the chat is scrolled back, so the view never jumps. Click events keep their characters;
+  the added text has none (test).
+- No Hurt Cam (Gameplay): taking damage no longer tilts the camera or the hand
+  (`hurtCameraEffect` skipped); the red damage tint on your own model in third person stays.
+- All three are off by default, have their own expansion 3 icons and persist in settings.json.
+- The Mods menu's scroll test now looks for the last card, whatever it is, instead of Metal HUD.
+
+Gate: 268 client tests with VANILLA_189_REFERENCE_GATE_PASS, trace tests, Python tests, strict
+Clippy in default and alloc-count modes, formatting, layers, public tree, added-line privacy,
+ARM64 release build, WATCHDOG_PASS packets=234 windows=2.
+
+Benchmarks: three alternating release pairs against e871ad74fa passed (BENCH_REGRESSION=0), but
+Spotlight's indexer was busy throughout and both builds ran about 25% slower than in HANDOFF
+123, so treat these as a no-regression check only: lobby frame p50 median -0.46%, CPU p99
+median -6.41% (pairs +44.07%, -54.16%, -6.41%); flyover frame p50 median -2.01%, CPU p99
+median +2.22%. The three mods are off by default and add no per-frame work while off.

@@ -179,15 +179,16 @@ const Y: Vec3 = Vec3::Y;
 const Z: Vec3 = Vec3::Z;
 
 /// `hurtCameraEffect` then `setupViewBobbing`, applied before the camera
-/// orientation (and to the hand).
-pub fn camera_effects(state: &Tracked, partial: f32, bobbing: bool) -> Mat4 {
+/// orientation (and to the hand). Without `shake` (No Hurt Cam) damage
+/// leaves the view still.
+pub fn camera_effects(state: &Tracked, partial: f32, bobbing: bool, shake: bool) -> Mat4 {
     let mut m = Mat4::IDENTITY;
     if let Some(dead) = state.dead {
         let time = dead as f32 + partial;
         m *= rotate(40.0 - 8000.0 / (time + 200.0), Z);
     }
     let hurt = f32::from(state.hurt) - partial;
-    if hurt >= 0.0 {
+    if shake && hurt >= 0.0 {
         let f = (hurt / 10.0).powi(4) * PI;
         // attackedAtYaw is zero for the local player in 1.8.9.
         m *= rotate(-f.sin() * 14.0, Z);
@@ -610,6 +611,8 @@ pub struct Frame<'a> {
     pub sleeve: bool,
     pub invisible: bool,
     pub bobbing: bool,
+    /// Damage tilts the hand (off with No Hurt Cam).
+    pub hurt_shake: bool,
     /// The camera's pitch and yaw this frame.
     pub look: [f32; 2],
     /// The local player's bobber is out.
@@ -632,7 +635,7 @@ pub fn draw(
     let [pitch, yaw] = frame.look;
     let arm_pitch = lerp(state.arm[0][0], state.arm[1][0], t);
     let arm_yaw = lerp(state.arm[0][1], state.arm[1][1], t);
-    let mut m = camera_effects(state, t, frame.bobbing)
+    let mut m = camera_effects(state, t, frame.bobbing, frame.hurt_shake)
         * rotate((pitch - arm_pitch) * 0.1, X)
         * rotate((yaw - arm_yaw) * 0.1, Y);
     let used = state.using.map(|ticks| ticks as f32 + t);
@@ -787,15 +790,15 @@ mod tests {
             hurt: 10,
             ..Tracked::default()
         };
-        assert!(camera_effects(&state, 0.0, true).abs_diff_eq(Mat4::IDENTITY, 1e-5));
+        assert!(camera_effects(&state, 0.0, true, true).abs_diff_eq(Mat4::IDENTITY, 1e-5));
         state.hurt = 8;
-        let tilted = camera_effects(&state, 0.0, true);
+        let tilted = camera_effects(&state, 0.0, true, true);
         assert!(tilted.x_axis.y.abs() > 0.1, "roll about Z");
         state.hurt = 0;
         state.camera = [[0.1, 0.0]; 2];
         state.walked = [0.5; 2];
-        let bob = camera_effects(&state, 0.0, true);
+        let bob = camera_effects(&state, 0.0, true, true);
         assert_ne!(bob, Mat4::IDENTITY);
-        assert_eq!(camera_effects(&state, 0.0, false), Mat4::IDENTITY);
+        assert_eq!(camera_effects(&state, 0.0, false, true), Mat4::IDENTITY);
     }
 }
