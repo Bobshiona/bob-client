@@ -26,6 +26,8 @@ pub struct Options {
     pub own_nametag: bool,
     /// Low Fire for this run.
     pub low_fire: bool,
+    /// Max FPS (two frames in flight when uncapped) for this run.
+    pub max_fps: bool,
     /// Keep Chunks (client-side chunk cache) for this run.
     pub keep_chunks: bool,
     /// Resource packs for this run, highest priority first, instead of the
@@ -181,6 +183,7 @@ pub const HELP: &str = "Horizon 1.8.9\n\
     --own-nametag                 Your name over your own model in F5 for this run\n\
     --smoke-burning               Draw the first-person fire overlay as if burning\n\
     --low-fire                    Low Fire for this run\n\
+    --max-fps                     Max FPS (two frames in flight when uncapped) for this run\n\
     --keep-chunks                 Keep columns the server unloads inside the render distance\n\
     --resource-pack PATH          Use this pack (repeat; first is highest) instead of the selected ones\n\
     --fov F                       World vertical FOV 30-110 degrees (default 70)\n\
@@ -329,6 +332,7 @@ impl Options {
                 "--own-nametag" => options.own_nametag = true,
                 "--smoke-burning" => options.smoke_burning = true,
                 "--low-fire" => options.low_fire = true,
+                "--max-fps" => options.max_fps = true,
                 "--keep-chunks" => options.keep_chunks = true,
                 "--resource-pack" => options.resource_packs.push(value()?.into()),
                 "--render-scale" => {

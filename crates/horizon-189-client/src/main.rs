@@ -1124,7 +1124,7 @@ impl App {
         let vsync = self.schedule() == pacing::Schedule::Vsync;
         if let Some(renderer) = &mut self.renderer {
             renderer.bench = self.bench;
-            if renderer.set_vsync(vsync) {
+            if renderer.set_vsync(vsync, self.settings.video.max_fps) {
                 self.pacer.reset_phase();
                 self.planned = None;
                 self.next_frame = now;
@@ -3165,6 +3165,9 @@ fn main() -> Result<(), Box<dyn Error>> {
             }
             if options.low_fire {
                 settings.toggles.low_fire = true;
+            }
+            if options.max_fps {
+                settings.video.max_fps = true;
             }
             if options.keep_chunks {
                 settings.toggles.keep_chunks = true;

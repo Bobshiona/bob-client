@@ -298,6 +298,9 @@ pub struct Video {
     pub clouds: u8,
     /// `entityShadows`.
     pub entity_shadows: bool,
+    /// Max FPS: with no frame limit, the CPU prepares the next frame while
+    /// the GPU draws this one (two frames in flight) instead of waiting.
+    pub max_fps: bool,
 }
 
 impl Default for Video {
@@ -317,6 +320,7 @@ impl Default for Video {
             mipmaps: 4,
             clouds: 1,
             entity_shadows: true,
+            max_fps: false,
         }
     }
 }
@@ -804,6 +808,7 @@ impl Settings {
                 mipmaps: number("mipmaps").map_or(d.mipmaps, |n| n.clamp(0.0, 4.0) as u8),
                 clouds: number("clouds").map_or(d.clouds, |n| n.clamp(0.0, 1.0) as u8),
                 entity_shadows: flag("entity_shadows", d.entity_shadows),
+                max_fps: flag("max_fps", d.max_fps),
             };
         }
         if let Some(Value::Object(t)) = root.get("toggles") {
@@ -943,6 +948,7 @@ impl Settings {
                 "mipmaps": self.video.mipmaps,
                 "clouds": self.video.clouds,
                 "entity_shadows": self.video.entity_shadows,
+                "max_fps": self.video.max_fps,
                 "render_scale": self.video.render_scale,
             },
             "toggles": {

@@ -44,6 +44,7 @@ pub enum Entry {
     LowFire,
     OldAnimations,
     TntTimer,
+    MaxFps,
     Mode(GameMode),
 }
 
@@ -68,6 +69,7 @@ fn entries() -> Vec<Entry> {
         Entry::Crosshair,
         Entry::BlockOutline,
         Entry::FpsLimit,
+        Entry::MaxFps,
         Entry::MetalHud,
         Entry::TimeChanger,
         Entry::ClearWeather,
@@ -181,6 +183,7 @@ impl Entry {
             Self::LowFire => "low_fire",
             Self::OldAnimations => "old_animations",
             Self::TntTimer => "tnt_timer",
+            Self::MaxFps => "max_fps",
             Self::GlintColor => "glint_color",
             Self::Mode(mode) => mode.key(),
         }
@@ -219,6 +222,7 @@ impl Entry {
             Entry::LowFire => "Low Fire",
             Entry::OldAnimations => "1.7 Animations",
             Entry::TntTimer => "TNT Timer",
+            Entry::MaxFps => "Max FPS",
             Entry::GlintColor => "Glint Color",
             Entry::Mode(mode) => mode.title(),
         }
@@ -243,6 +247,7 @@ impl Entry {
             | Entry::TimeChanger
             | Entry::ClearWeather => Category::Visual,
             Entry::FpsLimit
+            | Entry::MaxFps
             | Entry::MetalHud
             | Entry::HudTheme
             | Entry::ChatTimestamps
@@ -282,6 +287,7 @@ impl Entry {
             Entry::LowFire => "Burning flames sit lower",
             Entry::OldAnimations => "Block-hits show the swing",
             Entry::TntTimer => "Learns each server's fuse",
+            Entry::MaxFps => "Unlimited frames, CPU and GPU overlap",
             Entry::NoHurtCam => "No camera shake on damage",
             _ => self.category().title(),
         }
@@ -310,6 +316,7 @@ impl Entry {
             Entry::LowFire => t.low_fire,
             Entry::OldAnimations => t.old_animations,
             Entry::TntTimer => t.tnt_timer,
+            Entry::MaxFps => settings.video.max_fps,
             Entry::ChatTimestamps => settings.chat.timestamps,
             Entry::CompactChat => settings.chat.compact,
             Entry::TimeChanger
@@ -441,6 +448,7 @@ impl Entry {
             Entry::LowFire => t.low_fire = !t.low_fire,
             Entry::OldAnimations => t.old_animations = !t.old_animations,
             Entry::TntTimer => t.tnt_timer = !t.tnt_timer,
+            Entry::MaxFps => settings.video.max_fps = !settings.video.max_fps,
             Entry::ParticleMultiplier => {
                 t.particle_multiplier =
                     (t.particle_multiplier + 1) % crate::settings::PARTICLE_MULTIPLIERS.len() as u8;
@@ -694,6 +702,7 @@ fn module_art(entry: Entry, settings: &Settings) -> crate::art::Image {
         Entry::LowFire => Module::LowFire,
         Entry::OldAnimations => Module::OldAnimations,
         Entry::TntTimer => Module::TntTimer,
+        Entry::MaxFps => Module::FrameLimit,
         Entry::GlintColor => Module::GlintColor,
         Entry::Mode(mode) => return Image::Mode(mode.badge()),
         Entry::HudTheme => {

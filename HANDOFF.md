@@ -4191,3 +4191,47 @@ median +1.04%), CPU p99 median +1.95%; flyover frame p50 1418 -> 1417 us (median
 p99 median -0.44%. BENCH_REGRESSION=0. Back at ~1100 lobby fps after a cooling break, which
 supports the earlier slow runs being the fanless Mac throttling. The launcher isn't on the
 bench path.
+
+## 135. Max FPS (opt-in two frames in flight); why OneClient runs faster
+
+Previous commit: ebda7cf2b2.
+
+- Compared against OneClient's Metal 1.8.9 build on the same Mac. Four differences explain its
+  higher and smoother counter:
+  1. Pixels. It renders at non-Retina scale 1 with a 67% render scale; Bob renders the full
+     Retina drawable at 100%. On the built-in screen that is about 3.4x as many pixels for Bob.
+     The bench is GPU-bound at these sizes (cpu p50 0.2-0.5 ms, gpu p50 1.4-2 ms), so pixels
+     are most of the gap.
+  2. Frames in flight. OneClient keeps 3; Bob kept 1, so the CPU waited for the GPU every frame.
+  3. Presentation. OneClient uses a fresh-frame mailbox; Bob's default Frame Limit is Display
+     (Fifo-paced).
+  4. Lighter defaults (no mipmaps, no entity shadows).
+- New General mod: **Max FPS** (`video.max_fps`, default off, `--max-fps`). With Frame Limit
+  Unlimited (Immediate) it lets the CPU record frame N+1 while the GPU draws frame N (frame
+  latency 2). Any other present mode, or the switch off, keeps latency 1, so the default path
+  is unchanged. The renderer keeps a queue of submission indices and the bench waits on the one
+  `latency` frames back, so GPU timings stay honest. The log reports `present_mode` and
+  `frame_latency` when either changes. This is the held frames-in-flight patch from the staging
+  pool work, now behind a switch because it failed the lobby CPU p99 gate as a default.
+- Resolution sweep (release, uncapped, lobby / flyover avg fps):
+
+  | Drawable  | Base      | Max FPS   | Render 67% | Both      |
+  |-----------|-----------|-----------|------------|-----------|
+  | 3420x2082 | 394 / 361 | 605 / 446 | 490 / 362  | 635 / 487 |
+  | 3440x1440 | 569 / 400 | 714 / 493 | 558 / 401  | 805 / 512 |
+
+  Max FPS on the Retina drawable raised lobby 1% low from 113 to 441 fps. With both on, the GPU
+  drops to 0.3-0.7 ms and the CPU becomes the limit (cpu p50 0.7-1.3 ms). Chunk meshing slows
+  noticeably (lobby mesh p50 7 -> 18-37 ms, flyover p50 at the 100 ms cap) because the main
+  thread now competes with the mesh workers on this fanless Mac. Worth watching before Max FPS
+  becomes a default.
+- Captures, inspected: Mods menu General tab with Max FPS off and on.
+
+Gate: 276 client tests with VANILLA_189_REFERENCE_GATE_PASS, trace tests, Python tests, strict
+Clippy in default and alloc-count modes, formatting, layers, public tree, added-line privacy,
+ARM64 release build, WATCHDOG_PASS packets=234 windows=2.
+
+Benchmarks (default settings, Max FPS off): three alternating release pairs against ebda7cf2b2
+on a cool, idle Mac (display kept awake, indexers paused): lobby frame p50 median -4.70% (pairs
++0.47%, -4.70%, -7.28%), CPU p99 median -3.85%; flyover frame p50 median -0.28%, CPU p99 median
+-0.54%. BENCH_REGRESSION=0. The default path does no extra work, so these are noise.

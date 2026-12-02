@@ -56,6 +56,11 @@ pub struct Renderer {
     /// `--bench`: wait for each frame's GPU work and keep its duration.
     pub bench: bool,
     pub gpu_time: std::time::Duration,
+    /// `--bench`: submissions not yet waited for, oldest first. The bench
+    /// throttles on these as the window's drawables throttle the game.
+    in_flight: std::collections::VecDeque<wgpu::SubmissionIndex>,
+    /// Max FPS: two frames in flight when uncapped.
+    max_fps: bool,
     /// Time this frame spent waiting for the display to hand back a
     /// drawable: pacing, not work.
     pub acquire_wait: std::time::Duration,
@@ -142,7 +147,7 @@ impl Renderer {
             .present_modes
             .contains(&wgpu::PresentMode::Immediate);
         config.present_mode = wgpu::PresentMode::Fifo;
-        config.desired_maximum_frame_latency = FRAME_LATENCY;
+        config.desired_maximum_frame_latency = frame_latency(config.present_mode, false);
         Self::add_interface_view(&mut config);
         let registry = assets
             .as_ref()
@@ -206,6 +211,8 @@ impl Renderer {
             shot: None,
             bench: false,
             gpu_time: std::time::Duration::ZERO,
+            in_flight: std::collections::VecDeque::new(),
+            max_fps: false,
             acquire_wait: std::time::Duration::ZERO,
             acquired_at: std::time::Instant::now(),
             presented_at: std::time::Instant::now(),
@@ -325,15 +332,20 @@ impl Renderer {
         true
     }
 
-    /// Vsync on (FIFO), or immediate presentation for uncapped frame rates.
-    pub fn set_vsync(&mut self, vsync: bool) -> bool {
+    /// Vsync on (FIFO), or immediate presentation for uncapped frame rates;
+    /// `max_fps` lets uncapped frames overlap CPU and GPU.
+    pub fn set_vsync(&mut self, vsync: bool, max_fps: bool) -> bool {
         let mode = present_mode(vsync, self.immediate);
-        if self.config.present_mode != mode {
+        self.max_fps = max_fps;
+        let latency = frame_latency(mode, max_fps);
+        if self.config.present_mode != mode || self.config.desired_maximum_frame_latency != latency
+        {
             self.config.present_mode = mode;
+            self.config.desired_maximum_frame_latency = latency;
             if self.drawable {
                 self.surface.configure(&self.device, &self.config);
             }
-            eprintln!("present_mode={mode:?}");
+            eprintln!("present_mode={mode:?} frame_latency={latency}");
             return true;
         }
         false
@@ -1003,7 +1015,8 @@ impl Renderer {
                     .present_modes
                     .contains(&wgpu::PresentMode::Immediate);
                 self.config.present_mode = present_mode(vsync, self.immediate);
-                self.config.desired_maximum_frame_latency = FRAME_LATENCY;
+                self.config.desired_maximum_frame_latency =
+                    frame_latency(self.config.present_mode, self.max_fps);
                 Self::add_interface_view(&mut self.config);
                 if self.config.format != previous_format
                     && let Some(registry) = self.registry.clone()
@@ -1299,15 +1312,27 @@ impl Renderer {
             }
         }
         let upload = self.scene.as_mut().and_then(Scene::take_upload);
-        self.queue
+        let submitted = self
+            .queue
             .submit(upload.into_iter().chain(std::iter::once(encoder.finish())));
         if let Some(scene) = &mut self.scene {
             scene.recall();
         }
         if self.bench {
-            // Submit-to-completion: an upper bound on this frame's GPU time.
+            // The layer has latency + 1 drawables: one on screen and the rest
+            // being drawn. Offscreen, wait the same way, for the frame
+            // `latency` submissions back, so the bench paces as the window
+            // does. The wait is the time the GPU held the CPU back.
+            self.in_flight.push_back(submitted);
             let waited = std::time::Instant::now();
-            self.device.poll(wgpu::PollType::wait_indefinitely())?;
+            let latency = self.config.desired_maximum_frame_latency.max(1) as usize;
+            while self.in_flight.len() >= latency {
+                let oldest = self.in_flight.pop_front().expect("queue is nonempty");
+                self.device.poll(wgpu::PollType::Wait {
+                    submission_index: Some(oldest),
+                    timeout: None,
+                })?;
+            }
             self.gpu_time = waited.elapsed();
         }
         // Read-backs copy the drawable, so they come before presenting it.
@@ -1335,9 +1360,27 @@ impl Renderer {
     }
 }
 
-/// Frames the swap chain may queue ahead of the display. One is Metal's
-/// minimum: the layer keeps two drawables, one on screen and one drawn into.
-const FRAME_LATENCY: u32 = 1;
+/// Frames the GPU may be drawing while the display shows another: the layer
+/// keeps this many + 1 drawables.
+///
+/// Uncapped (Immediate) with Max FPS: two. With one, the CPU sits idle
+/// through each frame's submit latency and GPU time, and the GPU through the
+/// next frame's CPU time; with two the CPU prepares the next frame while the
+/// GPU draws this one, so a frame costs the slower of the two instead of
+/// their sum. Off by default: the overlap raises per-frame CPU time (both
+/// share the chip's power), which the bench's CPU p99 gate counts.
+///
+/// Otherwise one, Metal's minimum. Under vsync and frame limits (Fifo) the
+/// just-in-time pacer starts each frame shortly before the refresh it is
+/// shown at and relies on the second drawable being free; a third would let
+/// frames queue a whole refresh behind the display.
+fn frame_latency(mode: wgpu::PresentMode, max_fps: bool) -> u32 {
+    if mode == wgpu::PresentMode::Immediate && max_fps {
+        2
+    } else {
+        1
+    }
+}
 
 /// Vsync presents Fifo. Otherwise Immediate where the surface offers it
 /// (Metal turns display sync off); Fifo, which every surface supports,
@@ -1361,6 +1404,10 @@ mod present_tests {
         assert_eq!(present_mode(true, false), PresentMode::Fifo);
         assert_eq!(present_mode(false, true), PresentMode::Immediate);
         assert_eq!(present_mode(false, false), PresentMode::Fifo);
+        // Uncapped frames overlap CPU and GPU; paced frames never queue.
+        assert_eq!(super::frame_latency(PresentMode::Immediate, true), 2);
+        assert_eq!(super::frame_latency(PresentMode::Immediate, false), 1);
+        assert_eq!(super::frame_latency(PresentMode::Fifo, true), 1);
         // A recreated surface keeps the mode it had: Immediate stays
         // Immediate, and vsync stays Fifo.
         let carried = |mode: PresentMode| present_mode(mode != PresentMode::Immediate, true);
