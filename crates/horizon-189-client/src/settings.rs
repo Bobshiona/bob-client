@@ -182,6 +182,8 @@ pub struct Toggles {
     /// Nick Hider: your own name reads "You" in chat, the tab list and the
     /// sidebar.
     pub nick_hider: bool,
+    /// Own Nametag: your name over your own model in third person.
+    pub own_nametag: bool,
     /// Armor Durability: the Armor card shows each piece's durability left.
     pub armor_durability: bool,
     /// Particle Multiplier: a `PARTICLE_MULTIPLIERS` index for hit bursts.
@@ -489,6 +491,7 @@ impl Default for Toggles {
             no_hurt_cam: false,
             nick_hider: false,
             armor_durability: true,
+            own_nametag: false,
             particle_multiplier: 0,
             hit_color: 0,
             glint_color: 0,
@@ -830,6 +833,7 @@ impl Settings {
                 no_hurt_cam: flag("no_hurt_cam", d.no_hurt_cam),
                 nick_hider: flag("nick_hider", d.nick_hider),
                 armor_durability: flag("armor_durability", d.armor_durability),
+                own_nametag: flag("own_nametag", d.own_nametag),
                 particle_multiplier: t
                     .get("particle_multiplier")
                     .and_then(Value::as_u64)
@@ -949,6 +953,7 @@ impl Settings {
                 "no_hurt_cam": t.no_hurt_cam,
                 "nick_hider": t.nick_hider,
                 "armor_durability": t.armor_durability,
+                "own_nametag": t.own_nametag,
                 "particle_multiplier": t.particle_multiplier,
                 "hit_color": t.hit_color,
                 "glint_color": t.glint_color,

@@ -22,6 +22,8 @@ pub struct Options {
     pub render_scale: Option<u8>,
     /// Raw Input (GameController mouse motion) for this run.
     pub raw_input: bool,
+    /// Own Nametag (your name over your F5 model) for this run.
+    pub own_nametag: bool,
     /// Keep Chunks (client-side chunk cache) for this run.
     pub keep_chunks: bool,
     /// Resource packs for this run, highest priority first, instead of the
@@ -172,6 +174,7 @@ pub const HELP: &str = "Horizon 1.8.9\n\
     --fast-graphics               Graphics: Fast (opaque leaves) for this run\n\
     --render-scale PERCENT        World resolution, 50-100% of the window\n\
     --raw-input                   Unaccelerated mouse motion (GameController) for this run\n\
+    --own-nametag                 Your name over your own model in F5 for this run\n\
     --keep-chunks                 Keep columns the server unloads inside the render distance\n\
     --resource-pack PATH          Use this pack (repeat; first is highest) instead of the selected ones\n\
     --fov F                       World vertical FOV 30-110 degrees (default 70)\n\
@@ -317,6 +320,7 @@ impl Options {
                 "--pvp-hud" => options.pvp_hud = true,
                 "--fast-graphics" => options.fast_graphics = true,
                 "--raw-input" => options.raw_input = true,
+                "--own-nametag" => options.own_nametag = true,
                 "--keep-chunks" => options.keep_chunks = true,
                 "--resource-pack" => options.resource_packs.push(value()?.into()),
                 "--render-scale" => {

@@ -2042,6 +2042,8 @@ impl ApplicationHandler for App {
                         let world_gui = self.view.world_gui();
                         let first_person = self.view.perspective == 0;
                         renderer.names = world_gui;
+                        renderer.own_nametag = self.settings.toggles.own_nametag;
+                        renderer.hide_name = self.settings.toggles.nick_hider;
                         // `doRenderEntity` skips the debug box when debug info is reduced.
                         let reduced = self.settings.chat.reduced_debug
                             || snapshot.as_ref().is_some_and(|s| s.reduced_debug);
@@ -3106,6 +3108,9 @@ fn main() -> Result<(), Box<dyn Error>> {
             }
             if options.raw_input {
                 settings.toggles.raw_input = true;
+            }
+            if options.own_nametag {
+                settings.toggles.own_nametag = true;
             }
             if options.keep_chunks {
                 settings.toggles.keep_chunks = true;

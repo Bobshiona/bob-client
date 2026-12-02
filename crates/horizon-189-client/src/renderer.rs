@@ -38,6 +38,10 @@ pub struct Renderer {
     pub names: bool,
     /// F5: the local player's model, drawn with the others.
     pub own_body: Option<(i32, horizon_world_189::entities::Entity)>,
+    /// Own Nametag: F5's model gets a name tag too.
+    pub own_nametag: bool,
+    /// Nick Hider: your name tag reads `nick::ALIAS`.
+    pub hide_name: bool,
     /// F3's `E:`: entities in view this frame.
     pub entities_drawn: usize,
     /// F3+B.
@@ -190,6 +194,8 @@ impl Renderer {
             offscreen: None,
             offscreen_frames: 0,
             names: true,
+            own_nametag: false,
+            hide_name: false,
             own_body: None,
             entities_drawn: 0,
             hitboxes: false,
@@ -622,7 +628,8 @@ impl Renderer {
             crate::scene::entity_reached(walk, entity)
                 && crate::scene::entity_in_view(&planes, entity, partial, origin)
         };
-        // F5's own model draws with the others but never gets a name tag.
+        // F5's own model draws with the others; it gets a name tag only
+        // with Own Nametag.
         let with_own;
         let drawn = match &self.own_body {
             Some(own) => {
@@ -672,13 +679,14 @@ impl Renderer {
             crate::models::nametags(
                 &mut through,
                 &mut tested,
-                entities,
+                if self.own_nametag { drawn } else { entities },
                 partial,
                 scene.origin(),
                 self.pose,
                 &font,
                 board,
                 own_name,
+                self.hide_name.then_some(crate::nick::ALIAS),
                 &in_view,
             );
         }

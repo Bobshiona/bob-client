@@ -1525,6 +1525,7 @@ pub fn nametags(
     font: &LabelFont<'_>,
     board: &crate::scoreboard::Scoreboard,
     own_name: &str,
+    own_alias: Option<&str>,
     in_view: &dyn Fn(&Entity) -> bool,
 ) {
     // `RendererLivingEntity.canRenderName` with team name-tag visibility.
@@ -1609,7 +1610,12 @@ pub fn nametags(
                     );
                     at += Vec3::new(0.0, 9.0 * 1.15 * 0.016_666_668 * 1.6, 0.0);
                 }
-                label(through, tested, at, &board.format(&profile.name), sneaking);
+                let name = board.format(&profile.name);
+                let name = match own_alias {
+                    Some(alias) => crate::nick::hide_plain(&name, own_name, alias),
+                    None => name,
+                };
+                label(through, tested, at, &name, sneaking);
             }
             (Kind::Mob(_) | Kind::Object(78), _) => {
                 let Some(name) = &entity.custom_name else {

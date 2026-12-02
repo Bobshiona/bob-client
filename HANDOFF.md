@@ -4049,3 +4049,28 @@ Benchmarks: three alternating release pairs against b670df1052 passed (BENCH_REG
 while the owner was using the Mac, so pairs swung widely (lobby p50 pairs -56.78%, +30.81%,
 -0.76%): a no-regression check only. Medians: lobby frame p50 -0.76%, CPU p99 -13.67%; flyover
 frame p50 -8.43%, CPU p99 -20.54%. The bench player wears no armour.
+
+## 130. Own Nametag
+
+Previous commit: d0c28f3b18.
+
+- Own Nametag (Visual): in F5 your own model gets the same name tag other players have (team
+  prefix and suffix, below-name score, sneaking dims it). Vanilla never labels the local
+  player, so it is off by default. With Nick Hider on, the tag reads "You".
+- `--own-nametag` turns it on for a capture run. Captures, inspected: F5 back and front views
+  with the tag over the model; the backing is vanilla's black at 25% (sampled: sky
+  (170, 200, 255) under it reads (125, 148, 191)).
+- A Toggle Sneak card was started in this round and removed again before commit: it is on the
+  never-build list (`docs/sprint-queue.md`) and the settings test caught it.
+
+Gate: 273 client tests with VANILLA_189_REFERENCE_GATE_PASS, trace tests, Python tests, strict
+Clippy in default and alloc-count modes, formatting, layers, public tree, added-line privacy,
+ARM64 release build, WATCHDOG_PASS packets=234 windows=2.
+
+Benchmarks: the first A/B against d0c28f3b18 ran while the owner played Roblox (250% CPU and
+the GPU) and is meaningless (base lobby 143 fps, pairs up to +481%); it reported regressions.
+The unchanged rerun, with nobody at the Mac but Roblox still open and drawing (so both builds
+ran near 270 fps), passed (BENCH_REGRESSION=0): lobby frame p50 3327 -> 3321 us (pairs +5.10%,
+-0.87%, -0.45%; median -0.45%), CPU p99 median -2.13%; flyover frame p50 4815 -> 4814 us
+(median +1.71%), CPU p99 median +0.24%. Own Nametag is off by default and only chooses which
+entity list the name tags read.

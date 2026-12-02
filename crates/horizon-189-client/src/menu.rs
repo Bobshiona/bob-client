@@ -40,6 +40,7 @@ pub enum Entry {
     NickHider,
     ParticleMultiplier,
     ArmorDurability,
+    OwnNametag,
     Mode(GameMode),
 }
 
@@ -72,6 +73,7 @@ fn entries() -> Vec<Entry> {
         Entry::HitColor,
         Entry::GlintColor,
         Entry::ParticleMultiplier,
+        Entry::OwnNametag,
         Entry::ChatTimestamps,
         Entry::CompactChat,
         Entry::NickHider,
@@ -169,6 +171,7 @@ impl Entry {
             Self::NickHider => "nick_hider",
             Self::ParticleMultiplier => "particle_multiplier",
             Self::ArmorDurability => "armor_durability",
+            Self::OwnNametag => "own_nametag",
             Self::GlintColor => "glint_color",
             Self::Mode(mode) => mode.key(),
         }
@@ -203,6 +206,7 @@ impl Entry {
             Entry::NickHider => "Nick Hider",
             Entry::ParticleMultiplier => "Particle Multiplier",
             Entry::ArmorDurability => "Armor Durability",
+            Entry::OwnNametag => "Own Nametag",
             Entry::GlintColor => "Glint Color",
             Entry::Mode(mode) => mode.title(),
         }
@@ -235,6 +239,7 @@ impl Entry {
             Entry::NoHurtCam => Category::Gameplay,
             Entry::Mode(_) => Category::Modes,
             Entry::ArmorDurability => Category::Hud,
+            Entry::OwnNametag => Category::Visual,
             Entry::HitColor | Entry::GlintColor | Entry::ParticleMultiplier => Category::Visual,
         }
     }
@@ -259,6 +264,7 @@ impl Entry {
             Entry::CompactChat => "Repeats stack as (x2)",
             Entry::NickHider => "Your name shows as You",
             Entry::ArmorDurability => "Numbers on Armor Status",
+            Entry::OwnNametag => "Your name over you in F5",
             Entry::NoHurtCam => "No camera shake on damage",
             _ => self.category().title(),
         }
@@ -283,6 +289,7 @@ impl Entry {
             Entry::NoHurtCam => t.no_hurt_cam,
             Entry::NickHider => t.nick_hider,
             Entry::ArmorDurability => t.armor_durability,
+            Entry::OwnNametag => t.own_nametag,
             Entry::ChatTimestamps => settings.chat.timestamps,
             Entry::CompactChat => settings.chat.compact,
             Entry::TimeChanger
@@ -410,6 +417,7 @@ impl Entry {
             Entry::NoHurtCam => t.no_hurt_cam = !t.no_hurt_cam,
             Entry::NickHider => t.nick_hider = !t.nick_hider,
             Entry::ArmorDurability => t.armor_durability = !t.armor_durability,
+            Entry::OwnNametag => t.own_nametag = !t.own_nametag,
             Entry::ParticleMultiplier => {
                 t.particle_multiplier =
                     (t.particle_multiplier + 1) % crate::settings::PARTICLE_MULTIPLIERS.len() as u8;
@@ -659,6 +667,7 @@ fn module_art(entry: Entry, settings: &Settings) -> crate::art::Image {
         Entry::NickHider => Module::NickHider,
         Entry::ParticleMultiplier => Module::ParticleMultiplier,
         Entry::ArmorDurability => Module::ArmorDurability,
+        Entry::OwnNametag => Module::OwnNametag,
         Entry::GlintColor => Module::GlintColor,
         Entry::Mode(mode) => return Image::Mode(mode.badge()),
         Entry::HudTheme => {
