@@ -6,8 +6,6 @@ use crate::ui::Canvas;
 
 /// The window behind everything.
 pub const BASE: u32 = 0xFF17_1816;
-/// Sidebars and sheets.
-pub const SURFACE: u32 = 0xFF22_231F;
 /// Cards and rows on a surface.
 pub const CARD: u32 = 0xFF2A_2B25;
 /// A card under the pointer.

@@ -2512,8 +2512,8 @@ impl ApplicationHandler for App {
                             .as_ref()
                             .map_or(updater::Status::Off, updater::Updater::status);
                         let settings = &self.settings;
-                        if let Err(error) = renderer.draw_ui(tick, |canvas, registry, skin| {
-                            launcher.draw(canvas, registry, skin, settings, &status, mouse);
+                        if let Err(error) = renderer.draw_ui(tick, |canvas, _registry, skin| {
+                            launcher.draw(canvas, skin, settings, &status, mouse);
                         }) {
                             self.fail(event_loop, error);
                             return;

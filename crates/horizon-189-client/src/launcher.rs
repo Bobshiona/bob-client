@@ -10,13 +10,10 @@
 use crate::{
     settings::{CROSSHAIRS, HudKind, Settings},
     status::{Pinger, State},
-    style,
-    terrain::Registry,
-    ui::{Canvas, ICONS, Layout, WIDGETS},
+    ui::{Canvas, ICONS, Layout},
     updater::Status,
 };
 use horizon_auth::Session;
-use horizon_protocol_47::nbt::Item;
 use std::sync::{Arc, Mutex};
 
 /// The Microsoft account as the launcher shows it.
@@ -93,15 +90,15 @@ impl Page {
         }
     }
 
-    /// The item in this page's hotbar slot: a bed, a compass, a book,
-    /// redstone and a comparator.
-    fn item(self) -> i16 {
+    /// The page's Cutstone icon on the rail.
+    fn icon(self) -> crate::art::Image {
+        use crate::art::{Image, Launcher as Icon};
         match self {
-            Page::Home => 355,
-            Page::Servers => 345,
-            Page::News => 340,
-            Page::Mods => 331,
-            Page::Settings => 404,
+            Page::Home => Image::Mark,
+            Page::Servers => Image::Launcher(Icon::Servers),
+            Page::News => Image::Launcher(Icon::Updates),
+            Page::Mods => Image::Launcher(Icon::Mods),
+            Page::Settings => Image::Launcher(Icon::Settings),
         }
     }
 }
@@ -897,7 +894,6 @@ impl Launcher {
     pub fn draw(
         &self,
         canvas: &mut Canvas<'_>,
-        registry: &Registry,
         skin: &dyn Fn(u128) -> Option<u32>,
         settings: &Settings,
         update: &Status,
@@ -920,65 +916,55 @@ impl Launcher {
         let targets = self.targets(view, settings);
         let rect = |target| targets.iter().find(|(t, _)| *t == target).map(|(_, r)| *r);
         let hover = |target| rect(target).is_some_and(|r| inside(r, mouse));
-        mc(canvas, "Bob Client", LEFT, 14.0, 3.0, WHITE);
+        // Home's brand, and a rail of Cutstone cards: the page's icon,
+        // its name and its number key.
+        canvas.art(
+            crate::art::Image::Mark,
+            [LEFT - 2.0, 8.0, LEFT + 32.0, 42.0],
+            1.0,
+        );
+        mc(canvas, "BOB CLIENT", LEFT + 38.0, 14.0, 3.0, WHITE);
         for (i, page) in Page::ALL.iter().enumerate() {
+            use crate::art::Control;
             let r = nav(i);
             let selected = *page == self.page;
-            canvas.sprite(WIDGETS, r[0], r[1], 60.0, 0.0, 22.0, 22.0, [1.0; 4]);
-            if selected {
-                canvas.sprite(
-                    WIDGETS,
-                    r[0] - 1.0,
-                    r[1] - 1.0,
-                    0.0,
-                    22.0,
-                    24.0,
-                    24.0,
-                    [1.0; 4],
-                );
-            }
-            crate::hud::item_slot(canvas, registry, &item(page.item()), r[0] + 3.0, r[1] + 3.0);
-            let color = if selected || inside(r, mouse) {
-                WHITE
+            let hovered = inside(r, mouse);
+            let card = if selected {
+                Control::CardSelected
+            } else if hovered {
+                Control::CardHover
             } else {
-                0xFFD0_D0D0
+                Control::CardNormal
             };
-            // A chat-style plate keeps the label readable over any panorama.
-            let w = mc_width(canvas, page.label(), 1.0);
-            canvas.rect(
-                r[0] + 26.0,
-                r[1] + 4.0,
-                r[0] + 34.0 + w,
-                r[1] + 18.0,
-                0xB800_0000,
+            canvas.art_frame(card, r, 5.0, 1.0);
+            canvas.art_fit(
+                page.icon(),
+                [r[0] + 4.0, r[1] + 3.0, r[0] + 20.0, r[3] - 3.0],
+                1.0,
             );
-            mc(canvas, page.label(), r[0] + 30.0, r[1] + 7.0, 1.0, color);
-            mc(
-                canvas,
-                &(i + 1).to_string(),
-                r[0] + 16.0,
-                r[1] + 13.0,
-                0.5,
-                GRAY,
-            );
+            let color = if selected || hovered { WHITE } else { MUTED };
+            mc(canvas, page.label(), r[0] + 25.0, r[1] + 7.0, 1.0, color);
+            let key = (i + 1).to_string();
+            let w = mc_width(canvas, &key, 1.0);
+            mc(canvas, &key, r[2] - 7.0 - w, r[1] + 7.0, 1.0, DARK_GRAY);
         }
         self.header(canvas, view, skin, &rect, &hover);
         match self.page {
             Page::Home => {}
-            Page::Servers => self.servers(canvas, registry, settings, &targets, &rect, mouse),
+            Page::Servers => self.servers(canvas, settings, &targets, &rect, mouse),
             Page::News => self.news_page(canvas, view, &rect, &hover),
             Page::Mods => {
                 let s = sheet(view);
-                tooltip(canvas, s);
+                panel(canvas, s);
                 for (i, entry) in MODS.iter().enumerate() {
-                    let (row, button) = line(s, i, 8, MOD_BUTTON);
+                    let (row, control) = line(s, i, 8, MOD_BUTTON);
                     let label = match entry.value(settings) {
                         Value::Switch(true) => "ON".to_owned(),
                         Value::Switch(false) => "OFF".to_owned(),
                         Value::Choice(text) => text,
                     };
                     let on = !matches!(entry.value(settings), Value::Switch(false));
-                    let color = if on { WHITE } else { GRAY };
+                    let color = if on { WHITE } else { MUTED };
                     mc(
                         canvas,
                         entry.title(),
@@ -987,15 +973,33 @@ impl Launcher {
                         1.0,
                         color,
                     );
-                    vanilla_button(canvas, button, &label, inside(row, mouse), 1.0);
+                    let lit = matches!(entry.value(settings), Value::Switch(true));
+                    button(
+                        canvas,
+                        button_rect(control),
+                        &label,
+                        inside(row, mouse),
+                        lit,
+                    );
                 }
+                // The launcher keeps the core switches; every mod is in the
+                // game's own Mods menu.
+                let (hint, _) = line(s, MODS.len(), 8, MOD_BUTTON);
+                mc(
+                    canvas,
+                    "All mods: Right Shift in game",
+                    hint[0] + 3.0,
+                    hint[1] + 6.0,
+                    1.0,
+                    MUTED_DARK,
+                );
             }
             Page::Settings => {
                 let s = sheet(view);
                 let bottom = s[1] + 8.0 + 4.0 * LINE_H + 40.0;
-                tooltip(canvas, [s[0], s[1], s[2], bottom]);
+                panel(canvas, [s[0], s[1], s[2], bottom]);
                 for (i, setting) in SETTINGS.iter().enumerate() {
-                    let (row, button) = line(s, i, 4, SETTING_BUTTON);
+                    let (row, control) = line(s, i, 4, SETTING_BUTTON);
                     let label = match setting.value(settings) {
                         Value::Switch(true) => "ON".to_owned(),
                         Value::Switch(false) => "OFF".to_owned(),
@@ -1009,10 +1013,17 @@ impl Launcher {
                         1.0,
                         WHITE,
                     );
-                    vanilla_button(canvas, button, &label, inside(row, mouse), 1.0);
+                    let lit = matches!(setting.value(settings), Value::Switch(true));
+                    button(
+                        canvas,
+                        button_rect(control),
+                        &label,
+                        inside(row, mouse),
+                        lit,
+                    );
                 }
                 let y = s[1] + 8.0 + 4.0 * LINE_H + 10.0;
-                canvas.rect(s[0] + 7.0, y - 5.0, s[2] - 7.0, y - 4.0, 0x6050_5070);
+                canvas.rect(s[0] + 7.0, y - 5.0, s[2] - 7.0, y - 4.0, 0x60B4_B6B2);
                 let room = s[2]
                     - s[0]
                     - if matches!(update, Status::Ready(_)) {
@@ -1025,7 +1036,7 @@ impl Launcher {
                 if matches!(update, Status::Ready(_))
                     && let Some(restart) = rect(Target::Restart)
                 {
-                    vanilla_button(canvas, restart, "Restart", hover(Target::Restart), 1.0);
+                    button(canvas, restart, "Restart", hover(Target::Restart), true);
                 }
             }
         }
@@ -1041,7 +1052,7 @@ impl Launcher {
             let lines = wrap(canvas, message, view.width - 2.0 * LEFT - 12.0);
             let shown = lines.len().min(3);
             let y = view.height - 29.0 - shown as f32 * 11.0;
-            tooltip(
+            panel(
                 canvas,
                 [LEFT, y - 5.0, view.width - LEFT, y + shown as f32 * 11.0],
             );
@@ -1296,11 +1307,11 @@ impl Launcher {
             Account::Checking => right(canvas, "Checking your account...", x1, GRAY),
             Account::SignedOut => {
                 right(canvas, "Signed out", chip[0] - 8.0, GRAY);
-                vanilla_button(canvas, chip, "Sign in", hover(Target::Account), 1.0);
+                button(canvas, chip, "Sign in", hover(Target::Account), true);
             }
             Account::Failed(reason) => {
                 right(canvas, &reason, chip[0] - 8.0, GRAY);
-                vanilla_button(canvas, chip, "Retry", hover(Target::Account), 1.0);
+                button(canvas, chip, "Retry", hover(Target::Account), true);
             }
             Account::Waiting { uri, code } => {
                 let site = uri
@@ -1313,12 +1324,12 @@ impl Launcher {
                         copy[0] - 8.0,
                         WHITE,
                     );
-                    vanilla_button(canvas, copy, "Copy code", hover(Target::Copy), 1.0);
+                    button(canvas, copy, "Copy code", hover(Target::Copy), false);
                 }
-                vanilla_button(canvas, chip, "Waiting", false, 1.0);
+                button(canvas, chip, "Waiting", false, false);
             }
             Account::SignedIn(session) => {
-                vanilla_button(canvas, chip, "Sign out", hover(Target::Account), 1.0);
+                button(canvas, chip, "Sign out", hover(Target::Account), false);
                 let name = &session.profile.username;
                 let w = mc_width(canvas, name, 1.0);
                 let x = chip[0] - 8.0 - w;
@@ -1347,12 +1358,14 @@ impl Launcher {
         hovered: bool,
     ) {
         let selected = index == self.selected;
-        if selected {
-            frame(canvas, r, style::SURFACE, style::ACCENT, style::EDGE);
-            canvas.rect(r[0], r[1], r[0] + 2.0, r[3], style::ACCENT);
+        let card = if selected {
+            crate::art::Control::CardSelected
+        } else if hovered {
+            crate::art::Control::CardHover
         } else {
-            tooltip(canvas, r);
-        }
+            crate::art::Control::CardNormal
+        };
+        canvas.art_frame(card, r, 5.0, 1.0);
         let name_color = if hovered || selected {
             WHITE
         } else {
@@ -1376,7 +1389,7 @@ impl Launcher {
         if r[3] - r[1] <= 30.0 && name != address {
             x += mc_width(canvas, &title, 1.0) + 8.0;
             let address = fit(canvas, address, r[2] - 22.0 - x, 1.0);
-            mc(canvas, &address, x, r[1] + 6.0, 1.0, DARK_GRAY);
+            mc(canvas, &address, x, r[1] + 6.0, 1.0, MUTED_DARK);
             x = r[0] + 7.0;
         }
         mc(canvas, &line, x, lower, 1.0, GRAY);
@@ -1403,14 +1416,13 @@ impl Launcher {
         if let Some(State::Online(info)) = &state {
             let ms = format!("{} ms", info.ping_ms);
             let w = mc_width(canvas, &ms, 1.0);
-            mc(canvas, &ms, r[2] - 7.0 - w, lower, 1.0, DARK_GRAY);
+            mc(canvas, &ms, r[2] - 7.0 - w, lower, 1.0, MUTED_DARK);
         }
     }
 
     fn servers(
         &self,
         canvas: &mut Canvas<'_>,
-        registry: &Registry,
         settings: &Settings,
         targets: &[(Target, [f32; 4])],
         rect: &dyn Fn(Target) -> Option<[f32; 4]>,
@@ -1430,43 +1442,39 @@ impl Launcher {
             }
         }
         if let Some(field) = rect(Target::Field) {
-            // `GuiTextField`: a grey border round a black box.
-            let edge = if self.field.is_some() {
-                WHITE
+            // The Cutstone input; lime-edged while it has focus.
+            let control = if self.field.is_some() {
+                crate::art::Control::CardSelected
             } else {
-                0xFFA0_A0A0
+                crate::art::Control::Input
             };
-            canvas.rect(
-                field[0] - 1.0,
-                field[1] - 1.0,
-                field[2] + 1.0,
-                field[3] + 1.0,
-                edge,
-            );
-            canvas.rect(field[0], field[1], field[2], field[3], 0xFF00_0000);
+            canvas.art_frame(control, inset(field, -1.0), 4.0, 1.0);
             let (text, color) = match &self.field {
                 Some(text) => (format!("{text}_"), 0xFFE0_E0E0),
-                None => ("Add a server address".to_owned(), DARK_GRAY),
+                None => ("Add a server address".to_owned(), MUTED_DARK),
             };
             mc(canvas, &text, field[0] + 4.0, field[1] + 6.0, 1.0, color);
         }
         if let Some(add) = rect(Target::Add) {
-            vanilla_button(canvas, add, "Add", inside(add, mouse), 1.0);
+            button(canvas, add, "Add", inside(add, mouse), false);
         }
         if let Some(play) = rect(Target::Play) {
+            // Home's Launch, for the selected server.
             let over = inside(play, mouse);
-            vanilla_button(canvas, play, "", over, 2.0);
-            let w = mc_width(canvas, "Play", 2.0) + 22.0;
+            let control = if over {
+                crate::art::Control::PrimaryPressed
+            } else {
+                crate::art::Control::PrimaryNormal
+            };
+            canvas.art_frame(control, play, 8.0, 1.0);
+            let w = mc_width(canvas, "Play", 2.0) + 28.0;
             let x = ((play[0] + play[2] - w) / 2.0).round();
-            crate::hud::item_slot(canvas, registry, &item(276), x, play[1] + 12.0);
-            mc(
-                canvas,
-                "Play",
-                x + 22.0,
-                play[1] + 13.0,
-                2.0,
-                if over { YELLOW } else { WHITE },
+            canvas.art_fit(
+                crate::art::Image::Launcher(crate::art::Launcher::Launch),
+                [x, play[1] + 8.0, x + 24.0, play[1] + 32.0],
+                1.0,
             );
+            mc(canvas, "Play", x + 30.0, play[1] + 13.0, 2.0, WHITE);
         }
     }
 
@@ -1478,12 +1486,13 @@ impl Launcher {
         hover: &dyn Fn(Target) -> bool,
     ) {
         let x1 = view.width - LEFT;
-        let panel = [x1 - 260.0, TOP, x1, view.height - 40.0];
-        tooltip(canvas, panel);
+        let sheet = [x1 - 260.0, TOP, x1, view.height - 40.0];
+        panel(canvas, sheet);
+        let panel = sheet;
         let index = self.news_page.min(self.news.len().saturating_sub(1));
         if let Some(entry) = self.news.get(index) {
             let x = panel[0] + 10.0;
-            mc(canvas, &entry.title, x, panel[1] + 10.0, 1.0, YELLOW);
+            mc(canvas, &entry.title, x, panel[1] + 10.0, 1.0, GREEN);
             let mut y = panel[1] + 26.0;
             for line in &entry.lines {
                 for (k, part) in wrap(canvas, line, panel[2] - panel[0] - 30.0)
@@ -1494,7 +1503,7 @@ impl Launcher {
                         break;
                     }
                     if k == 0 {
-                        mc(canvas, "-", x, y, 1.0, GRAY);
+                        mc(canvas, "-", x, y, 1.0, GREEN);
                     }
                     mc(canvas, part, x + 10.0, y, 1.0, 0xFFE0_E0E0);
                     y += 10.0;
@@ -1507,10 +1516,10 @@ impl Launcher {
         let w = mc_width(canvas, &page, 1.0);
         mc(canvas, &page, x1 - 58.0 - w, view.height - 26.0, 1.0, GRAY);
         if let Some(back) = rect(Target::NewsBack) {
-            vanilla_button(canvas, back, "<", hover(Target::NewsBack), 1.0);
+            button(canvas, back, "<", hover(Target::NewsBack), false);
         }
         if let Some(next) = rect(Target::NewsNext) {
-            vanilla_button(canvas, next, ">", hover(Target::NewsNext), 1.0);
+            button(canvas, next, ">", hover(Target::NewsNext), false);
         }
     }
 }
@@ -1519,16 +1528,9 @@ const WHITE: u32 = 0xFFFF_FFFF;
 /// Chat colours: `§7`, `§8` and `§e`.
 const GRAY: u32 = 0xFFAA_AAAA;
 const DARK_GRAY: u32 = 0xFF55_5555;
+/// Secondary text on Cutstone's charcoal: grey that stays readable.
+const MUTED_DARK: u32 = 0xFF80_8480;
 const YELLOW: u32 = 0xFFFF_FF55;
-
-fn item(id: i16) -> Item {
-    Item {
-        id,
-        count: 1,
-        damage: 0,
-        nbt: None,
-    }
-}
 
 /// Minecraft's font at `size` times, with its drop shadow; returns the
 /// width drawn.
@@ -1561,36 +1563,29 @@ fn mc_width(canvas: &Canvas<'_>, text: &str, size: f32) -> f32 {
     canvas.res.width(text) as f32 * size
 }
 
-/// A vanilla button (`GuiButton`) at `size` times.
-fn vanilla_button(canvas: &mut Canvas<'_>, r: [f32; 4], label: &str, hover: bool, size: f32) {
-    let base = canvas.scale;
-    canvas.scale = base * size;
-    let s = |v: f32| v / size;
-    crate::hud::button_widget(
-        canvas,
-        label,
-        [s(r[0]), s(r[1]), s(r[2] - r[0]), s(r[3] - r[1])],
-        true,
-        hover,
-    );
-    canvas.scale = base;
+/// A Cutstone button with its label centred: lime when `lit` (a switch
+/// that's on, the main action), stone otherwise; lighter under the mouse.
+fn button(canvas: &mut Canvas<'_>, r: [f32; 4], label: &str, hover: bool, lit: bool) {
+    use crate::art::Control;
+    let control = match (lit, hover) {
+        (true, false) => Control::PrimaryNormal,
+        (true, true) => Control::PrimaryPressed,
+        (false, false) => Control::SecondaryNormal,
+        (false, true) => Control::CardHover,
+    };
+    canvas.art_frame(control, r, 4.0, 1.0);
+    centred(canvas, label, r, 1.0, WHITE);
 }
 
-/// Vanilla's tooltip box (`GuiScreen.drawHoveringText`): near-black violet
-/// with a purple border fading down.
-fn tooltip(canvas: &mut Canvas<'_>, r: [f32; 4]) {
-    frame(canvas, r, style::BASE, style::EDGE, style::EDGE);
+/// A row's button, a unit shorter top and bottom so stacked rows keep a gap.
+fn button_rect(r: [f32; 4]) -> [f32; 4] {
+    [r[0], r[1] + 1.0, r[2], r[3] - 1.0]
 }
 
-fn frame(canvas: &mut Canvas<'_>, [x0, y0, x1, y1]: [f32; 4], fill: u32, top: u32, bottom: u32) {
-    // The fill leaves the four corner pixels open.
-    canvas.rect(x0 + 1.0, y0, x1 - 1.0, y1, fill);
-    canvas.rect(x0, y0 + 1.0, x0 + 1.0, y1 - 1.0, fill);
-    canvas.rect(x1 - 1.0, y0 + 1.0, x1, y1 - 1.0, fill);
-    canvas.rect(x0 + 1.0, y0 + 1.0, x1 - 1.0, y0 + 2.0, top);
-    canvas.rect(x0 + 1.0, y1 - 2.0, x1 - 1.0, y1 - 1.0, bottom);
-    canvas.gradient(x0 + 1.0, y0 + 2.0, x0 + 2.0, y1 - 2.0, top, bottom);
-    canvas.gradient(x1 - 2.0, y0 + 2.0, x1 - 1.0, y1 - 2.0, top, bottom);
+/// The Cutstone stone panel round `r`, its frame just outside so content
+/// laid out for `r` clears the border.
+fn panel(canvas: &mut Canvas<'_>, r: [f32; 4]) {
+    canvas.art_frame(crate::art::Control::Panel, inset(r, -6.0), 10.0, 1.0);
 }
 
 /// `12345` as `12,345`.
@@ -1864,7 +1859,7 @@ mod tests {
     fn news_reads_titles_and_lines_and_pages_stop_at_the_ends() {
         let entries = news(include_str!("../NEWS.md"));
         assert!(entries.len() >= 3);
-        assert_eq!(entries[0].title, "Bob Client, with a launcher of its own");
+        assert_eq!(entries[0].title, "Twenty new mods and HUD skins");
         assert!(
             entries
                 .iter()

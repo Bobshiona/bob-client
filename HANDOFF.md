@@ -4158,3 +4158,36 @@ p99 median -18.21%; flyover frame p50 median -0.63%, CPU p99 median +1.41%. Sinc
 midnight both builds run near 830 fps in the lobby instead of 1100 with no visible load (other
 apps quit, indexers paused, display kept awake), so pairs swing; treat these as loose bounds.
 The timer is off by default and adds no work while off.
+
+## 134. Every launcher page in Cutstone; News for this week
+
+Previous commit: 942b23d4e3.
+
+- Servers, News, Mods and Settings now match Cutstone Home instead of vanilla widgets: the B
+  mark and BOB CLIENT header; a rail of Cutstone cards with each page's supplied icon (the mark,
+  Servers, Updates, Mods, Settings), its name and its number key, the current page lime-edged;
+  stone panels round the Mods, Settings and News sheets and the notice line; lime buttons for
+  switches that are on, Sign in, Restart and Play (with the Launch icon, as on Home), stone
+  buttons for the rest; server rows as Cutstone cards (selected lime-edged, hovered lighter);
+  the address field as the Cutstone input, lime-edged while typing. Layout and hit targets are
+  unchanged, so the page tests hold as they were.
+- The Mods page keeps its core switches and says where the rest are ("All mods: Right Shift in
+  game") in the empty last row.
+- `NEWS.md` gains four entries for this week's mods, HUD skins, game-mode setups and launcher
+  look; the News test now expects the new first entry.
+- The vanilla-button, tooltip-frame and hotbar-item helpers the launcher no longer draws with
+  are gone, with `style::SURFACE`.
+- HANDOFF 131 said F1 hides the fire overlay; it doesn't: the overlay draws in the hand pass
+  whether or not the hand does (capture with `--smoke-hide-gui`).
+- Captures, inspected: Servers, News, Mods and Settings.
+
+Gate: 276 client tests with VANILLA_189_REFERENCE_GATE_PASS, trace tests, Python tests, strict
+Clippy in default and alloc-count modes, formatting, layers, public tree, added-line privacy,
+ARM64 release build, WATCHDOG_PASS packets=234 windows=2.
+
+Benchmarks: three alternating release pairs against 942b23d4e3 on a cool, idle Mac (display
+kept awake, indexers paused): lobby frame p50 865 -> 877 us (pairs +1.04%, +1.97%, +0.80%;
+median +1.04%), CPU p99 median +1.95%; flyover frame p50 1418 -> 1417 us (median -0.28%), CPU
+p99 median -0.44%. BENCH_REGRESSION=0. Back at ~1100 lobby fps after a cooling break, which
+supports the earlier slow runs being the fanless Mac throttling. The launcher isn't on the
+bench path.
