@@ -764,16 +764,22 @@ impl Renderer {
     }
 
     /// Rebuild the first-person hand.
+    /// `fire`: the first-person fire overlay this frame, its tick and Low
+    /// Fire's drop, or `None` when not burning.
     pub fn set_hand(
         &mut self,
         frame: Option<&crate::hand::Frame<'_>>,
+        fire: Option<(u64, f32)>,
     ) -> Result<(), Box<dyn Error>> {
         let (Some(scene), Some(registry)) = (&mut self.scene, &self.registry) else {
             return Ok(());
         };
-        let (mut vertices, mut glint) = (Vec::new(), Vec::new());
+        let (mut vertices, mut glint, mut flames) = (Vec::new(), Vec::new(), Vec::new());
         if let Some(frame) = frame {
             crate::hand::draw(&mut vertices, &mut glint, frame, registry);
+        }
+        if let (Some((tick, drop)), Some(sprite)) = (fire, registry.fire) {
+            crate::hand::fire_overlay(&mut flames, sprite, tick, drop);
         }
         scene.set_hand(
             &self.device,
@@ -781,6 +787,7 @@ impl Renderer {
             &self.world_config,
             &vertices,
             &glint,
+            &flames,
         )
     }
 

@@ -9,6 +9,10 @@ mod bindings;
 mod chat;
 mod clouds;
 mod combo;
+
+/// Low Fire: how much lower the first-person fire overlay sits, in view
+/// units (vanilla draws it 0.3 below centre).
+const LOW_FIRE: f32 = 0.15;
 mod connection;
 mod container_input;
 mod controls_screen;
@@ -156,6 +160,8 @@ struct App {
     smoke_inventory: bool,
     smoke_menu: bool,
     smoke_menu_tab: Option<usize>,
+    /// Validation only: draw the fire overlay as if burning.
+    smoke_burning: bool,
     smoke_mod_settings: bool,
     smoke_video_bottom: bool,
     smoke_hud_editor: bool,
@@ -2090,7 +2096,24 @@ impl ApplicationHandler for App {
                                     }),
                                 }
                             });
-                        if let Err(error) = renderer.set_hand(hand_frame.as_ref()) {
+                        // `renderOverlays`: the fire overlay in first person while
+                        // burning, outside spectator mode.
+                        let fire = snapshot
+                            .as_ref()
+                            .filter(|s| {
+                                first_person
+                                    && s.game_mode != 3
+                                    && (s.vitals.burning || self.smoke_burning)
+                            })
+                            .map(|_| {
+                                let drop = if self.settings.toggles.low_fire {
+                                    LOW_FIRE
+                                } else {
+                                    0.0
+                                };
+                                (models::millis() / 50, drop)
+                            });
+                        if let Err(error) = renderer.set_hand(hand_frame.as_ref(), fire) {
                             self.fail(event_loop, error);
                             return;
                         }
@@ -3024,6 +3047,7 @@ fn main() -> Result<(), Box<dyn Error>> {
         smoke_inventory: options.smoke_inventory,
         smoke_menu: options.smoke_menu,
         smoke_menu_tab: options.smoke_menu_tab,
+        smoke_burning: options.smoke_burning,
         smoke_mod_settings: options.smoke_mod_settings,
         smoke_video_bottom: options.smoke_video_bottom,
         smoke_hud_editor: options.smoke_hud_editor,
@@ -3111,6 +3135,9 @@ fn main() -> Result<(), Box<dyn Error>> {
             }
             if options.own_nametag {
                 settings.toggles.own_nametag = true;
+            }
+            if options.low_fire {
+                settings.toggles.low_fire = true;
             }
             if options.keep_chunks {
                 settings.toggles.keep_chunks = true;

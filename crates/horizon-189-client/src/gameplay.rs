@@ -23,6 +23,8 @@ pub struct Vitals {
     pub effects: u32,
     /// `EntityPlayer.getScore`, metadata index 18.
     pub score: i32,
+    /// `Entity.isBurning` on the client: flag 0x01 of metadata index 0.
+    pub burning: bool,
 }
 impl Default for Vitals {
     fn default() -> Self {
@@ -35,6 +37,7 @@ impl Default for Vitals {
             absorption: 0.0,
             effects: 0,
             score: 0,
+            burning: false,
         }
     }
 }

@@ -1471,6 +1471,9 @@ fn run_actor(
                                         (18, horizon_protocol_47::nbt::Meta::Int(score)) => {
                                             vitals.score = *score;
                                         }
+                                        (0, horizon_protocol_47::nbt::Meta::Byte(flags)) => {
+                                            vitals.burning = *flags & 1 != 0;
+                                        }
                                         _ => {}
                                     }
                                 }

@@ -24,6 +24,8 @@ pub struct Options {
     pub raw_input: bool,
     /// Own Nametag (your name over your F5 model) for this run.
     pub own_nametag: bool,
+    /// Low Fire for this run.
+    pub low_fire: bool,
     /// Keep Chunks (client-side chunk cache) for this run.
     pub keep_chunks: bool,
     /// Resource packs for this run, highest priority first, instead of the
@@ -44,6 +46,8 @@ pub struct Options {
     pub smoke_menu: bool,
     pub smoke_bob: bool,
     pub smoke_mod_settings: bool,
+    /// Validation only: draw the first-person fire overlay as if burning.
+    pub smoke_burning: bool,
     /// Validation only: open the mod menu on this tab (`Category::ALL` index).
     pub smoke_menu_tab: Option<usize>,
     pub smoke_video_bottom: bool,
@@ -175,6 +179,8 @@ pub const HELP: &str = "Horizon 1.8.9\n\
     --render-scale PERCENT        World resolution, 50-100% of the window\n\
     --raw-input                   Unaccelerated mouse motion (GameController) for this run\n\
     --own-nametag                 Your name over your own model in F5 for this run\n\
+    --smoke-burning               Draw the first-person fire overlay as if burning\n\
+    --low-fire                    Low Fire for this run\n\
     --keep-chunks                 Keep columns the server unloads inside the render distance\n\
     --resource-pack PATH          Use this pack (repeat; first is highest) instead of the selected ones\n\
     --fov F                       World vertical FOV 30-110 degrees (default 70)\n\
@@ -321,6 +327,8 @@ impl Options {
                 "--fast-graphics" => options.fast_graphics = true,
                 "--raw-input" => options.raw_input = true,
                 "--own-nametag" => options.own_nametag = true,
+                "--smoke-burning" => options.smoke_burning = true,
+                "--low-fire" => options.low_fire = true,
                 "--keep-chunks" => options.keep_chunks = true,
                 "--resource-pack" => options.resource_packs.push(value()?.into()),
                 "--render-scale" => {

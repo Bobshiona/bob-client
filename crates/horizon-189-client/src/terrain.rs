@@ -15,6 +15,31 @@ use std::{
     path::Path,
 };
 
+/// An animated sprite's frames packed in a grid in one entity layer.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct FireSprite {
+    pub layer: u32,
+    pub frames: u32,
+    pub per_row: u32,
+    /// A frame's side in texels.
+    pub side: u32,
+}
+
+impl FireSprite {
+    /// Frame `tick`'s texel rectangle as layer coordinates (u0, v0, u1, v1);
+    /// vanilla advances the fire one frame per tick.
+    pub fn frame(self, tick: u64) -> [f32; 4] {
+        let i = (tick % u64::from(self.frames.max(1))) as u32;
+        let s = crate::models::LAYER_SIZE as f32;
+        let (x, y) = (
+            (i % self.per_row * self.side) as f32,
+            (i / self.per_row * self.side) as f32,
+        );
+        let side = self.side as f32;
+        [x / s, y / s, (x + side) / s, (y + side) / s]
+    }
+}
+
 #[repr(C)]
 #[derive(Clone, Copy, Debug, Pod, Zeroable)]
 pub struct Vertex {
@@ -422,6 +447,8 @@ pub struct Registry {
     /// Looked up for every held and dropped item each frame: `Keys`, not SipHash.
     item_layers: HashMap<i16, u32, Keys>,
     overlays: HashMap<&'static str, u32, Keys>,
+    /// `blocks/fire_layer_1`'s frames for the first-person fire overlay.
+    pub fire: Option<FireSprite>,
     /// Each item sprite layer's extruded mesh, by layer, from its
     /// opaque-pixel edges; `flat_item` for other layers.
     item_meshes: Vec<Option<ItemMesh>>,
@@ -1466,6 +1493,43 @@ impl Registry {
             }
         }
         // Two-layer item sprites the interface tints: potions and leather.
+        // `ItemRenderer.renderFireInFirstPerson`'s sprite: the animation
+        // strip's frames in a grid in one entity layer.
+        let fire = assets
+            .texture_at_vanilla_size("minecraft:blocks/fire_layer_1")
+            .ok()
+            .and_then(|image| {
+                let side = image.width as usize;
+                if side == 0 || side > size {
+                    return None;
+                }
+                let per_row = size / side;
+                let frames = (image.height as usize / side).clamp(1, per_row * per_row);
+                let mut canvas = vec![0u8; size * size * 4];
+                for frame in 0..frames {
+                    let (cx, cy) = (frame % per_row * side, frame / per_row * side);
+                    for y in 0..side {
+                        let from = (frame * side + y) * side * 4;
+                        let Some(row) = image.rgba.get(from..from + side * 4) else {
+                            break;
+                        };
+                        let to = ((cy + y) * size + cx) * 4;
+                        canvas[to..to + side * 4].copy_from_slice(row);
+                    }
+                }
+                let layer = entity_textures.len() as u32;
+                entity_textures.push(Texture {
+                    width: size as u32,
+                    height: size as u32,
+                    rgba: canvas,
+                });
+                Some(FireSprite {
+                    layer,
+                    frames: frames as u32,
+                    per_row: per_row as u32,
+                    side: side as u32,
+                })
+            });
         let mut overlays = HashMap::default();
         for name in OVERLAY_SPRITES {
             if let Ok(image) = assets.texture_at_vanilla_size(&format!("minecraft:items/{name}")) {
@@ -1588,6 +1652,7 @@ impl Registry {
             flat_item: ItemMesh::new(&[]),
             item_layers,
             overlays,
+            fire,
             block_layers,
             inventory,
             greedy: true,

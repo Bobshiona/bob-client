@@ -434,6 +434,9 @@ pub struct Scene {
     hand_glint: wgpu::RenderPipeline,
     /// First-person vertices, then their glint.
     hand_glint_count: u32,
+    /// The first-person fire overlay's vertices, after the glint's.
+    hand_fire_count: u32,
+    hand_fire: wgpu::RenderPipeline,
     fixture: Option<GpuMesh>,
     columns: HashMap<(i32, i32), GpuColumn>,
     regions: crate::render_regions::Pool,
@@ -888,6 +891,17 @@ impl Scene {
                 Default::default(),
             ),
         ];
+        // `renderFireInFirstPerson`: depth func GL_ALWAYS, no depth writes,
+        // alpha blending, in the hand pass's sRGB view.
+        let hand_fire = make_overlay(
+            "First-person fire",
+            wgpu::CompareFunction::Always,
+            triangles,
+            wgpu::BlendState::ALPHA_BLENDING,
+            "fire_linear",
+            config.format,
+            Default::default(),
+        );
         // The hand pass draws to the sRGB view, so its glint outputs linear.
         let hand_glint = make_overlay(
             "First-person glint",
@@ -1123,6 +1137,8 @@ impl Scene {
             label_counts: [0; 5],
             hand_glint,
             hand_glint_count: 0,
+            hand_fire_count: 0,
+            hand_fire,
             fixture: None,
             columns: HashMap::new(),
             regions: Default::default(),
@@ -1658,6 +1674,7 @@ impl Scene {
         config: &wgpu::SurfaceConfiguration,
         vertices: &[Vertex],
         glint: &[Vertex],
+        fire: &[Vertex],
     ) -> Result<(), Box<dyn Error>> {
         let projection = Mat4::perspective_infinite_reverse_rh(
             70f32.to_radians(),
@@ -1673,7 +1690,8 @@ impl Scene {
         queue.write_buffer(&self.hand_camera, 0, bytemuck::bytes_of(&uniforms));
         let bytes: &[u8] = bytemuck::cast_slice(vertices);
         let glint_bytes: &[u8] = bytemuck::cast_slice(glint);
-        let total = (bytes.len() + glint_bytes.len()) as u64;
+        let fire_bytes: &[u8] = bytemuck::cast_slice(fire);
+        let total = (bytes.len() + glint_bytes.len() + fire_bytes.len()) as u64;
         if total > self.hand_capacity {
             self.hand_capacity = total
                 .next_power_of_two()
@@ -1694,8 +1712,13 @@ impl Scene {
         if !glint_bytes.is_empty() {
             queue.write_buffer(&self.hand, bytes.len() as u64, glint_bytes);
         }
+        if !fire_bytes.is_empty() {
+            let at = (bytes.len() + glint_bytes.len()) as u64;
+            queue.write_buffer(&self.hand, at, fire_bytes);
+        }
         self.hand_count = u32::try_from(vertices.len())?;
         self.hand_glint_count = u32::try_from(glint.len())?;
+        self.hand_fire_count = u32::try_from(fire.len())?;
         Ok(())
     }
 
@@ -1753,14 +1776,17 @@ impl Scene {
     }
 
     pub fn has_hand(&self) -> bool {
-        self.hand_count > 0
+        self.hand_count > 0 || self.hand_fire_count > 0
     }
 
     pub fn draw_hand(&self, pass: &mut wgpu::RenderPass<'_>) {
+        if !self.has_hand() {
+            return;
+        }
+        pass.set_bind_group(0, &self.hand_bindings, &[]);
+        pass.set_vertex_buffer(0, self.hand.slice(..));
         if self.hand_count > 0 {
             pass.set_pipeline(&self.pipeline);
-            pass.set_bind_group(0, &self.hand_bindings, &[]);
-            pass.set_vertex_buffer(0, self.hand.slice(..));
             self.draws.set(self.draws.get() + 1);
             pass.draw(0..self.hand_count, 0..1);
             if self.hand_glint_count > 0 {
@@ -1771,6 +1797,13 @@ impl Scene {
                     0..1,
                 );
             }
+        }
+        // `renderOverlays` after the hand: depth ignored, blended at 0.9.
+        if self.hand_fire_count > 0 {
+            let start = self.hand_count + self.hand_glint_count;
+            pass.set_pipeline(&self.hand_fire);
+            self.draws.set(self.draws.get() + 1);
+            pass.draw(start..start + self.hand_fire_count, 0..1);
         }
     }
 

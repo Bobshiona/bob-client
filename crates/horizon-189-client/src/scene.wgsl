@@ -135,6 +135,14 @@ fn label_fragment(in: VertexOut) -> @location(0) vec4<f32> {
     return vec4<f32>(texel.rgb * in.color, texel.a * in.hurt);
 }
 
+// `ItemRenderer.renderFireInFirstPerson`: the fire sprite at alpha `hurt`
+// (0.9), alpha test off, into the hand pass's sRGB view.
+@fragment
+fn fire_linear(in: VertexOut) -> @location(0) vec4<f32> {
+    let texel = textureSampleLevel(block_texture, block_sampler, in.uv, in.layer, 0.0);
+    return vec4<f32>(texel.rgb, texel.a * in.hurt);
+}
+
 // `RenderItem.renderEffect` and `LayerArmorBase.renderGlint`: the glint
 // texture tiled (`hurt` is its share of the layer), times the pass colour,
 // added where the entity geometry lies (depth equal).

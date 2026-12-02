@@ -4074,3 +4074,35 @@ ran near 270 fps), passed (BENCH_REGRESSION=0): lobby frame p50 3327 -> 3321 us 
 -0.87%, -0.45%; median -0.45%), CPU p99 median -2.13%; flyover frame p50 4815 -> 4814 us
 (median +1.71%), CPU p99 median +0.24%. Own Nametag is off by default and only chooses which
 entity list the name tags read.
+
+## 131. First-person fire overlay and Low Fire
+
+Previous commit: a101b6d841.
+
+- Vanilla parity: burning now shows `ItemRenderer.renderFireInFirstPerson`, which this client
+  never drew. Checked against `bfn` in the 1.8.9 jar: colour alpha 0.9, depth func 519
+  (always), no depth writes, blend 770/771, two quads of `blocks/fire_layer_1` at z -0.5
+  translated (-(2i-1) * 0.24, -0.3, 0) and turned (2i-1) * 10 degrees about Y, the sprite
+  mirrored left-right, drawn after the hand in the hand's 70-degree projection and with no
+  view bobbing or hurt tilt. Shown in first person while burning, outside spectator mode.
+- Burning is `Entity.isBurning` on the client: flag 0x01 of the local player's metadata index 0
+  (`Vitals::burning`).
+- The fire sprite's animation frames (one per tick, as vanilla's `fire_layer_1` has no
+  frametime) are packed in a grid in one entity texture layer (`terrain::FireSprite`); a new
+  alpha-blended hand-pass pipeline draws them after the hand and its glint.
+- Low Fire (Visual, off by default): the overlay sits 0.15 lower, keeping the flames in the
+  bottom quarter of the screen. A first try at 0.3 pushed nearly all of it off screen.
+- `--smoke-burning` draws the overlay without being on fire and `--low-fire` turns Low Fire on,
+  for captures. Captures, inspected: the overlay over the hand, and Low Fire.
+- Known gap: F1 hides the overlay along with the hand here; vanilla still draws it.
+
+Gate: 274 client tests with VANILLA_189_REFERENCE_GATE_PASS, trace tests, Python tests, strict
+Clippy in default and alloc-count modes, formatting, layers, public tree, added-line privacy,
+ARM64 release build, WATCHDOG_PASS packets=235 windows=2 (234 in earlier runs; the gate ran at
+background priority while the owner's Mac was busy).
+
+Benchmarks: three alternating release pairs against a101b6d841 on an idle Mac (Roblox open but
+idle): lobby frame p50 874 -> 857 us (pairs -0.46%, -3.71%, -1.63%; median -1.63%), CPU p99
+median -2.82%; flyover frame p50 1425 -> 1417 us (median +0.28%), CPU p99 median -1.57% (the
+third pair's +59.17% was one outlier). BENCH_REGRESSION=0. The bench player never burns: the
+fire costs nothing until it is on screen, then one draw of 12 vertices.

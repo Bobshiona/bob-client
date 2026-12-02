@@ -600,6 +600,41 @@ fn arm(
     crate::models::first_person_arm(out, m, skin, slim, sleeve);
 }
 
+/// `ItemRenderer.renderFireInFirstPerson`: two quads of the fire sprite at
+/// z -0.5 in view space, nudged 0.24 to either side, 0.3 down and turned 10
+/// degrees inward, at alpha 0.9, drawn over the hand. Low Fire lowers them a
+/// further `drop`.
+pub fn fire_overlay(
+    out: &mut Vec<Vertex>,
+    sprite: crate::terrain::FireSprite,
+    tick: u64,
+    drop: f32,
+) {
+    let [u0, v0, u1, v1] = sprite.frame(tick);
+    for i in 0..2 {
+        let side = (i * 2 - 1) as f32;
+        let m = Mat4::from_translation(Vec3::new(-side * 0.24, -0.3 - drop, 0.0))
+            * rotate(side * 10.0, Y);
+        // pos(f5, f7, f9).tex(f2, f4) ...: the sprite mirrored left-right.
+        let corners = [
+            ([-0.5, -0.5], [u1, v1]),
+            ([0.5, -0.5], [u0, v1]),
+            ([0.5, 0.5], [u0, v0]),
+            ([-0.5, 0.5], [u1, v0]),
+        ];
+        for k in [0, 1, 2, 0, 2, 3] {
+            let ([x, y], uv) = corners[k];
+            out.push(Vertex {
+                position: m.transform_point3(Vec3::new(x, y, -0.5)).to_array(),
+                uv,
+                layer: sprite.layer,
+                color: [1.0; 3],
+                hurt: 0.9,
+            });
+        }
+    }
+}
+
 /// What the window knows this frame about the local player.
 pub struct Frame<'a> {
     pub state: &'a Tracked,
@@ -678,6 +713,43 @@ pub fn draw(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn fire_overlay_matches_render_fire_in_first_person() {
+        let sprite = crate::terrain::FireSprite {
+            layer: 7,
+            frames: 32,
+            per_row: 8,
+            side: 16,
+        };
+        // One frame a tick, wrapping after 32; frame 33 is the second cell.
+        let s = crate::models::LAYER_SIZE as f32;
+        assert_eq!(sprite.frame(33), [16.0 / s, 0.0, 32.0 / s, 16.0 / s]);
+        assert_eq!(sprite.frame(9)[1], 16.0 / s);
+        let mut out = Vec::new();
+        fire_overlay(&mut out, sprite, 0, 0.0);
+        assert_eq!(out.len(), 12);
+        assert!(out.iter().all(|v| v.layer == 7 && v.hurt == 0.9));
+        // The first quad is nudged right 0.24 and turned 10 degrees, which
+        // carries its centre (0.5 in front) a further 0.5 sin 10 right; both
+        // sit 0.3 low.
+        let centre = |q: &[Vertex]| {
+            let n = q.len() as f32;
+            q.iter().fold([0.0f32; 3], |a, v| {
+                std::array::from_fn(|i| a[i] + v.position[i] / n)
+            })
+        };
+        let [x, y, z] = centre(&out[..6]);
+        let side = 0.24 + 0.5 * 10f32.to_radians().sin();
+        assert!((x - side).abs() < 1e-3 && (y + 0.3).abs() < 1e-4 && (z + 0.5).abs() < 0.01);
+        assert!((centre(&out[6..])[0] + side).abs() < 1e-3);
+        // The sprite is mirrored: the left corner takes the right edge.
+        assert_eq!(out[0].uv, [16.0 / s, 16.0 / s]);
+        // Low Fire lowers both.
+        let mut low = Vec::new();
+        fire_overlay(&mut low, sprite, 0, 0.15);
+        assert!((centre(&low[..6])[1] + 0.45).abs() < 1e-4);
+    }
 
     #[test]
     fn equip_progress_dips_and_returns_like_update_equipped_item() {
