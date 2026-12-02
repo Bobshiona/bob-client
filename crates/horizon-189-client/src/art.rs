@@ -104,7 +104,6 @@ const THIRD_MODULES: u32 = 31;
 
 /// Expansion 3's game-mode badges (`modes`), in atlas order.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-#[allow(dead_code)]
 pub enum Mode {
     All,
     BedWars,
@@ -343,7 +342,6 @@ pub enum Image {
     /// The B monument illustration (`launcher/hero.png`).
     Hero,
     Control(Control),
-    #[allow(dead_code)]
     Mode(Mode),
     Skin(Theme, Skin),
 }

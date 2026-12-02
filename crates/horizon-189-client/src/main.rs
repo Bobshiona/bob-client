@@ -154,6 +154,7 @@ struct App {
     smoke_tab: bool,
     smoke_inventory: bool,
     smoke_menu: bool,
+    smoke_menu_tab: Option<usize>,
     smoke_mod_settings: bool,
     smoke_video_bottom: bool,
     smoke_hud_editor: bool,
@@ -2747,6 +2748,12 @@ impl ApplicationHandler for App {
         }
         if positioned && std::mem::take(&mut self.smoke_menu) {
             self.menu.toggle();
+            if let Some(tab) = self.smoke_menu_tab {
+                self.menu.category = menu::Category::ALL
+                    .get(tab)
+                    .copied()
+                    .unwrap_or(menu::Category::Modes);
+            }
             if self.smoke_mod_settings {
                 self.menu.selected = Some(menu::Entry::Hud(settings::HudKind::Fps));
             }
@@ -2992,6 +2999,7 @@ fn main() -> Result<(), Box<dyn Error>> {
         smoke_tab: options.smoke_tab,
         smoke_inventory: options.smoke_inventory,
         smoke_menu: options.smoke_menu,
+        smoke_menu_tab: options.smoke_menu_tab,
         smoke_mod_settings: options.smoke_mod_settings,
         smoke_video_bottom: options.smoke_video_bottom,
         smoke_hud_editor: options.smoke_hud_editor,

@@ -311,6 +311,106 @@ impl Toggles {
     }
 }
 
+/// Game-mode setups in the Mods menu's Modes tab: each shows exactly its own
+/// HUD cards.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum GameMode {
+    BedWars,
+    SkyWars,
+    Duels,
+    Bridge,
+    Uhc,
+    Practice,
+}
+
+impl GameMode {
+    pub const ALL: [GameMode; 6] = [
+        GameMode::BedWars,
+        GameMode::SkyWars,
+        GameMode::Duels,
+        GameMode::Bridge,
+        GameMode::Uhc,
+        GameMode::Practice,
+    ];
+
+    pub fn title(self) -> &'static str {
+        match self {
+            GameMode::BedWars => "Bed Wars",
+            GameMode::SkyWars => "SkyWars",
+            GameMode::Duels => "Duels",
+            GameMode::Bridge => "The Bridge",
+            GameMode::Uhc => "UHC",
+            GameMode::Practice => "Practice",
+        }
+    }
+
+    pub fn key(self) -> &'static str {
+        match self {
+            GameMode::BedWars => "mode_bedwars",
+            GameMode::SkyWars => "mode_skywars",
+            GameMode::Duels => "mode_duels",
+            GameMode::Bridge => "mode_bridge",
+            GameMode::Uhc => "mode_uhc",
+            GameMode::Practice => "mode_practice",
+        }
+    }
+
+    pub fn badge(self) -> crate::art::Mode {
+        match self {
+            GameMode::BedWars => crate::art::Mode::BedWars,
+            GameMode::SkyWars => crate::art::Mode::SkyWars,
+            GameMode::Duels => crate::art::Mode::Duels,
+            GameMode::Bridge => crate::art::Mode::Bridge,
+            GameMode::Uhc => crate::art::Mode::Uhc,
+            GameMode::Practice => crate::art::Mode::Practice,
+        }
+    }
+
+    /// The cards the mode shows; every other card is hidden.
+    pub fn huds(self) -> &'static [HudKind] {
+        use HudKind::*;
+        match self {
+            GameMode::BedWars => &[
+                Keystrokes, Cps, Fps, Armor, Potions, Ping, Resources, Items, Combo,
+            ],
+            GameMode::SkyWars => &[
+                Keystrokes, Cps, Fps, Armor, Potions, Ping, Items, Held, Combo,
+            ],
+            GameMode::Duels => &[Keystrokes, Cps, Fps, Armor, Potions, Ping, Items, Combo],
+            GameMode::Bridge => &[Keystrokes, Cps, Fps, Ping, Items, Direction, Combo],
+            GameMode::Uhc => &[
+                Keystrokes,
+                Cps,
+                Fps,
+                Armor,
+                Potions,
+                Items,
+                Coordinates,
+                Direction,
+                Saturation,
+                Clock,
+            ],
+            GameMode::Practice => &[Keystrokes, Cps, Fps, Armor, Potions, Ping, Combo],
+        }
+    }
+}
+
+impl Settings {
+    /// Show exactly `mode`'s HUD cards, keeping where each one sits.
+    pub fn apply_mode(&mut self, mode: GameMode) {
+        for kind in HudKind::ALL {
+            self.hud_mut(kind).enabled = mode.huds().contains(&kind);
+        }
+    }
+
+    /// Whether the cards shown are exactly `mode`'s.
+    pub fn mode_active(&self, mode: GameMode) -> bool {
+        HudKind::ALL
+            .iter()
+            .all(|&kind| self.hud(kind).enabled == mode.huds().contains(&kind))
+    }
+}
+
 /// HUD skins: the plain cards, then expansion 3's themes in `art::Theme`
 /// order.
 pub const HUD_THEMES: [&str; 4] = ["Classic", "Stone", "Obsidian", "Glass"];
@@ -1111,5 +1211,28 @@ mod tests {
         let mut settings = Settings::default();
         settings.toggles.dynamic_fov = false;
         assert!(!Settings::parse(&settings.to_json()).toggles.dynamic_fov);
+    }
+
+    #[test]
+    fn game_modes_show_exactly_their_own_cards() {
+        let mut settings = Settings::default();
+        for mode in GameMode::ALL {
+            let (x, y) = (settings.hud(HudKind::Fps).x, settings.hud(HudKind::Fps).y);
+            settings.apply_mode(mode);
+            for other in GameMode::ALL {
+                assert_eq!(
+                    settings.mode_active(other),
+                    other == mode,
+                    "{mode:?} {other:?}"
+                );
+            }
+            // Cards keep their places.
+            assert_eq!(
+                (settings.hud(HudKind::Fps).x, settings.hud(HudKind::Fps).y),
+                (x, y)
+            );
+        }
+        settings.hud_mut(HudKind::Clock).enabled = true;
+        assert!(GameMode::ALL.iter().all(|&m| !settings.mode_active(m)));
     }
 }

@@ -42,6 +42,8 @@ pub struct Options {
     pub smoke_menu: bool,
     pub smoke_bob: bool,
     pub smoke_mod_settings: bool,
+    /// Validation only: open the mod menu on this tab (`Category::ALL` index).
+    pub smoke_menu_tab: Option<usize>,
     pub smoke_video_bottom: bool,
     /// Validation only: uncapped presentation with per-frame GPU timing.
     pub bench: bool,
@@ -159,6 +161,7 @@ pub const HELP: &str = "Horizon 1.8.9\n\
     --smoke-launcher              With --smoke-frames, show the launcher signed out\n\
     --smoke-page N                With --smoke-launcher, open page N (0 Home to 4 Settings)\n\
     --smoke-scene N               With --smoke-launcher, the launcher scene (0 artwork to 3 End)\n\
+    --smoke-menu-tab N            Open the Bob mod menu on tab N (0 All to 6 Modes)\n\
     --smoke-hud-theme N           The HUD theme (0 Classic, 1 Stone, 2 Obsidian, 3 Glass)\n\
     --smoke-settings              With --smoke-frames, open the settings screen\n\
     --smoke-stats                 With --smoke-frames, open Statistics and request them\n\
@@ -351,6 +354,11 @@ impl Options {
                 "--smoke-menu-bob" => {
                     options.smoke_menu = true;
                     options.smoke_bob = true;
+                }
+                "--smoke-menu-tab" => {
+                    options.smoke_menu = true;
+                    options.smoke_bob = true;
+                    options.smoke_menu_tab = Some(value()?.parse::<usize>()?.min(6));
                 }
                 "--smoke-mod-settings" => {
                     options.smoke_menu = true;

@@ -3956,3 +3956,34 @@ but the owner was using the Mac (video playing) and both builds ran at about hal
 frame rate, so this is a no-regression check only: lobby frame p50 median -8.00%, CPU p99
 median -7.83%; flyover frame p50 median -3.80%, CPU p99 median -2.65%. The counter does no
 per-frame work beyond reading one number.
+
+## 126. Game-mode setups
+
+Previous commit: 0ce0d2acbc.
+
+- The Mods menu's icon column gains a third button, expansion 3's "all modes" badge, which opens
+  the Modes page: Bed Wars, SkyWars, Duels, The Bridge, UHC and Practice, each with its own
+  badge. Choosing one shows exactly that mode's HUD cards and hides the rest, leaving every
+  card where you placed it and every other setting alone:
+  - Bed Wars: Keystrokes, CPS, FPS, Armor, Potions, Ping, Bed Wars Resources, Item Counter, Combo.
+  - SkyWars: Keystrokes, CPS, FPS, Armor, Potions, Ping, Item Counter, Held Item Info, Combo.
+  - Duels: Keystrokes, CPS, FPS, Armor, Potions, Ping, Item Counter, Combo.
+  - The Bridge: Keystrokes, CPS, FPS, Ping, Item Counter, Direction HUD, Combo.
+  - UHC: Keystrokes, CPS, FPS, Armor, Potions, Item Counter, Coordinates, Direction HUD,
+    Saturation, Clock.
+  - Practice: Keystrokes, CPS, FPS, Armor, Potions, Ping, Combo.
+  A card reads "Active" while the cards shown are exactly its own (test), so changing one card
+  by hand shows that no mode is in force. Nothing new is saved: the HUD settings are the state.
+- Modes is a page, not a seventh tab: seven tabs overflowed the sheet at the smallest GUI size
+  (the geometry test caught it).
+- `--smoke-menu-tab N` opens the Bob mod menu on tab N (6 is Modes) for captures. Captures,
+  inspected: the Modes page.
+
+Gate: 270 client tests with VANILLA_189_REFERENCE_GATE_PASS, trace tests, Python tests, strict
+Clippy in default and alloc-count modes, formatting, layers, public tree, added-line privacy,
+ARM64 release build, WATCHDOG_PASS packets=234 windows=2.
+
+Benchmarks: three alternating release pairs against 0ce0d2acbc passed (BENCH_REGRESSION=0)
+under heavy Spotlight indexing, so a no-regression check only: lobby frame p50 median -1.03%,
+CPU p99 median -23.72%; flyover frame p50 median -0.12%, CPU p99 median +2.38%. The setups are
+menu-only and do nothing in a frame.

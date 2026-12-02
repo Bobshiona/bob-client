@@ -3,7 +3,7 @@
 //! settings, with the actual HUD visible behind them and a drag editor.
 use crate::workshop_art as art;
 use crate::{
-    settings::{CROSSHAIRS, HudKind, MenuPreset, Settings},
+    settings::{CROSSHAIRS, GameMode, HudKind, MenuPreset, Settings},
     style,
     sysfont::Weight,
     ui::{Canvas, Layout},
@@ -35,6 +35,7 @@ pub enum Entry {
     ChatTimestamps,
     CompactChat,
     NoHurtCam,
+    Mode(GameMode),
 }
 
 /// Frame caps the FPS card cycles through; 0 follows the display.
@@ -66,6 +67,7 @@ fn entries() -> Vec<Entry> {
         Entry::CompactChat,
         Entry::HudTheme,
     ]);
+    list.extend(GameMode::ALL.map(Entry::Mode));
     list
 }
 
@@ -79,9 +81,12 @@ pub enum Category {
     Gameplay,
     Visual,
     General,
+    /// The game-mode setups, behind the icon column's badge, not a tab.
+    Modes,
 }
 
 impl Category {
+    /// The tabs, in order.
     pub const ALL: [Category; 6] = [
         Category::All,
         Category::Favorites,
@@ -99,6 +104,7 @@ impl Category {
             Category::Gameplay => "Gameplay",
             Category::Visual => "Visual",
             Category::General => "General",
+            Category::Modes => "Modes",
         }
     }
 }
@@ -149,6 +155,7 @@ impl Entry {
             Self::ChatTimestamps => "chat_timestamps",
             Self::CompactChat => "compact_chat",
             Self::NoHurtCam => "no_hurt_cam",
+            Self::Mode(mode) => mode.key(),
         }
     }
 
@@ -177,6 +184,7 @@ impl Entry {
             Entry::ChatTimestamps => "Chat Timestamps",
             Entry::CompactChat => "Compact Chat",
             Entry::NoHurtCam => "No Hurt Cam",
+            Entry::Mode(mode) => mode.title(),
         }
     }
 
@@ -204,6 +212,7 @@ impl Entry {
             | Entry::ChatTimestamps
             | Entry::CompactChat => Category::General,
             Entry::NoHurtCam => Category::Gameplay,
+            Entry::Mode(_) => Category::Modes,
         }
     }
 
@@ -250,6 +259,7 @@ impl Entry {
             Entry::ChatTimestamps => settings.chat.timestamps,
             Entry::CompactChat => settings.chat.compact,
             Entry::TimeChanger
+            | Entry::Mode(_)
             | Entry::HudTheme
             | Entry::Crosshair
             | Entry::BlockOutline
@@ -298,6 +308,13 @@ impl Entry {
             return CROSSHAIRS[usize::from(settings.toggles.crosshair) % CROSSHAIRS.len()]
                 .to_owned();
         }
+        if let Entry::Mode(mode) = self {
+            return if settings.mode_active(mode) {
+                "Active".to_owned()
+            } else {
+                "Use its HUD".to_owned()
+            };
+        }
         if self == Entry::HudTheme {
             let themes = crate::settings::HUD_THEMES;
             return themes[usize::from(settings.toggles.hud_theme) % themes.len()].to_owned();
@@ -342,6 +359,7 @@ impl Entry {
             Entry::MetalHud => t.metal_hud = !t.metal_hud,
             Entry::ClearWeather => t.clear_weather = !t.clear_weather,
             Entry::NoHurtCam => t.no_hurt_cam = !t.no_hurt_cam,
+            Entry::Mode(mode) => settings.apply_mode(mode),
             Entry::ChatTimestamps => settings.chat.timestamps = !settings.chat.timestamps,
             Entry::CompactChat => settings.chat.compact = !settings.chat.compact,
             Entry::TimeChanger => {
@@ -405,6 +423,8 @@ pub struct Geometry {
     pub visible: usize,
     pub edit: [f32; 4],
     pub packs: [f32; 4],
+    /// The icon column's mode badge: the Modes page.
+    pub modes: [f32; 4],
     pub done: [f32; 4],
 }
 
@@ -425,6 +445,7 @@ fn tab_width(category: Category) -> f32 {
         Category::Gameplay => 50.0,
         Category::Visual => 38.0,
         Category::General => 42.0,
+        Category::Modes => 40.0,
     }
 }
 
@@ -445,6 +466,7 @@ pub fn geometry(
     let right = x1 - PAD;
     let home = [x0 + 5.0, y0 + PAD, x0 + NAV_W - 5.0, y0 + PAD + 20.0];
     let packs = [x0 + 5.0, home[3] + 6.0, x0 + NAV_W - 5.0, home[3] + 26.0];
+    let modes = [x0 + 5.0, packs[3] + 6.0, x0 + NAV_W - 5.0, packs[3] + 26.0];
     let tabs_y = y0 + HEADER + 2.0;
     let mut x = left;
     let rail: Vec<_> = Category::ALL
@@ -509,6 +531,7 @@ pub fn geometry(
         visible,
         edit,
         packs,
+        modes,
         done,
     }
 }
@@ -571,6 +594,7 @@ fn module_art(entry: Entry, settings: &Settings) -> crate::art::Image {
         Entry::ChatTimestamps => Module::ChatTimestamps,
         Entry::CompactChat => Module::CompactChat,
         Entry::NoHurtCam => Module::NoHurtCam,
+        Entry::Mode(mode) => return Image::Mode(mode.badge()),
         Entry::HudTheme => {
             return settings.toggles.theme().map_or(Image::Mark, |theme| {
                 Image::Skin(theme, crate::art::Skin::Keycap)
@@ -890,6 +914,13 @@ impl Menu {
             self.scroll = 0;
             return Click::Back;
         }
+        if inside(g.modes, mouse) {
+            self.category = Category::Modes;
+            self.selected = None;
+            self.query.clear();
+            self.scroll = 0;
+            return Click::Back;
+        }
         if inside(g.home, mouse) {
             self.category = Category::All;
             self.selected = None;
@@ -982,6 +1013,14 @@ impl Menu {
         canvas.art_fit(
             crate::art::Image::Launcher(crate::art::Launcher::ResourcePacks),
             inset_all(g.packs, 3.0),
+            e,
+        );
+        let on_modes = self.category == Category::Modes;
+        let fill = if on_modes { art::LIME } else { art::PAPER };
+        art::button(canvas, g.modes, fill, hover(g.modes), e);
+        canvas.art_fit(
+            crate::art::Image::Mode(crate::art::Mode::All),
+            inset_all(g.modes, 2.0),
             e,
         );
         let left = g.content[0];
@@ -1519,7 +1558,7 @@ mod tests {
                             lefts.dedup();
                             assert_eq!(lefts.len(), 3, "three illustrated columns");
                         }
-                        let mut controls = vec![g.edit, g.packs, g.done, g.search, g.home];
+                        let mut controls = vec![g.edit, g.packs, g.modes, g.done, g.search, g.home];
                         controls.extend(g.presets.iter().map(|(_, r)| *r));
                         controls.extend(g.rail.iter().map(|(_, r)| *r));
                         for (_, r) in &g.cards {
