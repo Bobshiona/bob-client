@@ -4315,3 +4315,40 @@ ARM64 release build, WATCHDOG_PASS packets=234 windows=2.
 Benchmarks: three alternating release pairs against 5d55e15aab (cool, idle, indexers
 paused): lobby frame p50 median +0.59%, CPU p99 median -1.61%; flyover frame p50 median
 -0.49%, CPU p99 median -0.36%. BENCH_REGRESSION=0.
+
+## 138. Connecting and disconnected screens in Cutstone
+
+Previous commit: f284b312de.
+
+- The screen shown while joining a server, and the one after a disconnect, now match the
+  launcher. Before, they were vanilla's: a blue-black gradient, a title and vanilla buttons.
+  - Background: the launcher's charcoal ground with the B mark and BOB CLIENT header.
+  - A stone panel in the middle holds the status.
+    - While connecting: the server being joined (host, plus the port if it isn't 25565)
+      and a lime bar that sweeps there and back every 2.5 seconds, eased at the ends.
+    - After a disconnect: "Connection lost" and the server's reason, wrapped to the panel
+      and keeping its colours.
+  - Buttons are Cutstone controls: Reconnect lit lime, Back/Quit in stone, lighter under
+    the mouse. Reconnect is hidden while connecting.
+  - Button positions, hit targets and keys are unchanged, so the existing tests hold.
+  - Until the Cutstone art is loaded (a direct `--server` start), the screen keeps the
+    vanilla look; the connection scene test runs in that state.
+- The launcher's live island is cleared while a connection screen is up, and comes back with
+  the launcher. Drawn behind the screen, mipmapped leaf fringes showed as white streaks
+  over the panel and over the opaque ground. With mipmaps off the streaks go, so they come
+  from the island's leaf mips; the same white lines show over the launcher's Servers list
+  today. Not fixed here; noted under What's left.
+- `--smoke-connection connecting|lost` shows either screen without a server, starting as
+  from the launcher, for captures.
+- New test: the connecting sweep stays inside its track, reaches both ends and eases.
+- Captures, inspected: connecting and lost at 960x600, lost at 1920x1200, the launcher Home
+  unchanged.
+
+Gate: 279 client tests with VANILLA_189_REFERENCE_GATE_PASS, trace tests, Python tests, strict
+Clippy in default and alloc-count modes, formatting, layers, public tree, added-line privacy,
+ARM64 release build, WATCHDOG_PASS packets=234 windows=2.
+
+Benchmarks: three alternating release pairs against f284b312de (cool, idle, indexers
+paused): lobby frame p50 median +0.80%, CPU p99 median +2.27%; flyover frame p50 median
+-0.49%, CPU p99 median -1.13%. BENCH_REGRESSION=0. The connection screens are not on the
+bench path.

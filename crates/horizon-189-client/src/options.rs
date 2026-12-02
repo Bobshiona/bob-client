@@ -71,6 +71,9 @@ pub struct Options {
     pub install: bool,
     /// Validation only: show the launcher (signed out, no updates).
     pub smoke_launcher: bool,
+    /// Validation only: show the connecting screen (`Some(false)`) or the
+    /// disconnected one (`Some(true)`) without a server.
+    pub smoke_connection: Option<bool>,
     /// Validation only: the launcher page to open, 0 to 4.
     pub smoke_page: usize,
     /// Validation only: the launcher scene (`LAUNCHER_SCENES` index).
@@ -401,6 +404,13 @@ impl Options {
                 }
                 "--install" => options.install = true,
                 "--smoke-launcher" => options.smoke_launcher = true,
+                "--smoke-connection" => {
+                    options.smoke_connection = Some(match value()?.as_str() {
+                        "connecting" => false,
+                        "lost" => true,
+                        _ => return Err("--smoke-connection is connecting or lost".into()),
+                    })
+                }
                 "--smoke-page" => options.smoke_page = value()?.parse::<usize>()?.min(4),
                 "--smoke-scene" => {
                     let scene = value()?.parse::<u8>()?;
@@ -536,6 +546,7 @@ impl Options {
             || options.smoke_gamma.is_some()
             || options.smoke_mipmaps.is_some()
             || options.smoke_launcher
+            || options.smoke_connection.is_some()
             || options.smoke_settings
             || options.smoke_sounds
             || options.smoke_skin

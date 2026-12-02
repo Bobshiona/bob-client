@@ -205,7 +205,7 @@ fn owned_model_renders_non_background_pixels_on_metal() -> Result<(), Box<dyn Er
     let mut canvas = crate::ui::Canvas::new(&resources, layout, 0, &ui.pages);
     let mut screen = crate::connection::Screen::default();
     screen.lost(r#"{"text":"Reference server closed","color":"red"}"#.into());
-    screen.draw(&mut canvas, (128.0, 205.0));
+    screen.draw(&mut canvas, (128.0, 205.0), "");
     let (vertices, inverted, missing) = canvas.finish();
     ui.upload(
         &device,

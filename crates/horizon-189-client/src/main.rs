@@ -1845,12 +1845,23 @@ impl ApplicationHandler for App {
                     }
                 }
                 if let Some(renderer) = &mut self.renderer {
+                    // The connection screens stand on the Cutstone ground:
+                    // the island's meshes go until the launcher shows again
+                    // (mipmapped leaf fringes otherwise show over the panel).
+                    if self.connection.active()
+                        && let Some(arena) = &mut self.arena
+                        && arena.meshed
+                    {
+                        renderer.clear_world();
+                        arena.meshed = false;
+                    }
                     // The launcher's live scene: the island, your skin, and
                     // the page's camera.
                     // Only when the island is the launcher's scene: the
                     // still artwork needs no world at all.
                     if let (Some(arena), Some(launcher)) = (&mut self.arena, &self.launcher)
                         && self.network.is_none()
+                        && !self.connection.active()
                         && let Some(scene) = arena::Scene::of(self.settings.toggles.launcher_scene)
                     {
                         arena.set_scene(scene);
@@ -2498,8 +2509,15 @@ impl ApplicationHandler for App {
                     }
                     if self.connection.active() {
                         let screen = &self.connection;
-                        if let Err(error) =
-                            renderer.draw_ui(tick, |canvas, _, _| screen.draw(canvas, mouse))
+                        let target = self.server.as_ref().map_or_else(String::new, |s| {
+                            if s.port == 25565 {
+                                s.host.clone()
+                            } else {
+                                format!("{}:{}", s.host, s.port)
+                            }
+                        });
+                        if let Err(error) = renderer
+                            .draw_ui(tick, |canvas, _, _| screen.draw(canvas, mouse, &target))
                         {
                             self.fail(event_loop, error);
                             return;
@@ -2999,7 +3017,10 @@ fn main() -> Result<(), Box<dyn Error>> {
         guard
     });
     let preview = options.smoke_launcher;
-    let launcher_mode = options.launcher() || preview;
+    let smoke_connection = options.smoke_connection;
+    // The connection screens are reached from the launcher, so their
+    // preview starts as it would.
+    let launcher_mode = options.launcher() || preview || smoke_connection.is_some();
     let from_launcher = options.started_by_launcher();
     let watchdog = options.watchdog;
     let smoke_page = options.smoke_page;
@@ -3056,8 +3077,12 @@ fn main() -> Result<(), Box<dyn Error>> {
         assets: options.assets,
         capture: options.capture,
         connection: {
-            let mut screen = connection::Screen::new(server.is_some());
+            let mut screen =
+                connection::Screen::new(server.is_some() || smoke_connection.is_some());
             screen.back = launcher_mode || from_launcher;
+            if smoke_connection == Some(true) {
+                screen.lost("Connection refused: connect".into());
+            }
             screen
         },
         server,
