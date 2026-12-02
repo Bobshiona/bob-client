@@ -40,6 +40,8 @@ pub struct Renderer {
     pub own_body: Option<(i32, horizon_world_189::entities::Entity)>,
     /// Own Nametag: F5's model gets a name tag too.
     pub own_nametag: bool,
+    /// TNT Timer: the fuse to count down from over primed TNT, in ticks.
+    pub tnt_fuse: Option<u32>,
     /// Nick Hider: your name tag reads `nick::ALIAS`.
     pub hide_name: bool,
     /// F3's `E:`: entities in view this frame.
@@ -195,6 +197,7 @@ impl Renderer {
             offscreen_frames: 0,
             names: true,
             own_nametag: false,
+            tnt_fuse: None,
             hide_name: false,
             own_body: None,
             entities_drawn: 0,
@@ -687,6 +690,7 @@ impl Renderer {
                 board,
                 own_name,
                 self.hide_name.then_some(crate::nick::ALIAS),
+                self.tnt_fuse,
                 &in_view,
             );
         }

@@ -267,6 +267,7 @@ struct Snapshot {
     effects: Vec<(i32, bool)>,
     /// Combo Counter's hits in a row, as of this frame.
     combo: u32,
+    tnt_fuse: Option<u32>,
     own: Option<(u128, Arc<horizon_protocol_47::player_list::Profile>)>,
     entity_id: i32,
     player_epoch: u64,
@@ -1711,6 +1712,7 @@ impl ApplicationHandler for App {
                         hand: s.hand.clone(),
                         effects: std::mem::take(&mut s.effects),
                         combo: s.combo.shown(std::time::Instant::now()),
+                        tnt_fuse: s.tnt_fuse,
                         own: s.own.clone(),
                         entity_id: s.entity_id,
                         player_epoch: s.player_epoch,
@@ -2058,6 +2060,13 @@ impl ApplicationHandler for App {
                         let first_person = self.view.perspective == 0;
                         renderer.names = world_gui;
                         renderer.own_nametag = self.settings.toggles.own_nametag;
+                        // TNT Timer: vanilla's 80 ticks until this server shows
+                        // its own fuse.
+                        renderer.tnt_fuse = self
+                            .settings
+                            .toggles
+                            .tnt_timer
+                            .then(|| snapshot.as_ref().and_then(|s| s.tnt_fuse).unwrap_or(80));
                         renderer.hide_name = self.settings.toggles.nick_hider;
                         // `doRenderEntity` skips the debug box when debug info is reduced.
                         let reduced = self.settings.chat.reduced_debug

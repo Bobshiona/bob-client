@@ -261,6 +261,9 @@ pub struct Shared {
     pub effects: Vec<(i32, bool)>,
     /// Combo Counter's hits in a row.
     pub combo: crate::combo::Combo,
+    /// TNT Timer: the fuse, in ticks, this server's primed TNT burned for
+    /// last time one exploded (servers such as Bed Wars change it).
+    pub tnt_fuse: Option<u32>,
     /// The local player's UUID and tab-list profile (for the hand's skin).
     pub own: Option<(u128, Arc<horizon_protocol_47::player_list::Profile>)>,
     /// The local player's entity ID from the last join.
@@ -1560,6 +1563,25 @@ fn run_actor(
                     }
                     play::Packet::Other { id: 0x27, fields } => {
                         let explosion = horizon_protocol_47::effects::explosion(fields)?;
+                        // The primed TNT at the blast's centre has just burned
+                        // its whole fuse: learn it (`EntityTNTPrimed` explodes
+                        // before the entity's destroy packet goes out).
+                        let [bx, by, bz] = explosion.position.map(f64::from);
+                        if let Some(fuse) = entities
+                            .iter()
+                            .filter(|(_, e)| {
+                                e.kind == horizon_world_189::entities::Kind::Object(50)
+                            })
+                            .filter(|(_, e)| {
+                                let [x, y, z] = e.position;
+                                (x - bx).powi(2) + (y - by).powi(2) + (z - bz).powi(2) < 2.25
+                            })
+                            .map(|(_, e)| e.age)
+                            .max()
+                            .filter(|&age| (5..=400).contains(&age))
+                        {
+                            lock(shared)?.tnt_fuse = Some(fuse);
+                        }
                         let [x, y, z] = explosion.motion;
                         player.add_velocity(x, y, z);
                         let mut keys = Vec::new();

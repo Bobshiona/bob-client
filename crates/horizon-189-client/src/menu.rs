@@ -43,6 +43,7 @@ pub enum Entry {
     OwnNametag,
     LowFire,
     OldAnimations,
+    TntTimer,
     Mode(GameMode),
 }
 
@@ -78,6 +79,7 @@ fn entries() -> Vec<Entry> {
         Entry::OwnNametag,
         Entry::LowFire,
         Entry::OldAnimations,
+        Entry::TntTimer,
         Entry::ChatTimestamps,
         Entry::CompactChat,
         Entry::NickHider,
@@ -178,6 +180,7 @@ impl Entry {
             Self::OwnNametag => "own_nametag",
             Self::LowFire => "low_fire",
             Self::OldAnimations => "old_animations",
+            Self::TntTimer => "tnt_timer",
             Self::GlintColor => "glint_color",
             Self::Mode(mode) => mode.key(),
         }
@@ -215,6 +218,7 @@ impl Entry {
             Entry::OwnNametag => "Own Nametag",
             Entry::LowFire => "Low Fire",
             Entry::OldAnimations => "1.7 Animations",
+            Entry::TntTimer => "TNT Timer",
             Entry::GlintColor => "Glint Color",
             Entry::Mode(mode) => mode.title(),
         }
@@ -247,7 +251,9 @@ impl Entry {
             Entry::NoHurtCam => Category::Gameplay,
             Entry::Mode(_) => Category::Modes,
             Entry::ArmorDurability => Category::Hud,
-            Entry::OwnNametag | Entry::LowFire | Entry::OldAnimations => Category::Visual,
+            Entry::OwnNametag | Entry::LowFire | Entry::OldAnimations | Entry::TntTimer => {
+                Category::Visual
+            }
             Entry::HitColor | Entry::GlintColor | Entry::ParticleMultiplier => Category::Visual,
         }
     }
@@ -275,6 +281,7 @@ impl Entry {
             Entry::OwnNametag => "Your name over you in F5",
             Entry::LowFire => "Burning flames sit lower",
             Entry::OldAnimations => "Block-hits show the swing",
+            Entry::TntTimer => "Learns each server's fuse",
             Entry::NoHurtCam => "No camera shake on damage",
             _ => self.category().title(),
         }
@@ -302,6 +309,7 @@ impl Entry {
             Entry::OwnNametag => t.own_nametag,
             Entry::LowFire => t.low_fire,
             Entry::OldAnimations => t.old_animations,
+            Entry::TntTimer => t.tnt_timer,
             Entry::ChatTimestamps => settings.chat.timestamps,
             Entry::CompactChat => settings.chat.compact,
             Entry::TimeChanger
@@ -432,6 +440,7 @@ impl Entry {
             Entry::OwnNametag => t.own_nametag = !t.own_nametag,
             Entry::LowFire => t.low_fire = !t.low_fire,
             Entry::OldAnimations => t.old_animations = !t.old_animations,
+            Entry::TntTimer => t.tnt_timer = !t.tnt_timer,
             Entry::ParticleMultiplier => {
                 t.particle_multiplier =
                     (t.particle_multiplier + 1) % crate::settings::PARTICLE_MULTIPLIERS.len() as u8;
@@ -684,6 +693,7 @@ fn module_art(entry: Entry, settings: &Settings) -> crate::art::Image {
         Entry::OwnNametag => Module::OwnNametag,
         Entry::LowFire => Module::LowFire,
         Entry::OldAnimations => Module::OldAnimations,
+        Entry::TntTimer => Module::TntTimer,
         Entry::GlintColor => Module::GlintColor,
         Entry::Mode(mode) => return Image::Mode(mode.badge()),
         Entry::HudTheme => {

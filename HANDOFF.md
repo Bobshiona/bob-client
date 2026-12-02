@@ -4134,3 +4134,27 @@ indexers paused for the run, passed (BENCH_REGRESSION=0): lobby frame p50 median
 p99 median -13.75%; flyover frame p50 median -2.87%, CPU p99 median -0.77%. Both builds still
 ran well below the idle Mac's rate, so this bounds regressions loosely. The setting is off by
 default and only chooses one float per frame.
+
+## 133. TNT Timer
+
+Previous commit: 4c9c348d92.
+
+- TNT Timer (Visual, off by default): seconds left over each primed TNT, green, yellow under
+  two seconds, red under one, holding at 0.0 rather than counting up (test). 1.8.9 never tells
+  the client a TNT's fuse, and servers such as Hypixel Bed Wars shorten it, so the client learns
+  it: when an explosion (S27) lands within 1.5 blocks of a primed TNT, that TNT's age is this
+  server's fuse (`EntityTNTPrimed` explodes before its destroy packet goes out; ages outside
+  5-400 ticks are ignored). Until the first one explodes it counts vanilla's 80 ticks.
+- Not captured: neither bench server here has a way to prime TNT on demand; the label goes
+  through the same `nametags` path as other world labels.
+
+Gate: 276 client tests with VANILLA_189_REFERENCE_GATE_PASS, trace tests, Python tests, strict
+Clippy in default and alloc-count modes, formatting, layers, public tree, added-line privacy,
+ARM64 release build, WATCHDOG_PASS packets=234 windows=2.
+
+Benchmarks: against 4c9c348d92 the first A/B failed flyover frame p50 (pairs +13.52%, +5.28%,
+-12.10%); the unchanged rerun passed (BENCH_REGRESSION=0): lobby frame p50 median +2.32%, CPU
+p99 median -18.21%; flyover frame p50 median -0.63%, CPU p99 median +1.41%. Since about
+midnight both builds run near 830 fps in the lobby instead of 1100 with no visible load (other
+apps quit, indexers paused, display kept awake), so pairs swing; treat these as loose bounds.
+The timer is off by default and adds no work while off.

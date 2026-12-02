@@ -182,6 +182,8 @@ pub struct Toggles {
     /// Nick Hider: your own name reads "You" in chat, the tab list and the
     /// sidebar.
     pub nick_hider: bool,
+    /// TNT Timer: seconds left over primed TNT.
+    pub tnt_timer: bool,
     /// 1.7 Animations: the first-person item keeps swinging while in use.
     pub old_animations: bool,
     /// Low Fire: the first-person fire overlay sits lower.
@@ -498,6 +500,7 @@ impl Default for Toggles {
             own_nametag: false,
             low_fire: false,
             old_animations: false,
+            tnt_timer: false,
             particle_multiplier: 0,
             hit_color: 0,
             glint_color: 0,
@@ -842,6 +845,7 @@ impl Settings {
                 own_nametag: flag("own_nametag", d.own_nametag),
                 low_fire: flag("low_fire", d.low_fire),
                 old_animations: flag("old_animations", d.old_animations),
+                tnt_timer: flag("tnt_timer", d.tnt_timer),
                 particle_multiplier: t
                     .get("particle_multiplier")
                     .and_then(Value::as_u64)
@@ -964,6 +968,7 @@ impl Settings {
                 "own_nametag": t.own_nametag,
                 "low_fire": t.low_fire,
                 "old_animations": t.old_animations,
+                "tnt_timer": t.tnt_timer,
                 "particle_multiplier": t.particle_multiplier,
                 "hit_color": t.hit_color,
                 "glint_color": t.glint_color,

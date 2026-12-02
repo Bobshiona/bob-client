@@ -1179,6 +1179,18 @@ pub fn entities(
     }
 }
 
+/// TNT Timer's label: seconds left of `fuse` ticks after `age`, green, then
+/// yellow under two seconds and red under one.
+pub fn tnt_label(fuse: u32, age: u32, partial: f32) -> String {
+    let left = ((fuse as f32 - age as f32 - partial) / 20.0).max(0.0);
+    let colour = match left {
+        l if l < 1.0 => 'c',
+        l if l < 2.0 => 'e',
+        _ => 'a',
+    };
+    format!("\u{a7}{colour}{left:.1}s")
+}
+
 /// A deterministic float in 0..1 for a seed, standing in for `Random`.
 fn noise(seed: u64) -> f32 {
     let mut x = seed.wrapping_mul(0x9E37_79B9_7F4A_7C15);
@@ -1526,6 +1538,7 @@ pub fn nametags(
     board: &crate::scoreboard::Scoreboard,
     own_name: &str,
     own_alias: Option<&str>,
+    tnt_fuse: Option<u32>,
     in_view: &dyn Fn(&Entity) -> bool,
 ) {
     // `RendererLivingEntity.canRenderName` with team name-tag visibility.
@@ -1616,6 +1629,22 @@ pub fn nametags(
                     None => name,
                 };
                 label(through, tested, at, &name, sneaking);
+            }
+            (Kind::Object(50), _) if tnt_fuse.is_some() => {
+                let Some(fuse) = tnt_fuse else {
+                    continue;
+                };
+                if distance > 64.0 * 64.0 {
+                    continue;
+                }
+                let at = position(entity, partial, origin) + Vec3::new(0.0, 1.3, 0.0);
+                label(
+                    through,
+                    tested,
+                    at,
+                    &tnt_label(fuse, entity.age, partial),
+                    false,
+                );
             }
             (Kind::Mob(_) | Kind::Object(78), _) => {
                 let Some(name) = &entity.custom_name else {
@@ -2542,6 +2571,15 @@ fn banner_model(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn tnt_timer_counts_down_the_learned_fuse() {
+        assert_eq!(tnt_label(80, 0, 0.0), "\u{a7}a4.0s");
+        assert_eq!(tnt_label(80, 50, 0.5), "\u{a7}e1.5s");
+        assert_eq!(tnt_label(52, 40, 0.0), "\u{a7}c0.6s");
+        // Past the fuse it holds at zero rather than counting up.
+        assert_eq!(tnt_label(52, 60, 0.0), "\u{a7}c0.0s");
+    }
 
     #[test]
     fn glint_color_defaults_to_vanillas_purple() {
