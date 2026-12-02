@@ -4009,3 +4009,23 @@ Benchmarks: three alternating release pairs against a570199bd4 with other apps q
 Spotlight, Siri-suggestion and photo-analysis daemons paused for the run: BENCH_REGRESSION=0;
 lobby frame p50 median +1.83%, CPU p99 median +0.67%; flyover frame p50 median -4.92%, CPU p99
 median -5.62%. Pairs still swung by up to 23% either way, so these bound regressions loosely.
+
+## 128. Nick Hider
+
+Previous commit: 418b067bc9.
+
+- Nick Hider (General): your own username reads "You" in chat, the tab list and the sidebar.
+  Only whole names are replaced (Bob, not Bobby or Bob_2), and a colour code just before the
+  name still counts as a boundary, so ranked names are caught; chat click events stay on the
+  right characters (test). Chat applies it as lines arrive, so turning it on hides your name in
+  new messages. What is sent and received is unchanged.
+
+Gate: 272 client tests with VANILLA_189_REFERENCE_GATE_PASS, trace tests, Python tests, strict
+Clippy in default and alloc-count modes, formatting, layers, public tree, added-line privacy,
+ARM64 release build, WATCHDOG_PASS packets=234 windows=2.
+
+Benchmarks: the first run against 418b067bc9 failed lobby frame p50 (pairs +3.74%, +11.69%,
++9.47%) while Spotlight's knowledge indexer ran at full speed; the unchanged rerun passed
+(BENCH_REGRESSION=0): lobby frame p50 median -0.89%, CPU p99 median +0.34%; flyover frame p50
+median -4.73%, CPU p99 median -23.42%. Nick Hider is off by default and costs one flag check per
+frame while off.

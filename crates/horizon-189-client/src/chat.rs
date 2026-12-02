@@ -59,6 +59,8 @@ pub struct Chat {
     /// Compact Chat: the last message as received, how many times in a row
     /// it came, and how many lines it took.
     repeat: Option<(String, u32, usize)>,
+    /// Nick Hider: your username, shown as `nick::ALIAS` in what arrives.
+    pub hidden_name: Option<String>,
 }
 
 /// Prefix `text` (and its tags) with `prefix`, which has no events.
@@ -109,7 +111,10 @@ impl Chat {
             count = n + 1;
             self.lines.drain(..*lines);
         }
-        let (mut text, mut tags) = (message.text.clone(), message.tags.clone());
+        let (mut text, mut tags) = match &self.hidden_name {
+            Some(own) => crate::nick::hide(&message.text, &message.tags, own, crate::nick::ALIAS),
+            None => (message.text.clone(), message.tags.clone()),
+        };
         if count > 1 {
             let suffix = format!(" \u{a7}7(x{count})");
             tags.extend(std::iter::repeat_n(0, suffix.chars().count()));

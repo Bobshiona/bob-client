@@ -30,6 +30,7 @@ mod menu;
 mod mesh_priority;
 mod models;
 mod network;
+mod nick;
 mod options;
 mod outline;
 mod pacing;
@@ -1745,6 +1746,11 @@ impl ApplicationHandler for App {
                                 {
                                     continue;
                                 }
+                                self.chat.hidden_name = self
+                                    .settings
+                                    .toggles
+                                    .nick_hider
+                                    .then(|| snapshot.username.clone());
                                 self.chat.receive(&registry.gui, message, tick);
                             }
                             network::ChatEvent::ActionBar(text) => {
@@ -2353,6 +2359,7 @@ impl ApplicationHandler for App {
                                     scoreboard: &snapshot.scoreboard,
                                     tab: &snapshot.tab,
                                     own_name: &snapshot.username,
+                                    hide_name: settings.toggles.nick_hider,
                                     tab_held,
                                     heads: snapshot.encrypted,
                                     skin,

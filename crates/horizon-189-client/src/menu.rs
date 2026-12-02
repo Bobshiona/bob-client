@@ -37,6 +37,7 @@ pub enum Entry {
     NoHurtCam,
     HitColor,
     GlintColor,
+    NickHider,
     Mode(GameMode),
 }
 
@@ -69,6 +70,7 @@ fn entries() -> Vec<Entry> {
         Entry::GlintColor,
         Entry::ChatTimestamps,
         Entry::CompactChat,
+        Entry::NickHider,
         Entry::HudTheme,
     ]);
     list.extend(GameMode::ALL.map(Entry::Mode));
@@ -160,6 +162,7 @@ impl Entry {
             Self::CompactChat => "compact_chat",
             Self::NoHurtCam => "no_hurt_cam",
             Self::HitColor => "hit_color",
+            Self::NickHider => "nick_hider",
             Self::GlintColor => "glint_color",
             Self::Mode(mode) => mode.key(),
         }
@@ -191,6 +194,7 @@ impl Entry {
             Entry::CompactChat => "Compact Chat",
             Entry::NoHurtCam => "No Hurt Cam",
             Entry::HitColor => "Hit Color",
+            Entry::NickHider => "Nick Hider",
             Entry::GlintColor => "Glint Color",
             Entry::Mode(mode) => mode.title(),
         }
@@ -218,7 +222,8 @@ impl Entry {
             | Entry::MetalHud
             | Entry::HudTheme
             | Entry::ChatTimestamps
-            | Entry::CompactChat => Category::General,
+            | Entry::CompactChat
+            | Entry::NickHider => Category::General,
             Entry::NoHurtCam => Category::Gameplay,
             Entry::Mode(_) => Category::Modes,
             Entry::HitColor | Entry::GlintColor => Category::Visual,
@@ -243,6 +248,7 @@ impl Entry {
             Entry::HudTheme => "Skin for every HUD card",
             Entry::ChatTimestamps => "Local time on each message",
             Entry::CompactChat => "Repeats stack as (x2)",
+            Entry::NickHider => "Your name shows as You",
             Entry::NoHurtCam => "No camera shake on damage",
             _ => self.category().title(),
         }
@@ -265,6 +271,7 @@ impl Entry {
             Entry::MetalHud => t.metal_hud,
             Entry::ClearWeather => t.clear_weather,
             Entry::NoHurtCam => t.no_hurt_cam,
+            Entry::NickHider => t.nick_hider,
             Entry::ChatTimestamps => settings.chat.timestamps,
             Entry::CompactChat => settings.chat.compact,
             Entry::TimeChanger
@@ -382,6 +389,7 @@ impl Entry {
             Entry::MetalHud => t.metal_hud = !t.metal_hud,
             Entry::ClearWeather => t.clear_weather = !t.clear_weather,
             Entry::NoHurtCam => t.no_hurt_cam = !t.no_hurt_cam,
+            Entry::NickHider => t.nick_hider = !t.nick_hider,
             Entry::HitColor => {
                 t.hit_color = (t.hit_color + 1) % crate::settings::HIT_COLORS.len() as u8;
             }
@@ -624,6 +632,7 @@ fn module_art(entry: Entry, settings: &Settings) -> crate::art::Image {
         Entry::CompactChat => Module::CompactChat,
         Entry::NoHurtCam => Module::NoHurtCam,
         Entry::HitColor => Module::HitColor,
+        Entry::NickHider => Module::NickHider,
         Entry::GlintColor => Module::GlintColor,
         Entry::Mode(mode) => return Image::Mode(mode.badge()),
         Entry::HudTheme => {

@@ -179,6 +179,9 @@ pub struct Toggles {
     pub clear_weather: bool,
     /// No Hurt Cam: taking damage doesn't tilt the camera or the hand.
     pub no_hurt_cam: bool,
+    /// Nick Hider: your own name reads "You" in chat, the tab list and the
+    /// sidebar.
+    pub nick_hider: bool,
     /// Hit Color: a `HIT_COLORS` index for hurt entities' flash.
     pub hit_color: u8,
     /// Glint Color: a `GLINT_COLORS` index for enchantment glint.
@@ -476,6 +479,7 @@ impl Default for Toggles {
             time_changer: 0,
             clear_weather: false,
             no_hurt_cam: false,
+            nick_hider: false,
             hit_color: 0,
             glint_color: 0,
             hud_theme: 1,
@@ -814,6 +818,7 @@ impl Settings {
                     .map_or(d.time_changer, |v| v as u8),
                 clear_weather: flag("clear_weather", d.clear_weather),
                 no_hurt_cam: flag("no_hurt_cam", d.no_hurt_cam),
+                nick_hider: flag("nick_hider", d.nick_hider),
                 hit_color: t
                     .get("hit_color")
                     .and_then(Value::as_u64)
@@ -926,6 +931,7 @@ impl Settings {
                 "time_changer": t.time_changer,
                 "clear_weather": t.clear_weather,
                 "no_hurt_cam": t.no_hurt_cam,
+                "nick_hider": t.nick_hider,
                 "hit_color": t.hit_color,
                 "glint_color": t.glint_color,
                 "hud_theme": t.hud_theme,

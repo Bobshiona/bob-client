@@ -29,6 +29,8 @@ pub struct Frame<'a> {
     pub scoreboard: &'a Scoreboard,
     pub tab: &'a TabList,
     pub own_name: &'a str,
+    /// Nick Hider: shows your name as `nick::ALIAS` in the tab list and sidebar.
+    pub hide_name: bool,
     /// The player-list key is held.
     pub tab_held: bool,
     /// Online-mode connections show faces in the tab list.
@@ -177,9 +179,14 @@ impl Hud {
     /// `renderScoreboard`. Vanilla draws the text with blending off, so
     /// its `0x20FFFFFF` colour shows opaque.
     fn draw_sidebar(canvas: &mut Canvas<'_>, frame: &Frame<'_>) {
-        let Some((title, lines)) = frame.scoreboard.sidebar(frame.own_name) else {
+        let Some((title, mut lines)) = frame.scoreboard.sidebar(frame.own_name) else {
             return;
         };
+        if frame.hide_name {
+            for (name, _) in &mut lines {
+                *name = crate::nick::hide_plain(name, frame.own_name, crate::nick::ALIAS);
+            }
+        }
         let res = canvas.res;
         let numbers = frame.sidebar_numbers;
         let mut width = res.width(&title);
@@ -974,6 +981,20 @@ fn tab_hearts(canvas: &mut Canvas<'_>, points: i32, start: i32, end: i32, top: i
 
 /// `GuiPlayerTabOverlay.renderPlayerlist`: header, columns of at most 20
 /// players with faces, list-slot scores and ping bars, then the footer.
+/// A tab-list name, with Nick Hider applied.
+fn shown_name(
+    frame: &Frame<'_>,
+    entry: &crate::scoreboard::TabEntry,
+    board: &Scoreboard,
+) -> String {
+    let name = TabList::name(entry, board);
+    if frame.hide_name {
+        crate::nick::hide_plain(&name, frame.own_name, crate::nick::ALIAS)
+    } else {
+        name
+    }
+}
+
 fn tab_list(canvas: &mut Canvas<'_>, frame: &Frame<'_>) {
     let res = canvas.res;
     let board = frame.scoreboard;
@@ -982,7 +1003,7 @@ fn tab_list(canvas: &mut Canvas<'_>, frame: &Frame<'_>) {
     let mut name_width = 0;
     let mut score_width = 0;
     for (_, entry) in &entries {
-        name_width = name_width.max(res.width(&TabList::name(entry, board)));
+        name_width = name_width.max(res.width(&shown_name(frame, entry, board)));
         if let Some((name, info)) = objective
             && !info.hearts
         {
@@ -1070,7 +1091,7 @@ fn tab_list(canvas: &mut Canvas<'_>, frame: &Frame<'_>) {
             canvas.skin_face(layer, x as f32, top as f32);
             x += 9;
         }
-        let name = TabList::name(entry, board);
+        let name = shown_name(frame, entry, board);
         if entry.game_mode == 3 {
             canvas.text(
                 &format!("§o{name}"),
