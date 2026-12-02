@@ -748,6 +748,13 @@ impl Renderer {
         }
     }
 
+    /// Hit Color for entities' hurt overlay.
+    pub fn set_hit_colour(&mut self, rgb: [f32; 3]) {
+        if let Some(scene) = &mut self.scene {
+            scene.set_hit_colour(rgb);
+        }
+    }
+
     /// Rebuild the first-person hand.
     pub fn set_hand(
         &mut self,

@@ -179,6 +179,10 @@ pub struct Toggles {
     pub clear_weather: bool,
     /// No Hurt Cam: taking damage doesn't tilt the camera or the hand.
     pub no_hurt_cam: bool,
+    /// Hit Color: a `HIT_COLORS` index for hurt entities' flash.
+    pub hit_color: u8,
+    /// Glint Color: a `GLINT_COLORS` index for enchantment glint.
+    pub glint_color: u8,
     /// The HUD cards' skin: a `HUD_THEMES` index, Stone by default.
     pub hud_theme: u8,
     /// Behind the launcher: 0 the still Cutstone artwork, 1 the live island
@@ -411,6 +415,27 @@ impl Settings {
     }
 }
 
+/// Hit Color's choices: the hurt flash in gamma-space RGB, vanilla first.
+pub const HIT_COLORS: [(&str, [f32; 3]); 6] = [
+    ("Red", [1.0, 0.0, 0.0]),
+    ("Pink", [1.0, 0.35, 0.75]),
+    ("Purple", [0.6, 0.25, 1.0]),
+    ("Blue", [0.25, 0.5, 1.0]),
+    ("Green", [0.35, 1.0, 0.25]),
+    ("Gold", [1.0, 0.8, 0.1]),
+];
+
+/// Glint Color's choices as 0xRRGGBB, vanilla's purple first.
+pub const GLINT_COLORS: [(&str, u32); 7] = [
+    ("Purple", 0x8040CC),
+    ("Red", 0xCC3030),
+    ("Gold", 0xCCA020),
+    ("Green", 0x40CC40),
+    ("Aqua", 0x30B0CC),
+    ("Pink", 0xCC40A0),
+    ("White", 0xB0B0B0),
+];
+
 /// HUD skins: the plain cards, then expansion 3's themes in `art::Theme`
 /// order.
 pub const HUD_THEMES: [&str; 4] = ["Classic", "Stone", "Obsidian", "Glass"];
@@ -451,6 +476,8 @@ impl Default for Toggles {
             time_changer: 0,
             clear_weather: false,
             no_hurt_cam: false,
+            hit_color: 0,
+            glint_color: 0,
             hud_theme: 1,
             outline: 0,
         }
@@ -787,6 +814,16 @@ impl Settings {
                     .map_or(d.time_changer, |v| v as u8),
                 clear_weather: flag("clear_weather", d.clear_weather),
                 no_hurt_cam: flag("no_hurt_cam", d.no_hurt_cam),
+                hit_color: t
+                    .get("hit_color")
+                    .and_then(Value::as_u64)
+                    .filter(|&v| v < HIT_COLORS.len() as u64)
+                    .map_or(d.hit_color, |v| v as u8),
+                glint_color: t
+                    .get("glint_color")
+                    .and_then(Value::as_u64)
+                    .filter(|&v| v < GLINT_COLORS.len() as u64)
+                    .map_or(d.glint_color, |v| v as u8),
                 hud_theme: t
                     .get("hud_theme")
                     .and_then(Value::as_u64)
@@ -889,6 +926,8 @@ impl Settings {
                 "time_changer": t.time_changer,
                 "clear_weather": t.clear_weather,
                 "no_hurt_cam": t.no_hurt_cam,
+                "hit_color": t.hit_color,
+                "glint_color": t.glint_color,
                 "hud_theme": t.hud_theme,
                 "crosshair": t.crosshair,
                 "outline": t.outline,

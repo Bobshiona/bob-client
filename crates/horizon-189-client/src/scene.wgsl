@@ -4,6 +4,8 @@ struct Camera {
     eye: vec4<f32>,
     // rgb: linear fog colour; w: fog start distance.
     fog: vec4<f32>,
+    // rgb: the hurt overlay colour in gamma space (Hit Color; vanilla red).
+    hit: vec4<f32>,
 }
 @group(0) @binding(0) var<uniform> camera: Camera;
 @group(0) @binding(1) var block_texture: texture_2d_array<f32>;
@@ -106,7 +108,7 @@ fn fragment_main(in: VertexOut) -> @location(0) vec4<f32> {
     if color.a < 0.1 { discard; }
     // Legacy hurt overlay blends in gamma space before lighting.
     let gamma = select(1.055 * pow(color.rgb, vec3<f32>(1.0 / 2.4)) - 0.055, color.rgb * 12.92, color.rgb <= vec3<f32>(0.0031308));
-    let tinted = mix(gamma, vec3<f32>(1.0, 0.0, 0.0), in.hurt);
+    let tinted = mix(gamma, camera.hit.rgb, in.hurt);
     let lit = srgb_to_linear(tinted) * srgb_to_linear(in.color);
     // Linear distance fog from 3/4 of the view distance, as vanilla's
     // terrain fog, so loading column edges fade instead of popping.

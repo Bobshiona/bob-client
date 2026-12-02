@@ -1873,6 +1873,13 @@ impl ApplicationHandler for App {
                                 !self.settings.toggles.no_hurt_cam,
                             );
                             renderer.set_camera_effects(effects);
+                            let t = &self.settings.toggles;
+                            let hit = settings::HIT_COLORS
+                                [usize::from(t.hit_color) % settings::HIT_COLORS.len()];
+                            renderer.set_hit_colour(hit.1);
+                            let glint = settings::GLINT_COLORS
+                                [usize::from(t.glint_color) % settings::GLINT_COLORS.len()];
+                            models::set_glint(glint.1);
                         }
                         // F5: `orientCamera` moves the view; the player's own
                         // eye still picks blocks and casts the fishing line.

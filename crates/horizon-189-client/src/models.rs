@@ -1749,6 +1749,28 @@ pub fn millis() -> u64 {
         .map_or(0, |time| time.as_millis() as u64)
 }
 
+/// Glint Color: the enchantment glint's colour as 0xRRGGBB, vanilla's
+/// 0x8040CC unless chosen otherwise; items, armour and icons all read it.
+static GLINT: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(0x8040CC);
+
+pub fn set_glint(rgb: u32) {
+    GLINT.store(rgb & 0xFF_FFFF, std::sync::atomic::Ordering::Relaxed);
+}
+
+pub fn glint() -> u32 {
+    GLINT.load(std::sync::atomic::Ordering::Relaxed)
+}
+
+/// The glint colour as 0..1 channels.
+fn glint_rgb() -> [f32; 3] {
+    channels(glint())
+}
+
+/// 0xRRGGBB as 0..1 channels.
+fn channels(c: u32) -> [f32; 3] {
+    [c >> 16, c >> 8, c].map(|v| (v & 0xFF) as f32 / 255.0)
+}
+
 /// `RenderItem.renderEffect` over an item's vertices: two additive passes
 /// of the glint texture in colour 0x8040CC, its coordinates the vertices'
 /// atlas coordinates (a 1024x512 items atlas) scaled by 8, scrolled by the
@@ -1770,7 +1792,7 @@ pub fn item_glint(out: &mut Vec<Vertex>, item: &[Vertex], layer: u32, millis: u6
             out.push(Vertex {
                 uv: rotated.map(|c| c * 8.0),
                 layer,
-                color: [128.0 / 255.0, 64.0 / 255.0, 204.0 / 255.0],
+                color: glint_rgb(),
                 hurt: GLINT_SPAN,
                 ..*vertex
             });
@@ -1792,7 +1814,7 @@ fn armor_glint(out: &mut Vec<Vertex>, armor: &[Vertex], layer: u32, age: f32) {
             out.push(Vertex {
                 uv: [(u * cos - v * sin) / 3.0, (u * sin + v * cos) / 3.0],
                 layer,
-                color: [0.5 * 0.76, 0.25 * 0.76, 0.8 * 0.76],
+                color: glint_rgb().map(|c| c * 0.76),
                 hurt: GLINT_SPAN,
                 ..*vertex
             });
@@ -2514,6 +2536,26 @@ fn banner_model(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn glint_color_defaults_to_vanillas_purple() {
+        assert_eq!(
+            channels(0x8040CC),
+            [128.0 / 255.0, 64.0 / 255.0, 204.0 / 255.0]
+        );
+        assert_eq!(
+            channels(crate::settings::GLINT_COLORS[0].1),
+            channels(0x8040CC)
+        );
+        // Armour's 0.76 of (0.5, 0.25, 0.8) is the same colour to a byte.
+        for (c, v) in channels(0x8040CC).iter().zip([0.5f32, 0.25, 0.8]) {
+            assert!((c - v).abs() < 0.5 / 255.0 + 1e-6);
+        }
+        // Packed colours survive the trip through an f32 vertex channel.
+        for (_, rgb) in crate::settings::GLINT_COLORS {
+            assert_eq!(rgb as f32 as u32, rgb);
+        }
+    }
 
     #[test]
     fn world_labels_draw_bold_and_unicode_hearts() {

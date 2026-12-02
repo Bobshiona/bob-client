@@ -35,6 +35,8 @@ pub enum Entry {
     ChatTimestamps,
     CompactChat,
     NoHurtCam,
+    HitColor,
+    GlintColor,
     Mode(GameMode),
 }
 
@@ -63,6 +65,8 @@ fn entries() -> Vec<Entry> {
         Entry::TimeChanger,
         Entry::ClearWeather,
         Entry::NoHurtCam,
+        Entry::HitColor,
+        Entry::GlintColor,
         Entry::ChatTimestamps,
         Entry::CompactChat,
         Entry::HudTheme,
@@ -155,6 +159,8 @@ impl Entry {
             Self::ChatTimestamps => "chat_timestamps",
             Self::CompactChat => "compact_chat",
             Self::NoHurtCam => "no_hurt_cam",
+            Self::HitColor => "hit_color",
+            Self::GlintColor => "glint_color",
             Self::Mode(mode) => mode.key(),
         }
     }
@@ -184,6 +190,8 @@ impl Entry {
             Entry::ChatTimestamps => "Chat Timestamps",
             Entry::CompactChat => "Compact Chat",
             Entry::NoHurtCam => "No Hurt Cam",
+            Entry::HitColor => "Hit Color",
+            Entry::GlintColor => "Glint Color",
             Entry::Mode(mode) => mode.title(),
         }
     }
@@ -213,6 +221,7 @@ impl Entry {
             | Entry::CompactChat => Category::General,
             Entry::NoHurtCam => Category::Gameplay,
             Entry::Mode(_) => Category::Modes,
+            Entry::HitColor | Entry::GlintColor => Category::Visual,
         }
     }
 
@@ -259,6 +268,8 @@ impl Entry {
             Entry::ChatTimestamps => settings.chat.timestamps,
             Entry::CompactChat => settings.chat.compact,
             Entry::TimeChanger
+            | Entry::HitColor
+            | Entry::GlintColor
             | Entry::Mode(_)
             | Entry::HudTheme
             | Entry::Crosshair
@@ -315,6 +326,18 @@ impl Entry {
                 "Use its HUD".to_owned()
             };
         }
+        if self == Entry::HitColor {
+            let colors = crate::settings::HIT_COLORS;
+            return colors[usize::from(settings.toggles.hit_color) % colors.len()]
+                .0
+                .to_owned();
+        }
+        if self == Entry::GlintColor {
+            let colors = crate::settings::GLINT_COLORS;
+            return colors[usize::from(settings.toggles.glint_color) % colors.len()]
+                .0
+                .to_owned();
+        }
         if self == Entry::HudTheme {
             let themes = crate::settings::HUD_THEMES;
             return themes[usize::from(settings.toggles.hud_theme) % themes.len()].to_owned();
@@ -359,6 +382,12 @@ impl Entry {
             Entry::MetalHud => t.metal_hud = !t.metal_hud,
             Entry::ClearWeather => t.clear_weather = !t.clear_weather,
             Entry::NoHurtCam => t.no_hurt_cam = !t.no_hurt_cam,
+            Entry::HitColor => {
+                t.hit_color = (t.hit_color + 1) % crate::settings::HIT_COLORS.len() as u8;
+            }
+            Entry::GlintColor => {
+                t.glint_color = (t.glint_color + 1) % crate::settings::GLINT_COLORS.len() as u8;
+            }
             Entry::Mode(mode) => settings.apply_mode(mode),
             Entry::ChatTimestamps => settings.chat.timestamps = !settings.chat.timestamps,
             Entry::CompactChat => settings.chat.compact = !settings.chat.compact,
@@ -594,6 +623,8 @@ fn module_art(entry: Entry, settings: &Settings) -> crate::art::Image {
         Entry::ChatTimestamps => Module::ChatTimestamps,
         Entry::CompactChat => Module::CompactChat,
         Entry::NoHurtCam => Module::NoHurtCam,
+        Entry::HitColor => Module::HitColor,
+        Entry::GlintColor => Module::GlintColor,
         Entry::Mode(mode) => return Image::Mode(mode.badge()),
         Entry::HudTheme => {
             return settings.toggles.theme().map_or(Image::Mark, |theme| {

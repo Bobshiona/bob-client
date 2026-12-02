@@ -996,7 +996,14 @@ impl<'a> Canvas<'a> {
                 [[x, y], [x + 16.0, y], [x + 16.0, y + 16.0], [x, y + 16.0]],
                 [[0.0, 0.0], [s, 0.0], [s, s], [0.0, s]],
                 ENTITY | GLINT | layer,
-                [scroll, degrees.to_radians(), glint as f32, 0.0],
+                // The glint colour rides in the fourth channel (24 bits
+                // are exact in an f32).
+                [
+                    scroll,
+                    degrees.to_radians(),
+                    glint as f32,
+                    crate::models::glint() as f32,
+                ],
             );
         }
     }

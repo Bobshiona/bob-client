@@ -49,7 +49,9 @@ fn glint(in: VertexOut) -> vec4<f32> {
     let s = sin(in.color.y);
     let g = vec2<f32>(atlas.x * c - atlas.y * s + in.color.x, atlas.x * s + atlas.y * c) * 8.0;
     let sampled = textureSampleLevel(entity, pixels, fract(g) * (64.0 / size), u32(in.color.z), 0.0);
-    let rgb = linear_to_srgb(sampled.rgb) * vec3<f32>(128.0 / 255.0, 64.0 / 255.0, 204.0 / 255.0);
+    let packed = u32(in.color.w);
+    let tint = vec3<f32>(f32((packed >> 16u) & 255u), f32((packed >> 8u) & 255u), f32(packed & 255u)) / 255.0;
+    let rgb = linear_to_srgb(sampled.rgb) * tint;
     // Premultiplied blending with zero alpha: the colour is added.
     return vec4<f32>(rgb * rgb, 0.0);
 }

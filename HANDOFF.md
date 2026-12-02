@@ -3987,3 +3987,25 @@ Benchmarks: three alternating release pairs against 0ce0d2acbc passed (BENCH_REG
 under heavy Spotlight indexing, so a no-regression check only: lobby frame p50 median -1.03%,
 CPU p99 median -23.72%; flyover frame p50 median -0.12%, CPU p99 median +2.38%. The setups are
 menu-only and do nothing in a frame.
+
+## 127. Hit Color and Glint Color
+
+Previous commit: a570199bd4.
+
+- Hit Color (Visual): the flash a hurt entity shows is red, pink, purple, blue, green or gold.
+  The scene uniform gains the overlay colour (`hit`, gamma space), which the entity shader mixes
+  in where it used vanilla's fixed red; the strength stays vanilla's 0.3.
+- Glint Color (Visual): enchantment glint in purple (vanilla's 0x8040CC), red, gold, green,
+  aqua, pink or white, on held items, armour (at vanilla's 0.76 of the colour) and inventory
+  icons alike. Icons carry the colour in the glint quad's spare fourth channel, which holds a
+  24-bit colour exactly (test); the default matches vanilla's constants to the byte (test).
+- Both default to vanilla and persist in settings.json.
+
+Gate: 271 client tests with VANILLA_189_REFERENCE_GATE_PASS, trace tests, Python tests, strict
+Clippy in default and alloc-count modes, formatting, layers, public tree, added-line privacy,
+ARM64 release build, WATCHDOG_PASS packets=234 windows=2.
+
+Benchmarks: three alternating release pairs against a570199bd4 with other apps quit and the
+Spotlight, Siri-suggestion and photo-analysis daemons paused for the run: BENCH_REGRESSION=0;
+lobby frame p50 median +1.83%, CPU p99 median +0.67%; flyover frame p50 median -4.92%, CPU p99
+median -5.62%. Pairs still swung by up to 23% either way, so these bound regressions loosely.

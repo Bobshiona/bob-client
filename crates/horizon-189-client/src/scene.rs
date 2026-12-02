@@ -66,6 +66,8 @@ struct Uniforms {
     eye: [f32; 4],
     /// Fog colour, then the fog start distance.
     fog: [f32; 4],
+    /// The hurt overlay's colour (Hit Color), gamma space.
+    hit: [f32; 4],
 }
 
 struct GpuMesh {
@@ -493,6 +495,8 @@ pub struct Scene {
     eye: Vec3,
     fov: f32,
     fog_end: f32,
+    /// Hit Color: the hurt overlay's colour.
+    hit: [f32; 3],
     pub depth: wgpu::TextureView,
 }
 
@@ -1175,6 +1179,7 @@ impl Scene {
             eye,
             fov: 60.0,
             fog_end: f32::from(view_distance.clamp(2, crate::settings::MAX_RENDER_DISTANCE)) * 16.0,
+            hit: [1.0, 0.0, 0.0],
             depth: Self::depth_view(device, config),
         };
         scene.write_camera(queue, config);
@@ -1639,6 +1644,11 @@ impl Scene {
         self.effects = effects;
     }
 
+    /// Hit Color: the overlay hurt entities flash, gamma-space RGB.
+    pub fn set_hit_colour(&mut self, rgb: [f32; 3]) {
+        self.hit = rgb;
+    }
+
     /// Replace the first-person hand: view-space vertices drawn with a
     /// 70-degree projection, as `renderHand` uses whatever the FOV setting.
     pub fn set_hand(
@@ -1658,6 +1668,7 @@ impl Scene {
             view_projection: projection.to_cols_array(),
             eye: [0.0, 0.0, 0.0, 1.0e6],
             fog: [0.0, 0.0, 0.0, 1.0e6],
+            hit: [self.hit[0], self.hit[1], self.hit[2], 0.0],
         };
         queue.write_buffer(&self.hand_camera, 0, bytemuck::bytes_of(&uniforms));
         let bytes: &[u8] = bytemuck::cast_slice(vertices);
@@ -1702,6 +1713,7 @@ impl Scene {
             view_projection: clip.to_cols_array(),
             eye: [0.0, 0.0, 0.0, 1.0e6],
             fog: [0.0, 0.0, 0.0, 1.0e6],
+            hit: [self.hit[0], self.hit[1], self.hit[2], 0.0],
         };
         queue.write_buffer(&self.model_camera, 0, bytemuck::bytes_of(&uniforms));
         let bytes: &[u8] = bytemuck::cast_slice(vertices);
@@ -1982,6 +1994,7 @@ impl Scene {
                 let [r, g, b] = self.fog_colour();
                 [r, g, b, self.fog_end * 0.75]
             },
+            hit: [self.hit[0], self.hit[1], self.hit[2], 0.0],
         };
         queue.write_buffer(&self.camera, 0, bytemuck::bytes_of(&uniforms));
     }
