@@ -90,6 +90,9 @@ pub struct Controller {
     pub use_sound: Option<bool>,
     /// Critical-hit particles to show: target and whether magic (Sharpness).
     pub effects: Vec<(i32, bool)>,
+    /// Entities attacked since the network thread last looked (Combo
+    /// Counter waits for the server to report them hurt).
+    pub attacks: Vec<i32>,
     /// Blocks this player just broke, for `addBlockDestroyEffects`.
     pub broken: Vec<[i32; 3]>,
     pub haste: Option<i8>,
@@ -273,6 +276,9 @@ impl Controller {
                             // sends C02 in every mode (a spectator spectates).
                             self.sync_slot(inventory.view.selected, writer)?;
                             writer.send(&packet::use_entity(id, 1, None)?)?;
+                            if game_mode != 3 && self.attacks.len() < 16 {
+                                self.attacks.push(id);
+                            }
                             if game_mode != 3 {
                                 // attackTargetEntityWithCurrentItem: other players
                                 // accept the client-side hit, so crits show at once.

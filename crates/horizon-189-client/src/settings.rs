@@ -27,10 +27,11 @@ pub enum HudKind {
     Pack,
     Memory,
     Day,
+    Combo,
 }
 
 impl HudKind {
-    pub const ALL: [HudKind; 17] = [
+    pub const ALL: [HudKind; 18] = [
         HudKind::Keystrokes,
         HudKind::Cps,
         HudKind::Fps,
@@ -48,6 +49,7 @@ impl HudKind {
         HudKind::Pack,
         HudKind::Memory,
         HudKind::Day,
+        HudKind::Combo,
     ];
 
     pub fn key(self) -> &'static str {
@@ -69,6 +71,7 @@ impl HudKind {
             HudKind::Pack => "pack",
             HudKind::Memory => "memory",
             HudKind::Day => "day",
+            HudKind::Combo => "combo",
         }
     }
 
@@ -91,6 +94,7 @@ impl HudKind {
             HudKind::Pack => "Pack Display",
             HudKind::Memory => "Memory",
             HudKind::Day => "Day Counter",
+            HudKind::Combo => "Combo Counter",
         }
     }
 
@@ -118,6 +122,7 @@ impl HudKind {
             HudKind::Pack => (false, 1.0, 0.41),
             HudKind::Memory => (false, 1.0, 0.48),
             HudKind::Day => (false, 1.0, 0.27),
+            HudKind::Combo => (false, 0.40, 0.75),
         };
         Hud {
             enabled,

@@ -8,6 +8,7 @@ mod audio;
 mod bindings;
 mod chat;
 mod clouds;
+mod combo;
 mod connection;
 mod container_input;
 mod controls_screen;
@@ -253,6 +254,8 @@ struct Snapshot {
     encrypted: bool,
     hand: hand::Tracked,
     effects: Vec<(i32, bool)>,
+    /// Combo Counter's hits in a row, as of this frame.
+    combo: u32,
     own: Option<(u128, Arc<horizon_protocol_47::player_list::Profile>)>,
     entity_id: i32,
     player_epoch: u64,
@@ -1690,6 +1693,7 @@ impl ApplicationHandler for App {
                         encrypted: s.encrypted,
                         hand: s.hand.clone(),
                         effects: std::mem::take(&mut s.effects),
+                        combo: s.combo.shown(std::time::Instant::now()),
                         own: s.own.clone(),
                         entity_id: s.entity_id,
                         player_epoch: s.player_epoch,
@@ -2383,6 +2387,7 @@ impl ApplicationHandler for App {
                                         pack: &pack,
                                         memory,
                                         time_of_day: snapshot.time_of_day,
+                                        combo: snapshot.combo,
                                     };
                                     *rects = hud_mods::draw(
                                         canvas,

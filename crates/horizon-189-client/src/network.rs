@@ -259,6 +259,8 @@ pub struct Shared {
     pub hand: crate::hand::Tracked,
     /// Critical-hit particles to start: entity and whether magic.
     pub effects: Vec<(i32, bool)>,
+    /// Combo Counter's hits in a row.
+    pub combo: crate::combo::Combo,
     /// The local player's UUID and tab-list profile (for the hand's skin).
     pub own: Option<(u128, Arc<horizon_protocol_47::player_list::Profile>)>,
     /// The local player's entity ID from the last join.
@@ -893,6 +895,7 @@ fn run_actor(
     };
     let mut player = Player::default();
     let mut entities = Entities::default();
+    let mut combo = crate::combo::Combo::default();
     let mut inventory = crate::inventory::Inventory::default();
     let mut controller = crate::gameplay::Controller::default();
     let (mut view_distance, mut skin_parts) = (config.view_distance, config.skin_parts);
@@ -1132,6 +1135,8 @@ fn run_actor(
                         // EntityPlayerSP.setPlayerSPHealth: a loss is a hurt.
                         if health.health < vitals.health {
                             hand.hurt();
+                            combo.broken();
+                            lock(shared)?.combo = combo.clone();
                         }
                         player.food = health.food;
                         vitals.health = health.health;
@@ -1406,6 +1411,8 @@ fn run_actor(
                                     if *id == entity_id =>
                                 {
                                     hand.hurt();
+                                    combo.broken();
+                                    lock(shared)?.combo = combo.clone();
                                     let pitch = jitter(&mut sound_seed) * 0.2 + 1.0;
                                     push_sound(
                                         &mut *lock(shared)?,
@@ -1414,6 +1421,12 @@ fn run_actor(
                                         1.0,
                                         pitch,
                                     );
+                                }
+                                // Someone else hurt: a landed hit if we just
+                                // attacked them.
+                                entity_packets::EntityPacket::Status { id, status: 2 } => {
+                                    combo.hurt(*id, std::time::Instant::now());
+                                    lock(shared)?.combo = combo.clone();
                                 }
                                 // EntityPlayer.handleStatusUpdate 22 and 23.
                                 entity_packets::EntityPacket::Status {
@@ -2016,6 +2029,10 @@ fn run_actor(
                     state.effects.append(&mut controller.effects);
                 }
                 controller.effects.clear();
+                let now = std::time::Instant::now();
+                for id in controller.attacks.drain(..) {
+                    combo.attacked(id, now);
+                }
             }
             reports += 1;
             if reports.is_multiple_of(20) {

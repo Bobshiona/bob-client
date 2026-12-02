@@ -3932,3 +3932,27 @@ Spotlight's indexer was busy throughout and both builds ran about 25% slower tha
 123, so treat these as a no-regression check only: lobby frame p50 median -0.46%, CPU p99
 median -6.41% (pairs +44.07%, -54.16%, -6.41%); flyover frame p50 median -2.01%, CPU p99
 median +2.22%. The three mods are off by default and add no per-frame work while off.
+
+## 125. Combo Counter
+
+Previous commit: 84e3b3ee5a.
+
+- Combo Counter (HUD): landed hits in a row on the theme's burst plate ("1 Hit", "4 Combo").
+  A swing only counts when the server reports its target hurt (Entity Status 2) within half a
+  second of the attack, so misses and blocked hits never count, at any ping. Taking damage
+  (your own Status 2 or a health drop) ends the combo at once; two seconds without a landed hit
+  ends it too, and the card hides until the next one. Off by default; Edit HUD shows "0 Combo".
+- The gameplay controller lists the entities it attacks (C02 attack, not as a spectator); the
+  network thread matches them against hurt statuses in `combo.rs` and shares the result. Nothing
+  sent changes.
+- Captures, inspected: Edit HUD with the Combo card in Stone.
+
+Gate: 269 client tests with VANILLA_189_REFERENCE_GATE_PASS, trace tests, Python tests, strict
+Clippy in default and alloc-count modes, formatting, layers, public tree, added-line privacy,
+ARM64 release build, WATCHDOG_PASS packets=234 windows=2.
+
+Benchmarks: three alternating release pairs against 84e3b3ee5a passed (BENCH_REGRESSION=0),
+but the owner was using the Mac (video playing) and both builds ran at about half the usual
+frame rate, so this is a no-regression check only: lobby frame p50 median -8.00%, CPU p99
+median -7.83%; flyover frame p50 median -3.80%, CPU p99 median -2.65%. The counter does no
+per-frame work beyond reading one number.

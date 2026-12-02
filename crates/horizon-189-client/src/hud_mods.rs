@@ -46,6 +46,8 @@ pub struct ModFrame<'a> {
     pub memory: Option<u64>,
     /// The world's time of day in ticks.
     pub time_of_day: i64,
+    /// Combo Counter's landed hits in a row.
+    pub combo: u32,
 }
 
 /// What a counter row counts: an item id and, for potions, which kind.
@@ -225,6 +227,10 @@ fn text_lines(kind: HudKind, frame: &ModFrame<'_>) -> Vec<String> {
             |bytes| format!("Memory {} MB", bytes / (1024 * 1024)),
         )],
         HudKind::Day => vec![format!("Day {}", frame.time_of_day.max(0) / 24_000 + 1)],
+        HudKind::Combo => vec![match frame.combo {
+            1 => "1 Hit".to_owned(),
+            n => format!("{n} Combo"),
+        }],
         HudKind::Coordinates => {
             let [x, y, z] = frame.position;
             vec![
@@ -387,8 +393,19 @@ fn skinned(canvas: &Canvas<'_>, theme: Option<Theme>) -> Option<Theme> {
 }
 
 fn card(canvas: &mut Canvas<'_>, theme: Option<Theme>, rect: [f32; 4], mark: Mark) {
+    card_skin(canvas, theme, Skin::Plate, rect, mark);
+}
+
+/// A card on one of the theme's surfaces (the plain card without a theme).
+fn card_skin(
+    canvas: &mut Canvas<'_>,
+    theme: Option<Theme>,
+    skin: Skin,
+    rect: [f32; 4],
+    mark: Mark,
+) {
     match skinned(canvas, theme) {
-        Some(t) => canvas.art_slice(Slice::of(t, Skin::Plate), rect, UNIT, mark.opacity()),
+        Some(t) => canvas.art_slice(Slice::of(t, skin), rect, UNIT, mark.opacity()),
         None => style::panel(canvas, rect, mark.fill(), style::fade(style::EDGE, 0.7)),
     }
     mark.brackets(canvas, rect);
@@ -445,6 +462,9 @@ pub fn draw(
             continue;
         }
         if kind == HudKind::Held && frame.held.is_none() && !editing {
+            continue;
+        }
+        if kind == HudKind::Combo && frame.combo == 0 && !editing {
             continue;
         }
         let (w, h) = content(kind, frame, canvas, editing);
@@ -588,6 +608,21 @@ pub fn draw(
                         mark.opacity(),
                     );
                 }
+            }
+            HudKind::Combo => {
+                // The burst plate, the count centred on it.
+                card_skin(canvas, theme, Skin::ComboBurst, rect, mark);
+                let text = &text_lines(kind, frame)[0];
+                let w = canvas.system_width(text, LINE, Weight::Semibold);
+                let color = if disabled { DIM } else { TEXT };
+                canvas.system_text(
+                    text,
+                    (rect[0] + rect[2] - w) / 2.0,
+                    y + PAD,
+                    LINE,
+                    Weight::Semibold,
+                    color,
+                );
             }
             _ => {
                 card(canvas, theme, rect, mark);
@@ -781,6 +816,7 @@ mod tests {
             HudKind::Pack => (100.0, 16.0),
             HudKind::Memory => (80.0, 16.0),
             HudKind::Day => (50.0, 16.0),
+            HudKind::Combo => (60.0, 16.0),
         };
         let settings = Settings::default();
         let rects: Vec<_> = HudKind::ALL
