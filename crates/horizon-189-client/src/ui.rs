@@ -807,6 +807,29 @@ impl<'a> Canvas<'a> {
         );
     }
 
+    /// Artwork drawn into any four corners (top left, top right, bottom
+    /// right, bottom left): tilted and perspective-squeezed posters.
+    pub fn art_corners(&mut self, image: crate::art::Image, corners: [[f32; 2]; 4], opacity: f32) {
+        let (layer, [x, y, w, h]) = image.place();
+        let s = crate::art::SIZE as f32;
+        let [u0, v0, u1, v1] = [
+            x as f32 / s,
+            y as f32 / s,
+            (x + w) as f32 / s,
+            (y + h) as f32 / s,
+        ];
+        let mut wanted = self.pages.art.get();
+        wanted[layer as usize] = true;
+        self.pages.art.set(wanted);
+        self.quad(
+            false,
+            corners,
+            [[u0, v0], [u1, v0], [u1, v1], [u0, v1]],
+            crate::art::FLAG | layer,
+            [1.0, 1.0, 1.0, opacity.clamp(0.0, 1.0)],
+        );
+    }
+
     /// Artwork scaled to fit `rect` and centred in it, keeping its aspect.
     pub fn art_fit(&mut self, image: crate::art::Image, rect: [f32; 4], opacity: f32) {
         let side = (rect[2] - rect[0]).min(rect[3] - rect[1]);

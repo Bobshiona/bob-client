@@ -1,6 +1,8 @@
 //! Native Right Shift mod drawer: warm charcoal, orange and cream. Favorites,
 //! search and quick actions share a compact inventory; card bodies open real
 //! settings, with the actual HUD visible behind them and a drag editor.
+mod poster;
+
 use crate::workshop_art as art;
 use crate::{
     settings::{CROSSHAIRS, GameMode, HudKind, MenuPreset, Settings},
@@ -1007,6 +1009,7 @@ const OPEN_SECONDS: f32 = 0.18;
 const SWITCH_SECONDS: f32 = 0.12;
 const EXPAND_SECONDS: f32 = 0.2;
 const TAB_SECONDS: f32 = 0.22;
+const PANEL_SECONDS: f32 = 0.16;
 
 /// Ease-out with a little overshoot (`easeOutBack`): switches land with a
 /// spring.
@@ -1066,6 +1069,12 @@ pub struct Menu {
     /// fades in with it.
     tab_from: Category,
     tab_t: f32,
+    /// Poster menu: the poster in front, where the shelf is drawn (it
+    /// springs to `focus`) and its speed, and the sheet's slide-in.
+    focus: usize,
+    focus_f: f32,
+    focus_v: f32,
+    panel_t: f32,
 }
 
 impl Menu {
@@ -1111,6 +1120,25 @@ impl Menu {
         let lyrics = if self.lyrics_open { 1.0 } else { 0.0 };
         self.lyrics_t = approach(self.lyrics_t, lyrics, dt / EXPAND_SECONDS);
         self.tab_t = approach(self.tab_t, 1.0, dt / TAB_SECONDS);
+        self.panel_t = approach(self.panel_t, 1.0, dt / PANEL_SECONDS);
+        if settings.menu_preset == MenuPreset::Bob && self.open {
+            let count = poster::posters(self, settings).len();
+            self.focus = self.focus.min(count.saturating_sub(1));
+            // A spring toward the front poster, stepped finely so it stays
+            // stable at any frame time (k 700, damping 50).
+            let target = self.focus as f32;
+            let mut left = dt;
+            while left > 0.0 {
+                let h = left.min(1.0 / 240.0);
+                let accel = 700.0 * (target - self.focus_f) - 50.0 * self.focus_v;
+                self.focus_v += accel * h;
+                self.focus_f += self.focus_v * h;
+                left -= h;
+            }
+            if (self.focus_f - target).abs() < 0.001 && self.focus_v.abs() < 0.01 {
+                (self.focus_f, self.focus_v) = (target, 0.0);
+            }
+        }
         let list = entries();
         self.knobs.resize(list.len(), f32::NAN);
         for (knob, entry) in self.knobs.iter_mut().zip(list) {
@@ -1154,6 +1182,10 @@ impl Menu {
         if !self.open || self.selected.is_some() {
             return;
         }
+        if settings.menu_preset == MenuPreset::Bob {
+            poster::browse(self, settings, -i64::from(notches.signum()));
+            return;
+        }
         let g = self.geometry(layout, settings);
         let most = g.rows.saturating_sub(g.visible);
         let next = self.scroll.min(most) as i64 - i64::from(notches);
@@ -1178,6 +1210,16 @@ impl Menu {
             if key == KeyCode::Escape {
                 self.selected = None;
             }
+            return true;
+        }
+        // Along the poster shelf (`step` keeps it on the shelf).
+        if matches!(key, KeyCode::ArrowLeft | KeyCode::ArrowRight) {
+            self.focus = if key == KeyCode::ArrowLeft {
+                self.focus.saturating_sub(1)
+            } else {
+                self.focus + 1
+            };
+            self.panel_t = 0.0;
             return true;
         }
         match key {
@@ -1231,6 +1273,9 @@ impl Menu {
     pub fn click(&mut self, layout: Layout, mouse: (f32, f32), settings: &mut Settings) -> Click {
         if !self.open {
             return Click::Nothing;
+        }
+        if settings.menu_preset == MenuPreset::Bob {
+            return poster::click(self, layout, mouse, settings);
         }
         let g = self.geometry(layout, settings);
         for (preset, rect) in g.presets {
@@ -1459,6 +1504,10 @@ impl Menu {
             return;
         }
         if self.shown <= 0.0 {
+            return;
+        }
+        if settings.menu_preset == MenuPreset::Bob {
+            poster::draw(self, canvas, settings, mouse);
             return;
         }
         let e = ease(self.shown);
@@ -2062,6 +2111,13 @@ mod tests {
     use super::*;
     use winit::keyboard::{KeyCode, ModifiersState};
 
+    /// The classic list menu's settings (the poster menu has its own tests).
+    fn classic() -> Settings {
+        let mut settings = Settings::default();
+        settings.menu_preset = MenuPreset::Competitive;
+        settings
+    }
+
     fn centre(r: [f32; 4]) -> (f32, f32) {
         ((r[0] + r[2]) / 2.0, (r[1] + r[3]) / 2.0)
     }
@@ -2096,7 +2152,7 @@ mod tests {
         ] {
             let layout = Layout::new(size, 1.0, scale);
             for preset in [MenuPreset::Competitive, MenuPreset::Bob] {
-                let mut settings = Settings::default();
+                let mut settings = classic();
                 settings.menu_preset = preset;
                 for category in Category::ALL {
                     for scroll in [0, 1, 99] {
@@ -2160,7 +2216,7 @@ mod tests {
     #[test]
     fn card_body_favorite_and_quick_action_are_distinct() {
         let layout = Layout::new((640, 480), 1.0, 2);
-        let mut settings = Settings::default();
+        let mut settings = classic();
         let mut menu = Menu::default();
         menu.toggle();
         menu.category = Category::Combat;
@@ -2218,7 +2274,7 @@ mod tests {
     #[test]
     fn the_lyrics_row_expands_in_place_and_search_finds_its_settings() {
         let layout = Layout::new((1440, 900), 1.0, 2);
-        let mut settings = Settings::default();
+        let mut settings = classic();
         let mut menu = Menu::default();
         menu.toggle();
         menu.category = Category::Music;
@@ -2252,7 +2308,7 @@ mod tests {
 
     #[test]
     fn favorites_lead_categories_and_keep_saved_order_through_search() {
-        let mut settings = Settings::default();
+        let mut settings = classic();
         for id in ["toggle_sprint", "hud_fps", "crosshair", "future_mod"] {
             assert!(settings.toggle_favorite(id));
         }
@@ -2292,7 +2348,7 @@ mod tests {
     #[test]
     fn value_settings_cycle_and_hud_scale_is_bounded_and_editable() {
         let layout = Layout::new((640, 480), 1.0, 2);
-        let mut settings = Settings::default();
+        let mut settings = classic();
         let mut menu = Menu::default();
         menu.toggle();
         menu.category = Category::Combat;
@@ -2367,7 +2423,7 @@ mod tests {
     #[test]
     fn preset_picker_only_changes_presentation_and_packs_is_a_real_action() {
         let layout = Layout::new((640, 480), 1.0, 2);
-        let mut settings = Settings::default();
+        let mut settings = classic();
         settings.toggles.toggle_sprint = true;
         settings.hud_mut(HudKind::Ping).scale = 1.5;
         settings.toggle_favorite("hud_ping");
@@ -2375,16 +2431,9 @@ mod tests {
         let mut menu = Menu::default();
         menu.toggle();
         let g = menu.geometry(layout, &settings);
-        // Bob is the default; Competitive only changes the presentation.
-        assert_eq!(settings.menu_preset, MenuPreset::Bob);
-        assert_eq!(
-            menu.click(layout, centre(g.presets[0].1), &mut settings),
-            Click::Changed
-        );
-        assert_eq!(settings.menu_preset, MenuPreset::Competitive);
-        let mut comparison = settings.clone();
-        comparison.menu_preset = MenuPreset::Bob;
-        assert_eq!(comparison, original);
+        // Bob (the poster menu) is the default; the picker only changes the
+        // presentation.
+        assert_eq!(Settings::default().menu_preset, MenuPreset::Bob);
         assert_eq!(
             menu.click(layout, centre(g.presets[0].1), &mut settings),
             Click::Nothing
@@ -2393,6 +2442,11 @@ mod tests {
             menu.click(layout, centre(g.presets[1].1), &mut settings),
             Click::Changed
         );
+        assert_eq!(settings.menu_preset, MenuPreset::Bob);
+        let mut comparison = settings.clone();
+        comparison.menu_preset = MenuPreset::Competitive;
+        assert_eq!(comparison, original);
+        settings.menu_preset = MenuPreset::Competitive;
         assert_eq!(settings, original);
         assert_eq!(
             menu.click(layout, centre(g.packs), &mut settings),
@@ -2412,7 +2466,7 @@ mod tests {
     #[test]
     fn home_resets_the_view_and_tall_cards_keep_corners_apart() {
         let wide = Layout::new((1440, 900), 1.0, 2);
-        let mut settings = Settings::default();
+        let mut settings = classic();
         let mut menu = Menu::default();
         menu.toggle();
         menu.category = Category::Visual;
@@ -2441,7 +2495,7 @@ mod tests {
     fn search_and_scroll_stay_bounded_and_settings_ignore_search_typing() {
         let layout = Layout::new((640, 480), 1.0, 2);
         let mut menu = Menu::default();
-        let settings = Settings::default();
+        let settings = classic();
         let none = ModifiersState::empty();
         assert!(!menu.key(KeyCode::KeyZ, Some("z"), none));
         menu.toggle();
@@ -2481,7 +2535,7 @@ mod tests {
 
     #[test]
     fn closing_animation_and_editor_scale_behavior_remain_functional() {
-        let mut settings = Settings::default();
+        let mut settings = classic();
         let mut menu = Menu::default();
         menu.toggle();
         menu.step(0.05, &settings);

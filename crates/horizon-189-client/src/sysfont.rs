@@ -37,6 +37,8 @@ pub struct Upload {
 pub enum Weight {
     Regular,
     Semibold,
+    /// Heavy, condensed italic: the poster titles.
+    Display,
 }
 
 pub struct SystemFont {
@@ -45,10 +47,20 @@ pub struct SystemFont {
     size: u32,
     regular: Option<FontVec>,
     semibold: Option<FontVec>,
+    display: Option<FontVec>,
     glyphs: HashMap<(u32, Weight, char), Option<Glyph>>,
     /// Shelf packer: layer, x, y and the current row height.
     shelf: (u32, u32, u32, u32),
     pub pending: Vec<Upload>,
+}
+
+/// SF's italic, heavy and as narrow as its width axis goes.
+fn load_display() -> Option<FontVec> {
+    let data = std::fs::read("/System/Library/Fonts/SFNSItalic.ttf").ok()?;
+    let mut font = FontVec::try_from_vec(data).ok()?;
+    font.set_variation(b"wght", 860.0);
+    font.set_variation(b"wdth", 30.0);
+    Some(font)
 }
 
 fn load(weight: f32) -> Option<FontVec> {
@@ -60,7 +72,9 @@ fn load(weight: f32) -> Option<FontVec> {
 
 impl SystemFont {
     pub fn new(first_layer: u32, layers: u32, size: u32) -> Self {
-        Self::with_fonts(first_layer, layers, size, load(400.0), load(590.0))
+        let mut font = Self::with_fonts(first_layer, layers, size, load(400.0), load(590.0));
+        font.display = load_display();
+        font
     }
 
     fn with_fonts(
@@ -76,6 +90,7 @@ impl SystemFont {
             size,
             regular,
             semibold,
+            display: None,
             glyphs: HashMap::new(),
             shelf: (0, 0, 0, 0),
             pending: Vec::new(),
@@ -90,6 +105,11 @@ impl SystemFont {
         match weight {
             Weight::Regular => self.regular.as_ref(),
             Weight::Semibold => self.semibold.as_ref().or(self.regular.as_ref()),
+            Weight::Display => self
+                .display
+                .as_ref()
+                .or(self.semibold.as_ref())
+                .or(self.regular.as_ref()),
         }
     }
 

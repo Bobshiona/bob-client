@@ -4667,3 +4667,70 @@ Earlier runs under full outside load (load average ~7.7, two Bobtrench processes
 Codex at ~50%) reported BENCH_REGRESSION 1, 3 and 2. An A/A control of 893066434c against a
 copy of itself also reported 1 (lobby p50 +23.60%). Under that load the bench can't resolve
 5%; run A/Bs with Bobtrench paused.
+
+## 146. Poster mod menu
+
+Previous commit: 5db65dd700.
+
+- New default mod menu (the Bob preset) in the owner's screen-print poster style. The 3D
+  world, or the launcher's islands, stays visible behind it.
+  - Top bar:
+    - the B mark and BOB CLIENT wordmark (art) and "/ 1.8.9"
+    - outlined tab pills (All, Combat, HUD, Visual, Music, Perf), with a cream pill that
+      slides to the chosen one; while you type, a search pill with the query replaces the
+      tabs
+    - gear, search and close icons on small cream pills
+  - The shelf: each mod is a poster coloured by group (Combat red, HUD cobalt, Visual
+    mustard, Music green, Performance black). It carries the mod's title in heavy SF italic,
+    a subtitle, its big pixel icon and a group trim. A switched-off mod gets the dimmed
+    silhouette.
+    - The poster in front is full size. Earlier posters fan out to the left and later ones
+      out from behind the sheet, smaller, lower and squeezed at the far edge as if turned
+      away (`Canvas::art_corners`).
+    - The shelf follows a spring (k 700, damping 50, stepped at 240 Hz) to the front
+      poster, so wheel, arrow-key and click moves glide.
+  - The sheet: torn parchment beside the front poster, with the mod's title, a favourite
+    star and a divider, then its controls:
+    - a switch (springy blue track) for on/off mods
+    - a segmented control for up to three short choices, otherwise a ‹ value › stepper
+    - for HUD cards, a size slider (50-300% in tenths) and "Position on Screen" (opens Edit
+      HUD)
+    - Reset on every sheet
+    - the Lyrics poster's sheet carries all ten lyric settings in two columns
+    - the sheet slides in when the front poster changes
+  - Bottom strip on the shelf: PROFILE (the active game mode; a click applies the next one)
+    and "04 / 24" with ‹ › to move along the shelf.
+  - The open animation follows the motion spec: the bar drops 14 px and the shelf rises
+    18 px as it fades in, and the posters fan out from the front one.
+  - The gear switches to the classic list (Competitive); its preset buttons switch back.
+- Art: the owner's 11 sheets (`bob-poster-ui`) are packed by a private
+  `pack_poster_ui.py` into four 1024 layers: cards and trims, 68 pixel icons at 3×,
+  chrome, and motion frames. They are art layers 8-11 (`Image::Poster`), decoded on first
+  use like the others. The motion frames are packed for the next pass (flip, ink stamp,
+  sheen, unfold, equaliser) and not drawn yet.
+- `sysfont::Weight::Display`: SF italic at weight 860 for poster titles.
+- Tests:
+  - New: the shelf fans out from the front poster, farthest drawn first; the sheet matches
+    the front poster; HUD sheets have size and placement controls; the switch flips the mod
+    and Reset restores it; a poster peeking from behind the sheet comes to the front.
+  - New: the Music tab slides and holds one Lyrics poster whose sheet has all ten settings;
+    its style steps forward; every style is offered; the gear hands over to the classic
+    list.
+  - The classic list's tests now set the Competitive preset.
+- Captures, inspected at 1920x1200: All (Zoom), HUD (Keystrokes with size and placement),
+  Music (the Lyrics sheet) and Visual (Fullbright with posters fanned on the right).
+
+Gate: 294 client tests with VANILLA_189_REFERENCE_GATE_PASS, trace tests, Python tests, strict
+Clippy in default and alloc-count modes, formatting, layers, public tree, added-line privacy,
+ARM64 release build, WATCHDOG_PASS.
+
+Benchmarks: three alternating release pairs against 5db65dd700 with the Bobtrench engine
+paused (resumed after): lobby frame p50 median +0.82%, CPU p99 median -9.04%; flyover frame p50
+median -4.52%, CPU p99 median -1.74%. BENCH_REGRESSION=0. The menu is closed on the bench path.
+
+What's left for the poster menu:
+- the motion frames (card flip into the sheet, ink stamp on enable, hover sheen, parchment
+  unfold, page swipe)
+- Layout / Appearance / Behavior sub-tabs once mods have more settings
+- a profile dropdown instead of cycling
+- the poster style for Edit HUD's buttons
