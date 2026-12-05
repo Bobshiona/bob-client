@@ -1934,7 +1934,7 @@ impl ApplicationHandler for App {
                             && let Some(registry) = renderer.registry.clone()
                         {
                             arena.meshed = true;
-                            for update in arena::meshes(&registry, arena.world()) {
+                            for update in arena::meshes(&registry, arena.world(), arena.scene()) {
                                 if let Err(error) = renderer.apply_mesh(update) {
                                     self.fail(event_loop, error);
                                     return;

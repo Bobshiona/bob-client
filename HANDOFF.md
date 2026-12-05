@@ -4515,3 +4515,45 @@ Benchmarks against 8db9db299d (lyrics are off on the bench, so the new code retu
 - Lobby CPU p99 has read +12% to +17% in each of 139, 140 and 141, each against its
   predecessor. One pair is low every time, so it looks like noise, but a direct A/B of 141
   against f2825fc147 (138) should rule out a slow creep. It is listed under What's left.
+
+## 142. Baked island lighting, sky islands and wider launcher shots
+
+Previous commit: 1c8519bbab.
+
+- The launcher islands are lit once, when their meshes are built, and the result is baked
+  into the vertex colours (`arena::Bake`). Drawing them costs the same as before; the work
+  runs once per scene, over 64x128x64 cells.
+  - Key and fill: faces turned toward a high key light over the cameras' side warm
+    slightly; faces turned away cool. The normal is taken from each quad's corners.
+  - Underside shade: below each column's highest block, colour deepens over 14 blocks
+    toward the scene's void (blue-violet, deep red, or purple), up to 70%. Undersides,
+    roots and the bottoms of falls fade into the sky.
+  - Glow: block light from lava, lavafalls and glowstone is flood-filled as vanilla does it
+    (15, down a level a block, stopped by opaque blocks). Each face takes warm orange light
+    from the cell in front of it.
+  - Haze: from 12 blocks out, colours soften toward the scene's sky, up to 45% at 38 blocks,
+    so the far islands read as far away.
+  - `TerrainVertex::local`, `color` and `set_color` are no longer test-only.
+- Three far sky islands are placed where the new shots see them: behind Home and Servers,
+  over Servers, and over News. Each has deep tapered roots and a tree (Overworld), a
+  fortress lamp and hanging glowstone (Nether), or an obsidian spire (End). In the Overworld
+  and Nether, a two-wide waterfall or lavafall pours 40 blocks from the rim nearest the
+  player into the void.
+- Wider shots: every page's camera pulls back and up (Home 3.5 to 6.2 blocks, Servers 7.5 to
+  10.5, News 6.2 to 9, Mods 9.5 to 12.5, Settings 6.8 to 9.5). Each page now shows the
+  player whole, the island's edge, and the falls and islands beyond. The player stays left
+  of centre, so the existing framing tests hold.
+- New test: only the far islands' falls reach 28 below the main island's top (water in the
+  Overworld, lava in the Nether, none in the End); lava glow drops a level a block and stone
+  stops it; the column top under the player.
+- Captures, inspected: Home, Servers, News and Settings in the Overworld, Home and Servers in
+  the Nether. Waterfalls and lavafalls fall past the panels into the void, and the undersides
+  fade.
+
+Gate: 289 client tests with VANILLA_189_REFERENCE_GATE_PASS, trace tests, Python tests, strict
+Clippy in default and alloc-count modes, formatting, layers, public tree, added-line privacy,
+ARM64 release build, WATCHDOG_PASS packets=234 windows=2.
+
+Benchmarks: three alternating release pairs against 1c8519bbab: lobby frame p50 median
+-5.84%, CPU p99 median +0.74%; flyover frame p50 median -2.01%, CPU p99 median +1.43%.
+BENCH_REGRESSION=0. The launcher scene is not on the bench path.

@@ -172,7 +172,106 @@ pub fn world(scene: Scene) -> World {
         Scene::Nether => nether(&mut world),
         Scene::End => end(&mut world),
     }
+    sky_islands(&mut world, scene);
     world
+}
+
+/// High, far islands for the backdrop, each in the open part of a page's
+/// frame (from `Shot::camera`, clear of the panels, the nav rail and the
+/// main island's oak): Home, Servers and News. Centre and radius.
+const SKY: [([i32; 3], f32); 3] = [
+    ([-11, TOP + 10, -26], 5.0),
+    ([-26, TOP + 10, -22], 5.0),
+    ([24, TOP + 12, -25], 4.6),
+];
+
+/// The backdrop islands: deep rocky roots, a tree, a fortress lamp or an
+/// obsidian spire on top, and a fall from the rim nearest the player that
+/// pours down into the void (water, lava; none in the End).
+fn sky_islands(world: &mut World, scene: Scene) {
+    for (i, &(spot, radius)) in SKY.iter().enumerate() {
+        island(world, scene, spot, radius, 2.4, 80 + i as u32 * 7);
+        let [cx, cy, cz] = spot;
+        match scene {
+            Scene::Overworld => {
+                let (log, leaves) = if i % 2 == 0 {
+                    (LOG, LEAVES)
+                } else {
+                    (BIRCH_LOG, BIRCH_LEAVES)
+                };
+                tree(
+                    world,
+                    [cx - 1, cy + 1, cz + 1],
+                    6 + (i % 2) as i32,
+                    log,
+                    leaves,
+                );
+                world.set_block(cx + 2, cy + 1, cz - 1, POPPY);
+                world.set_block(cx + 1, cy + 1, cz + 2, TALL_GRASS);
+            }
+            Scene::Nether => {
+                // Glowstone hangs from the underside's lowest point.
+                let mut y = cy;
+                while y > cy - 24 && world.block(cx, y - 1, cz).unwrap_or_default() != AIR {
+                    y -= 1;
+                }
+                for (dx, dy) in [(0, 1), (0, 2), (1, 1), (0, 3)] {
+                    world.set_block(cx + dx, y - dy, cz, GLOWSTONE);
+                }
+                for y in cy + 1..cy + 4 {
+                    world.set_block(cx, y, cz, NETHER_BRICK_FENCE);
+                }
+                world.set_block(cx, cy + 4, cz, GLOWSTONE);
+            }
+            Scene::End => {
+                for y in cy + 1..cy + 6 + i as i32 {
+                    world.set_block(cx, y, cz, OBSIDIAN);
+                }
+                world.set_block(cx, cy + 6 + i as i32, cz, PURPLE_GLASS);
+            }
+        }
+        match scene {
+            Scene::Overworld => spill(world, spot, WATER, WATER_FALL),
+            Scene::Nether => spill(world, spot, LAVA, LAVA_FALL),
+            Scene::End => {}
+        }
+    }
+}
+
+/// A two-wide spring on the island's rim toward the player, falling 40
+/// blocks. Walks out along the axis that points home, so the pool and the
+/// fall share a face.
+fn spill(world: &mut World, [cx, cy, cz]: [i32; 3], pool: BlockState, flow: BlockState) {
+    let along_x = cx.abs() >= cz.abs();
+    let (ux, uz) = if along_x {
+        (-cx.signum(), 0)
+    } else {
+        (0, -cz.signum())
+    };
+    for side in 0..=1 {
+        let (sx, sz) = if along_x {
+            (cx, cz + side)
+        } else {
+            (cx + side, cz)
+        };
+        let Some(step) = (1..14).find(|&n| {
+            world
+                .block(sx + ux * n, cy, sz + uz * n)
+                .unwrap_or_default()
+                == AIR
+        }) else {
+            continue;
+        };
+        let (px, pz) = (sx + ux * (step - 1), sz + uz * (step - 1));
+        world.set_block(px, cy, pz, pool);
+        world.set_block(px, cy + 1, pz, AIR);
+        let (fx, fz) = (sx + ux * step, sz + uz * step);
+        for y in cy - 40..=cy {
+            if world.block(fx, y, fz).unwrap_or_default() == AIR {
+                world.set_block(fx, y, fz, flow);
+            }
+        }
+    }
 }
 
 const AIR: BlockState = block(0, 0);
@@ -581,17 +680,187 @@ fn end(world: &mut World) {
 }
 
 /// The island's meshes, one per column.
-pub fn meshes(registry: &Registry, world: &World) -> Vec<MeshUpdate> {
+pub fn meshes(registry: &Registry, world: &World, scene: Scene) -> Vec<MeshUpdate> {
     let origin = [0, 0, 0];
+    let light = Bake::new(world, scene);
     world
         .columns()
-        .map(|(key, _)| MeshUpdate {
-            key,
-            origin,
-            mesh: Some(registry.mesh_column(world, key, origin)),
-            latency: std::time::Duration::ZERO,
+        .map(|(key, _)| {
+            let mut mesh = registry.mesh_column(world, key, origin);
+            for pass in [&mut mesh.solid, &mut mesh.cutout, &mut mesh.translucent] {
+                light.grade(&mut pass.vertices, [key.0 * 16, key.1 * 16]);
+            }
+            MeshUpdate {
+                key,
+                origin,
+                mesh: Some(mesh),
+                latency: std::time::Duration::ZERO,
+            }
         })
         .collect()
+}
+
+/// The islands' lighting, worked out once when they are built and baked
+/// into the mesh's vertex colours, so drawing them costs what it did:
+/// - a warm key light from high over the cameras' side and cool fill on
+///   the faces turned away,
+/// - shade that deepens down each island's underside toward the void,
+/// - the glow of lava and glowstone on everything near them,
+/// - a little haze on the far islands, toward the scene's sky.
+struct Bake {
+    scene: Scene,
+    /// Per x and z, the highest block's y.
+    tops: Vec<i16>,
+    /// Block light from lava and glowstone, 0 to 15, flood-filled as
+    /// vanilla's (`World.checkLightFor`).
+    glow: Vec<u8>,
+}
+
+const SPAN: i32 = 64;
+const HEIGHT: i32 = 128;
+
+impl Bake {
+    fn new(world: &World, scene: Scene) -> Self {
+        let cell = |x: i32, y: i32, z: i32| ((y * SPAN + (z + 32)) * SPAN + (x + 32)) as usize;
+        let inside = |x: i32, y: i32, z: i32| {
+            (-32..32).contains(&x) && (-32..32).contains(&z) && (0..HEIGHT).contains(&y)
+        };
+        let id = |x: i32, y: i32, z: i32| world.block(x, y, z).unwrap_or_default().block_id();
+        let mut tops = vec![-1i16; (SPAN * SPAN) as usize];
+        let mut glow = vec![0u8; (SPAN * SPAN * HEIGHT) as usize];
+        let mut queue = std::collections::VecDeque::new();
+        for z in -32..32 {
+            for x in -32..32 {
+                for y in (0..HEIGHT).rev() {
+                    let block = id(x, y, z);
+                    if block != 0 && tops[((z + 32) * SPAN + x + 32) as usize] < 0 {
+                        tops[((z + 32) * SPAN + x + 32) as usize] = y as i16;
+                    }
+                    // Lava (still and flowing) and glowstone give 15.
+                    if matches!(block, 10 | 11 | 89) {
+                        glow[cell(x, y, z)] = 15;
+                        queue.push_back((x, y, z));
+                    }
+                }
+            }
+        }
+        while let Some((x, y, z)) = queue.pop_front() {
+            let level = glow[cell(x, y, z)];
+            if level <= 1 {
+                continue;
+            }
+            for (dx, dy, dz) in [
+                (1, 0, 0),
+                (-1, 0, 0),
+                (0, 1, 0),
+                (0, -1, 0),
+                (0, 0, 1),
+                (0, 0, -1),
+            ] {
+                let (nx, ny, nz) = (x + dx, y + dy, z + dz);
+                if !inside(nx, ny, nz)
+                    || horizon_world_189::blocks::block(id(nx, ny, nz)).opaque_cube()
+                {
+                    continue;
+                }
+                let next = &mut glow[cell(nx, ny, nz)];
+                if *next < level - 1 {
+                    *next = level - 1;
+                    queue.push_back((nx, ny, nz));
+                }
+            }
+        }
+        Self { scene, tops, glow }
+    }
+
+    fn glow_at(&self, [x, y, z]: [i32; 3]) -> f32 {
+        if !(-32..32).contains(&x) || !(-32..32).contains(&z) || !(0..HEIGHT).contains(&y) {
+            return 0.0;
+        }
+        f32::from(self.glow[((y * SPAN + (z + 32)) * SPAN + (x + 32)) as usize]) / 15.0
+    }
+
+    fn top(&self, x: i32, z: i32) -> Option<i32> {
+        if !(-32..32).contains(&x) || !(-32..32).contains(&z) {
+            return None;
+        }
+        let top = self.tops[((z + 32) * SPAN + x + 32) as usize];
+        (top >= 0).then_some(i32::from(top))
+    }
+
+    /// Grades one pass's quads (four corners each) of the column whose
+    /// corner is `corner`.
+    fn grade(&self, vertices: &mut [crate::terrain::TerrainVertex], corner: [i32; 2]) {
+        let (key, fill, deep, haze) = match self.scene {
+            Scene::Overworld => (
+                [1.07, 1.02, 0.92],
+                [0.86, 0.92, 1.06],
+                [0.30, 0.34, 0.52],
+                [0.72, 0.83, 1.0],
+            ),
+            Scene::Nether => (
+                [1.10, 0.98, 0.90],
+                [0.90, 0.84, 0.90],
+                [0.28, 0.06, 0.08],
+                [0.34, 0.07, 0.06],
+            ),
+            Scene::End => (
+                [1.04, 1.0, 1.06],
+                [0.86, 0.84, 1.08],
+                [0.20, 0.10, 0.32],
+                [0.20, 0.12, 0.30],
+            ),
+        };
+        let sun = glam::Vec3::new(0.42, 0.82, 0.38).normalize();
+        for quad in vertices.chunks_mut(4) {
+            if quad.len() < 3 {
+                continue;
+            }
+            let point = |v: &crate::terrain::TerrainVertex| {
+                let [x, y, z] = v.local();
+                glam::Vec3::new(x + corner[0] as f32, y, z + corner[1] as f32)
+            };
+            let points: [glam::Vec3; 4] =
+                std::array::from_fn(|i| point(&quad[i.min(quad.len() - 1)]));
+            let normal = (points[1] - points[0])
+                .cross(points[2] - points[0])
+                .normalize_or_zero();
+            let facing = normal.dot(sun);
+            for (vertex, point) in quad.iter_mut().zip(&points) {
+                // The block behind the face, and the open cell in front.
+                let inner = (*point - normal * 0.5).floor();
+                let outer = (*point + normal * 0.5).floor();
+                let mut rgb = vertex.color().map(|c| f32::from(c) / 255.0);
+                // Key and fill: warm toward the light, cool away from it.
+                let tint = if facing >= 0.0 { key } else { fill };
+                let amount = facing.abs().min(1.0);
+                for (c, t) in rgb.iter_mut().zip(tint) {
+                    *c *= 1.0 + (t - 1.0) * amount;
+                }
+                // Down the underside, into the void's colour.
+                let depth = self
+                    .top(inner.x as i32, inner.z as i32)
+                    .map_or(0.0, |top| (top as f32 - inner.y).max(0.0));
+                let shade = (depth / 14.0).clamp(0.0, 1.0) * 0.7;
+                for (c, d) in rgb.iter_mut().zip(deep) {
+                    *c = *c * (1.0 - shade) + *c * d * shade;
+                }
+                // Lava and glowstone light what's near them, warmly.
+                let glow = self.glow_at([outer.x as i32, outer.y as i32, outer.z as i32]);
+                let warm = glow * glow * 0.55;
+                for (c, w) in rgb.iter_mut().zip([1.0, 0.55, 0.18]) {
+                    *c += w * warm * (1.0 - *c * 0.5);
+                }
+                // Far islands soften toward the sky.
+                let far = ((point.x * point.x + point.z * point.z).sqrt() - 12.0) / 26.0;
+                let mist = far.clamp(0.0, 1.0) * 0.45;
+                for (c, h) in rgb.iter_mut().zip(haze) {
+                    *c = *c * (1.0 - mist) + h * mist;
+                }
+                vertex.set_color(rgb.map(|c| (c.clamp(0.0, 1.0) * 255.0).round() as u8));
+            }
+        }
+    }
 }
 
 /// A camera framing around the player: the angle around them (0 is in
@@ -609,11 +878,11 @@ pub struct Shot {
 impl Shot {
     pub fn of(page: Page) -> Self {
         let (angle, distance, height, shift) = match page {
-            Page::Home => (30.0, 3.5, -0.1, 1.35),
-            Page::Servers => (68.0, 7.5, 2.0, 3.3),
-            Page::News => (-38.0, 6.2, 0.1, 2.7),
-            Page::Mods => (100.0, 9.5, 3.2, 4.6),
-            Page::Settings => (140.0, 6.8, 4.2, 2.6),
+            Page::Home => (30.0, 6.2, 1.1, 2.4),
+            Page::Servers => (68.0, 10.5, 3.0, 4.6),
+            Page::News => (-38.0, 9.0, 1.4, 3.9),
+            Page::Mods => (100.0, 12.5, 4.2, 6.0),
+            Page::Settings => (140.0, 9.5, 5.0, 3.6),
         };
         Self {
             angle,
@@ -837,6 +1106,28 @@ mod tests {
                 assert_eq!(world.block(x, TOP, z), again.block(x, TOP, z));
             }
         }
+    }
+
+    #[test]
+    fn far_islands_pour_falls_into_the_void_and_lava_glows() {
+        // Only the far islands' falls reach 28 below the main island's top.
+        let falls = |scene, flow| {
+            let world = world(scene);
+            (-32..32)
+                .flat_map(|x| (-32..32).map(move |z| (x, z)))
+                .filter(|&(x, z)| world.block(x, TOP - 28, z) == Some(flow))
+                .count()
+        };
+        assert!(falls(Scene::Overworld, WATER_FALL) >= 2 * SKY.len() - 1);
+        assert!(falls(Scene::Nether, LAVA_FALL) >= 2 * SKY.len() - 1);
+        assert_eq!(falls(Scene::End, WATER_FALL), 0);
+        // Baked light: lava's glow fades a level a block, stone stops it.
+        let nether = world(Scene::Nether);
+        let bake = Bake::new(&nether, Scene::Nether);
+        assert_eq!(bake.glow_at([-5, TOP + 1, 0]), 14.0 / 15.0);
+        assert_eq!(bake.glow_at([-5, TOP + 3, 0]), 12.0 / 15.0);
+        assert_eq!(bake.glow_at([0, TOP - 3, 0]), 0.0);
+        assert_eq!(bake.top(0, 0), Some(TOP));
     }
 
     #[test]

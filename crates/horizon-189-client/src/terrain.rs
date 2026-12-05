@@ -154,14 +154,19 @@ impl TerrainVertex {
     }
 
     /// The gamma-space colour bytes.
-    #[cfg(test)]
     pub fn color(&self) -> [u8; 3] {
         let c = self.packed[2];
         [(c >> 8) as u8, (c >> 16) as u8, (c >> 24) as u8]
     }
 
-    #[cfg(test)]
-    fn local(&self) -> [f32; 3] {
+    /// Replaces the gamma-space colour bytes.
+    pub fn set_color(&mut self, [r, g, b]: [u8; 3]) {
+        self.packed[2] =
+            self.packed[2] & 255 | u32::from(r) << 8 | u32::from(g) << 16 | u32::from(b) << 24;
+    }
+
+    /// Position in blocks, relative to the column's corner.
+    pub fn local(&self) -> [f32; 3] {
         let position = self.position();
         std::array::from_fn(|axis| f32::from(position[axis]) / Self::SCALE - Self::BIAS)
     }
