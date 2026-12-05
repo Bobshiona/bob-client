@@ -2046,6 +2046,71 @@ impl LabelFont<'_> {
     }
 }
 
+/// Lyrics hung in the sky (`lyrics::WorldLine`): the line, and the next
+/// one smaller under it, `SKY_DISTANCE` blocks out along its compass
+/// direction and height, turned to face the eye and drawn depth-tested so
+/// terrain and players pass in front.
+pub fn sky_lyric(
+    tested: &mut Vec<Vertex>,
+    line: &crate::lyrics::WorldLine,
+    camera: horizon_protocol_47::play::PositionLook,
+    origin: [i64; 3],
+    font: &LabelFont<'_>,
+) {
+    const SKY_DISTANCE: f32 = 28.0;
+    let (yaw, up) = (line.yaw.to_radians(), line.elevation.to_radians());
+    // Yaw 0 faces +Z and 90 faces -X, as for the player.
+    let toward = Vec3::new(-yaw.sin() * up.cos(), up.sin(), yaw.cos() * up.cos());
+    let eye = Vec3::from_array(std::array::from_fn(|axis| {
+        (camera.position[axis] - origin[axis] as f64) as f32
+    }));
+    let f = line.scale;
+    let at = |distance: f32, shift: f32| {
+        Mat4::from_translation(eye + toward * distance)
+            * Mat4::from_rotation_y((-line.yaw).to_radians())
+            * Mat4::from_rotation_x((-line.elevation).to_radians())
+            * Mat4::from_scale(Vec3::new(-f, -f, f))
+            * Mat4::from_translation(Vec3::new(shift, shift, 0.0))
+    };
+    let mut put = |matrix: Mat4, text: &str, colour: [f32; 3], alpha: f32| {
+        let half = font.width(text) / 2;
+        let start = tested.len();
+        label_line(tested, matrix, text, -half as f32, font, colour);
+        for vertex in &mut tested[start..] {
+            vertex.hurt = alpha;
+        }
+    };
+    let below =
+        Mat4::from_translation(Vec3::new(0.0, 11.0, 0.0)) * Mat4::from_scale(Vec3::splat(0.65));
+    // A shadow a pixel down-right and a little farther, as the font's own.
+    put(
+        at(SKY_DISTANCE, 1.0),
+        &line.text,
+        [0.12; 3],
+        line.alpha * 0.5,
+    );
+    put(
+        at(SKY_DISTANCE - 0.1, 0.0),
+        &line.text,
+        line.color,
+        line.alpha,
+    );
+    if let Some(next) = &line.next {
+        put(
+            at(SKY_DISTANCE, 1.0) * below,
+            next,
+            [0.12; 3],
+            line.alpha * 0.25,
+        );
+        put(
+            at(SKY_DISTANCE - 0.1, 0.0) * below,
+            next,
+            [1.0; 3],
+            line.alpha * 0.5,
+        );
+    }
+}
+
 /// The unicode pages world labels would need for `text`.
 pub fn label_pages(text: &str, pages: &mut Vec<u8>) {
     for c in text.chars() {

@@ -42,6 +42,8 @@ pub struct Renderer {
     pub own_nametag: bool,
     /// TNT Timer: the fuse to count down from over primed TNT, in ticks.
     pub tnt_fuse: Option<u32>,
+    /// Lyrics hung in the sky (the Sky and Clouds styles).
+    pub lyric: Option<crate::lyrics::WorldLine>,
     /// Nick Hider: your name tag reads `nick::ALIAS`.
     pub hide_name: bool,
     /// F3's `E:`: entities in view this frame.
@@ -203,6 +205,7 @@ impl Renderer {
             names: true,
             own_nametag: false,
             tnt_fuse: None,
+            lyric: None,
             hide_name: false,
             own_body: None,
             entities_drawn: 0,
@@ -705,6 +708,9 @@ impl Renderer {
                 self.tnt_fuse,
                 &in_view,
             );
+            if let Some(line) = &self.lyric {
+                crate::models::sky_lyric(&mut tested, line, self.pose, scene.origin(), &font);
+            }
         }
         let origin = scene.origin();
         let local = |p: [f64; 3]| {

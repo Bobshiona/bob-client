@@ -51,6 +51,8 @@ pub struct ModFrame<'a> {
     /// Bridge Trainer and its pace (0 is Auto), when its mode shows the
     /// graph.
     pub bridge: Option<(&'a crate::bridge::Trainer, f32)>,
+    /// This frame's lyric, when a song with lyrics is playing.
+    pub lyrics: Option<&'a crate::lyrics::View>,
 }
 
 /// What a counter row counts: an item id and, for potions, which kind.
@@ -202,6 +204,7 @@ fn content(kind: HudKind, frame: &ModFrame<'_>, canvas: &Canvas<'_>, editing: bo
         }
         HudKind::Armor => (18.0, 4.0 * 17.0),
         HudKind::Bridge => (BRIDGE_W, 2.0 * LINE + 4.0 + BRIDGE_H),
+        HudKind::Lyrics => crate::lyrics::card_size(canvas, frame.lyrics),
         HudKind::Potions => {
             let lines = potion_lines(frame, canvas);
             if lines.is_empty() {
@@ -534,7 +537,12 @@ pub fn draw(
         if bridge && frame.bridge.is_none() {
             continue;
         }
-        let enabled = hud.enabled || bridge;
+        // The Lyrics card follows the Card style, and shows with a song.
+        let lyrics = kind == HudKind::Lyrics;
+        if lyrics && (frame.settings.lyrics.style != 1 || frame.lyrics.is_none() && !editing) {
+            continue;
+        }
+        let enabled = hud.enabled || bridge || lyrics;
         if !enabled && !editing {
             continue;
         }
@@ -735,6 +743,10 @@ pub fn draw(
                     Weight::Semibold,
                     color,
                 );
+            }
+            HudKind::Lyrics => {
+                card(canvas, theme, rect, mark);
+                crate::lyrics::draw_card(canvas, frame.lyrics, x + PAD, y + PAD, DIM);
             }
             HudKind::Bridge => {
                 card(canvas, theme, rect, mark);
@@ -944,6 +956,7 @@ mod tests {
             HudKind::Day => (50.0, 16.0),
             HudKind::Combo => (60.0, 16.0),
             HudKind::Bridge => (120.0, 50.0),
+            HudKind::Lyrics => (160.0, 40.0),
         };
         let settings = Settings::default();
         let rects: Vec<_> = HudKind::ALL

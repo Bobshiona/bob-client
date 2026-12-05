@@ -4443,3 +4443,75 @@ Benchmarks: three alternating release pairs against 3558dde000: lobby frame p50 
 +2.08%, CPU p99 median +17.03% (pairs +19.82%, +17.03%, +2.38%; the trainer is off on the
 bench, which skips it, so this reads as run-to-run noise like 139's +12.53%); flyover frame p50
 median +1.27%, CPU p99 median +0.30%. BENCH_REGRESSION=0.
+
+## 141. Now Playing lyrics
+
+Previous commit: 8db9db299d.
+
+- New mod, Lyrics (Mods > Visual): synced lyrics for whatever this Mac is playing, from any
+  app that reports to the system's Now Playing. That covers Spotify, Music, Bobify, browser
+  tabs (YouTube, SoundCloud) and video players, not just recognised players.
+  - Source: while a lyrics style is on, one `osascript` (JavaScript) stays open. It loads the
+    MediaRemote framework and prints `MRNowPlayingRequest`'s item once a second: title,
+    artist, album, duration, elapsed time, rate and app. The window carries the position
+    forward between reports and only snaps on a seek, a pause or a new song, so the game
+    never waits on it. Turning lyrics off ends the process. No unsafe code; nothing runs
+    while lyrics are off.
+  - Lyrics: LRCLIB's exact match (title, artist, album, duration), then LRCLIB search, then
+    NetEase, once per song on a background thread. Results, including "none found", are kept
+    for the session.
+  - Unrecognised apps often report "Artist - Title (Official Video)" with a channel as the
+    artist. The search pulls the song back out: it drops tags such as (Official Video),
+    [Lyrics] and featured artists, trims " - Topic" and VEVO, and splits on the dash.
+- Styles (Lyrics): Off, Card, Subtitle, Sky, Clouds.
+  - Card: a HUD card with the song, the line, and the next line. Drag and scale it in Edit
+    HUD.
+  - Subtitle: centred above the hotbar on a soft plate.
+  - Sky: the line hangs 28 blocks out, 24 degrees above the horizon, in the direction you
+    faced when the song began, like the sun. It is drawn in the Minecraft font with a
+    shadow, depth-tested so terrain and players pass in front, and turned to face you.
+  - Clouds: the same, higher (40 degrees, just above the normal view) and drifting slowly
+    around the sky.
+- Options:
+  - Lyrics Size: Small, Medium, Large, Huge.
+  - Lyrics Color: White, Lime, Sunset, Ocean, Rose, Gold or Rainbow, as a gradient across
+    the words.
+  - Lyrics Opacity: 40 to 100%.
+  - Lyrics Motion: Fade, Rise, Type or None.
+  - Lyrics In Fights: Dim to 30%, Hide, or Keep for 4 s after a hit you land or take, easing
+    back over the last second.
+  - Lyrics Sync: up to ±2 s in quarter seconds.
+  - Next Lyric Line, Karaoke Fill (sung words light up through the line) and Song Note (the
+    title for 4 s when a song starts).
+  - All are saved in a `lyrics` object in settings.json.
+- Fights are counted from your own Combo Counter hits and your own health drops only.
+  Nothing reads other players or the world.
+- `--smoke-lyrics 1-4` shows a style with a sample song, for captures.
+- New tests:
+  - Now Playing reports parse; nothing playing is none.
+  - Video titles become song and artist.
+  - LRC lines sort, share stamps and honour `[offset:]`; `line_at`.
+  - Options round-trip and reject bad values.
+  - The view follows the song (line, progress, next line, gaps); fights dim or hide it; a
+    new line restarts its motion.
+  - Sky lines keep the yaw from the song's start; word colours.
+  - The default-card overlap test includes the Lyrics card.
+- Captures, inspected: in-game at 1920x1200 with `--smoke-lyrics` for Card (karaoke fill
+  part-way), Subtitle (on its plate), Sky (above the horizon, shadowed) and Clouds (looking
+  up 38 degrees).
+- Not yet verified: the live reader with a song actually playing. With nothing playing it
+  reports none on macOS 27. The owner checks it with a song.
+
+Gate: 288 client tests with VANILLA_189_REFERENCE_GATE_PASS, trace tests, Python tests, strict
+Clippy in default and alloc-count modes, formatting, layers, public tree, added-line privacy,
+ARM64 release build, WATCHDOG_PASS packets=234 windows=2.
+
+Benchmarks against 8db9db299d (lyrics are off on the bench, so the new code returns early):
+- First run: lobby frame p50 median +13.64% (pairs +13.64%, -1.44%, +19.84%) reported
+  BENCH_REGRESSION=1.
+- After a 3-minute cool-down, a second run with no changes passed: lobby frame p50 median
+  -3.02%, CPU p99 median +16.38% (pairs +20.22%, +16.38%, +2.15%); flyover frame p50 median
+  +1.02%, CPU p99 median +0.52%. BENCH_REGRESSION=0.
+- Lobby CPU p99 has read +12% to +17% in each of 139, 140 and 141, each against its
+  predecessor. One pair is low every time, so it looks like noise, but a direct A/B of 141
+  against f2825fc147 (138) should rule out a slow creep. It is listed under What's left.

@@ -1,0 +1,531 @@
+//! Now Playing: what this Mac is playing, from any app that reports to the
+//! system's Now Playing (Spotify, Music, a browser tab, SoundCloud, a video
+//! player), and its synced lyrics.
+//!
+//! One `osascript` stays open while lyrics are on and prints the system's
+//! now-playing item once a second; the position is carried forward between
+//! reports, so the game never waits on it. Lyrics come from LRCLIB, then
+//! NetEase, once per song, on their own thread.
+use std::collections::HashMap;
+use std::io::{BufRead, BufReader, Read};
+use std::process::{Child, Command, Stdio};
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::{Arc, Mutex, MutexGuard};
+use std::time::{Duration, Instant};
+
+/// Reads `MRNowPlayingRequest` through the MediaRemote framework, which
+/// `osascript` may still load, and prints title, artist, album, duration,
+/// elapsed seconds, rate and app, tab-separated, every second.
+const SCRIPT: &str = r#"
+function run() {
+  ObjC.import('Foundation');
+  $.NSBundle.bundleWithPath('/System/Library/PrivateFrameworks/MediaRemote.framework/').load;
+  const R = $.NSClassFromString('MRNowPlayingRequest');
+  const out = $.NSFileHandle.fileHandleWithStandardOutput;
+  const clean = (s) => String(s).replace(/[\t\n\r]/g, ' ');
+  while (true) {
+    let line = 'NONE';
+    try {
+      const item = R.localNowPlayingItem;
+      if (item && !item.isNil()) {
+        const info = item.nowPlayingInfo;
+        const v = (k) => { const x = info.valueForKey(k); return (x && !x.isNil()) ? clean(x.js) : ''; };
+        let app = '';
+        try { app = clean(R.localNowPlayingPlayerPath.client.displayName.js); } catch (e) {}
+        line = [v('kMRMediaRemoteNowPlayingInfoTitle'), v('kMRMediaRemoteNowPlayingInfoArtist'),
+          v('kMRMediaRemoteNowPlayingInfoAlbum'), v('kMRMediaRemoteNowPlayingInfoDuration'),
+          item.metadata.calculatedPlaybackPosition, v('kMRMediaRemoteNowPlayingInfoPlaybackRate'),
+          app].join('\t');
+      }
+    } catch (e) { line = 'NONE'; }
+    out.writeData($(line + '\n').dataUsingEncoding($.NSUTF8StringEncoding));
+    delay(1);
+  }
+}
+"#;
+
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct Track {
+    pub title: String,
+    pub artist: String,
+    pub album: String,
+    /// Seconds; 0 when the app doesn't say (some browser players).
+    pub duration: f64,
+    /// The app playing it, as the system names it.
+    pub app: String,
+}
+
+impl Track {
+    fn key(&self) -> String {
+        format!(
+            "{}\u{1}{}",
+            self.artist.to_lowercase(),
+            self.title.to_lowercase()
+        )
+    }
+}
+
+/// One timed lyric line; an empty `text` is an instrumental gap.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Line {
+    pub start: f64,
+    pub text: String,
+}
+
+#[derive(Clone, Debug, PartialEq)]
+pub enum Lyrics {
+    Loading,
+    Missing,
+    Ready(Arc<Vec<Line>>),
+}
+
+/// The song now, with its position carried forward to this instant.
+#[derive(Clone, Debug)]
+pub struct Now {
+    pub track: Track,
+    pub position: f64,
+    pub playing: bool,
+    pub lyrics: Lyrics,
+}
+
+#[derive(Default)]
+struct State {
+    track: Option<Track>,
+    position: f64,
+    at: Option<Instant>,
+    playing: bool,
+    cache: HashMap<String, Lyrics>,
+}
+
+pub struct Player {
+    state: Arc<Mutex<State>>,
+    child: Arc<Mutex<Option<Child>>>,
+    stop: Arc<AtomicBool>,
+}
+
+fn lock<T>(m: &Mutex<T>) -> MutexGuard<'_, T> {
+    m.lock().unwrap_or_else(std::sync::PoisonError::into_inner)
+}
+
+/// One report line, or `None` when nothing is playing.
+pub fn parse_report(line: &str) -> Option<(Track, f64, bool)> {
+    let f: Vec<&str> = line.trim_end_matches(['\r', '\n']).split('\t').collect();
+    if f.len() < 7 || f[0].trim().is_empty() {
+        return None;
+    }
+    let num = |s: &str| {
+        s.trim()
+            .replace(',', ".")
+            .parse::<f64>()
+            .ok()
+            .filter(|v| v.is_finite())
+    };
+    let track = Track {
+        title: f[0].trim().to_owned(),
+        artist: f[1].trim().to_owned(),
+        album: f[2].trim().to_owned(),
+        duration: num(f[3]).unwrap_or(0.0).max(0.0),
+        app: f[6].trim().to_owned(),
+    };
+    let position = num(f[4]).unwrap_or(0.0).max(0.0);
+    let playing = num(f[5]).is_some_and(|rate| rate > 0.0);
+    Some((track, position, playing))
+}
+
+impl Player {
+    pub fn start() -> Self {
+        let state = Arc::new(Mutex::new(State::default()));
+        let child = Arc::new(Mutex::new(None));
+        let stop = Arc::new(AtomicBool::new(false));
+        let (s, c, halt) = (state.clone(), child.clone(), stop.clone());
+        let _ = std::thread::Builder::new()
+            .name("now-playing".into())
+            .spawn(move || watch(&s, &c, &halt));
+        Self { state, child, stop }
+    }
+
+    /// The song playing now, if any.
+    pub fn now(&self) -> Option<Now> {
+        let state = lock(&self.state);
+        let track = state.track.clone()?;
+        let since = state
+            .at
+            .filter(|_| state.playing)
+            .map_or(0.0, |at| at.elapsed().as_secs_f64());
+        let mut position = state.position + since;
+        if track.duration > 0.0 {
+            position = position.min(track.duration);
+        }
+        let lyrics = state
+            .cache
+            .get(&track.key())
+            .cloned()
+            .unwrap_or(Lyrics::Loading);
+        Some(Now {
+            track,
+            position,
+            playing: state.playing,
+            lyrics,
+        })
+    }
+}
+
+impl Drop for Player {
+    fn drop(&mut self) {
+        self.stop.store(true, Ordering::Relaxed);
+        if let Some(mut child) = lock(&self.child).take() {
+            let _ = child.kill();
+            let _ = child.wait();
+        }
+    }
+}
+
+fn watch(state: &Arc<Mutex<State>>, child: &Mutex<Option<Child>>, stop: &AtomicBool) {
+    while !stop.load(Ordering::Relaxed) {
+        let spawned = Command::new("/usr/bin/osascript")
+            .args(["-l", "JavaScript", "-e", SCRIPT])
+            .stdin(Stdio::null())
+            .stdout(Stdio::piped())
+            .stderr(Stdio::null())
+            .spawn();
+        let Ok(mut process) = spawned else {
+            std::thread::sleep(Duration::from_secs(30));
+            continue;
+        };
+        let Some(stdout) = process.stdout.take() else {
+            return;
+        };
+        *lock(child) = Some(process);
+        for line in BufReader::new(stdout).lines() {
+            let Ok(line) = line else { break };
+            if stop.load(Ordering::Relaxed) {
+                return;
+            }
+            report(state, parse_report(&line));
+        }
+        if let Some(mut process) = lock(child).take() {
+            let _ = process.kill();
+            let _ = process.wait();
+        }
+        // The reader died (or was refused): try again later, quietly.
+        for _ in 0..20 {
+            if stop.load(Ordering::Relaxed) {
+                return;
+            }
+            std::thread::sleep(Duration::from_millis(500));
+        }
+    }
+}
+
+fn report(state: &Arc<Mutex<State>>, report: Option<(Track, f64, bool)>) {
+    let mut s = lock(state);
+    let Some((track, position, playing)) = report else {
+        s.track = None;
+        return;
+    };
+    let key = track.key();
+    // Carried-forward time within a third of a second of the report keeps
+    // the line timing steady; anything else (a seek, a new song) snaps.
+    let predicted =
+        s.at.filter(|_| s.playing)
+            .map_or(s.position, |at| s.position + at.elapsed().as_secs_f64());
+    let same = s.track.as_ref().is_some_and(|t| t.key() == key);
+    if !same || playing != s.playing || (predicted - position).abs() > 0.35 {
+        s.position = position;
+        s.at = Some(Instant::now());
+    }
+    s.playing = playing;
+    if !s.cache.contains_key(&key) {
+        s.cache.insert(key.clone(), Lyrics::Loading);
+        let state = state.clone();
+        let wanted = track.clone();
+        let _ = std::thread::Builder::new()
+            .name("lyrics".into())
+            .spawn(move || {
+                let found = fetch(&wanted).map_or(Lyrics::Missing, |l| Lyrics::Ready(Arc::new(l)));
+                lock(&state).cache.insert(key, found);
+            });
+    }
+    s.track = Some(track);
+}
+
+/// Title and artist to search with. Browser and video players often report
+/// "Artist - Title (Official Video)" as the title and a channel as the
+/// artist; this pulls the song back out.
+pub fn search_terms(track: &Track) -> (String, String) {
+    let mut title = strip_extras(&track.title);
+    let mut artist = track
+        .artist
+        .trim_end_matches(" - Topic")
+        .trim_end_matches("VEVO")
+        .trim()
+        .to_owned();
+    // Music apps report clean titles; a dash there is part of the name
+    // ("Song - Remastered 2011").
+    let music_app = ["Spotify", "Music", "Bobify", "TIDAL", "Deezer"].contains(&track.app.as_str());
+    if music_app {
+        if let Some((song, extra)) = title.split_once(" - ")
+            && extra.to_lowercase().contains("remaster")
+        {
+            title = song.to_owned();
+        }
+    } else if let Some((left, right)) = title.split_once(" - ").or_else(|| title.split_once(" – "))
+    {
+        let (left, right) = (left.trim().to_owned(), right.trim().to_owned());
+        let channel = artist.is_empty()
+            || !left.to_lowercase().contains(&artist.to_lowercase())
+                && !artist.to_lowercase().contains(&left.to_lowercase());
+        if artist.is_empty() || channel || left.eq_ignore_ascii_case(&artist) {
+            artist = left;
+            title = right;
+        }
+    }
+    (strip_extras(&title), artist)
+}
+
+/// Drops bracketed tags such as "(Official Video)" or "[Lyrics]" and
+/// featured artists.
+fn strip_extras(text: &str) -> String {
+    const TAGS: [&str; 12] = [
+        "official",
+        "video",
+        "audio",
+        "lyric",
+        "visualizer",
+        "music video",
+        "hd",
+        "4k",
+        "mv",
+        "remaster",
+        "explicit",
+        "clean",
+    ];
+    let mut out = String::new();
+    let mut depth = 0;
+    let mut group = String::new();
+    for c in text.chars() {
+        match c {
+            '(' | '[' => {
+                depth += 1;
+                group.clear();
+            }
+            ')' | ']' if depth > 0 => {
+                depth -= 1;
+                let lower = group.to_lowercase();
+                if !TAGS.iter().any(|t| lower.contains(t))
+                    && !lower.starts_with("feat")
+                    && !lower.starts_with("ft")
+                {
+                    out.push_str(&format!("({group})"));
+                }
+            }
+            _ if depth > 0 => group.push(c),
+            _ => out.push(c),
+        }
+    }
+    for cut in [" feat. ", " ft. ", " feat ", " ft "] {
+        if let Some(at) = out.to_lowercase().find(cut) {
+            out.truncate(at);
+        }
+    }
+    out.split_whitespace().collect::<Vec<_>>().join(" ")
+}
+
+/// `[mm:ss.xx]` lines (several stamps may share a line) and `[offset:ms]`.
+pub fn parse_lrc(text: &str) -> Vec<Line> {
+    let mut lines = Vec::new();
+    let mut offset = 0.0;
+    for raw in text.lines() {
+        let mut rest = raw.trim();
+        let mut starts = Vec::new();
+        while let Some(stripped) = rest.strip_prefix('[') {
+            let Some(end) = stripped.find(']') else { break };
+            let tag = &stripped[..end];
+            rest = &stripped[end + 1..];
+            if let Some(ms) = tag.strip_prefix("offset:") {
+                offset = ms.trim().parse::<f64>().unwrap_or(0.0) / 1000.0;
+            } else if let Some((m, s)) = tag.split_once(':')
+                && let (Ok(m), Ok(s)) = (
+                    m.trim().parse::<f64>(),
+                    s.trim().replace(',', ".").parse::<f64>(),
+                )
+            {
+                starts.push(m * 60.0 + s);
+            }
+        }
+        let text = rest.trim().to_owned();
+        for start in starts {
+            lines.push(Line {
+                start,
+                text: text.clone(),
+            });
+        }
+    }
+    for line in &mut lines {
+        line.start = (line.start - offset).max(0.0);
+    }
+    lines.sort_by(|a, b| a.start.total_cmp(&b.start));
+    lines
+}
+
+/// The line sung at `position`: its index, if the song has started.
+pub fn line_at(lines: &[Line], position: f64) -> Option<usize> {
+    lines
+        .partition_point(|l| l.start <= position)
+        .checked_sub(1)
+}
+
+fn agent() -> ureq::Agent {
+    ureq::AgentBuilder::new()
+        .timeout(Duration::from_secs(8))
+        .user_agent("BobClient/1.8.9 (synced lyrics)")
+        .build()
+}
+
+fn get_json(request: ureq::Request) -> Option<serde_json::Value> {
+    let response = request.call().ok()?;
+    let mut body = String::new();
+    response
+        .into_reader()
+        .take(2 << 20)
+        .read_to_string(&mut body)
+        .ok()?;
+    serde_json::from_str(&body).ok()
+}
+
+/// LRCLIB's exact match, then its search, then NetEase.
+fn fetch(track: &Track) -> Option<Vec<Line>> {
+    let agent = agent();
+    let (title, artist) = search_terms(track);
+    if title.is_empty() {
+        return None;
+    }
+    let near = |d: Option<f64>| {
+        track.duration <= 0.0 || d.is_none_or(|d| (d - track.duration).abs() < 5.0)
+    };
+    let synced = |v: &serde_json::Value| {
+        v.get("syncedLyrics")
+            .and_then(serde_json::Value::as_str)
+            .map(parse_lrc)
+            .filter(|l| !l.is_empty())
+    };
+    if !artist.is_empty() {
+        let mut get = agent
+            .get("https://lrclib.net/api/get")
+            .query("track_name", &title)
+            .query("artist_name", &artist);
+        if !track.album.is_empty() {
+            get = get.query("album_name", &track.album);
+        }
+        if track.duration > 0.0 {
+            get = get.query("duration", &format!("{}", track.duration.round() as i64));
+        }
+        if let Some(lines) = get_json(get).as_ref().and_then(synced) {
+            return Some(lines);
+        }
+    }
+    let search = agent
+        .get("https://lrclib.net/api/search")
+        .query("q", &format!("{artist} {title}"));
+    if let Some(serde_json::Value::Array(found)) = get_json(search) {
+        let pick = found
+            .iter()
+            .filter(|v| near(v.get("duration").and_then(serde_json::Value::as_f64)))
+            .find_map(synced);
+        if pick.is_some() {
+            return pick;
+        }
+    }
+    netease(&agent, &title, &artist, track.duration)
+}
+
+fn netease(agent: &ureq::Agent, title: &str, artist: &str, duration: f64) -> Option<Vec<Line>> {
+    let search = agent
+        .get("https://music.163.com/api/search/get")
+        .set("Referer", "https://music.163.com/")
+        .query("s", &format!("{artist} {title}"))
+        .query("type", "1")
+        .query("limit", "10");
+    let found = get_json(search)?;
+    let songs = found.get("result")?.get("songs")?.as_array()?;
+    for song in songs.iter().take(4) {
+        let ms = song
+            .get("duration")
+            .and_then(serde_json::Value::as_f64)
+            .unwrap_or(0.0);
+        if duration > 0.0 && ms > 0.0 && (ms / 1000.0 - duration).abs() > 5.0 {
+            continue;
+        }
+        let Some(id) = song.get("id").and_then(serde_json::Value::as_i64) else {
+            continue;
+        };
+        let url = format!("https://music.163.com/api/song/lyric?id={id}&lv=1");
+        let lyric = get_json(agent.get(&url).set("Referer", "https://music.163.com/"));
+        let lines = lyric
+            .as_ref()
+            .and_then(|v| v.get("lrc")?.get("lyric")?.as_str().map(parse_lrc))
+            .filter(|l| l.len() > 3);
+        if lines.is_some() {
+            return lines;
+        }
+    }
+    None
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn reports_parse_and_nothing_playing_is_none() {
+        let (track, position, playing) =
+            parse_report("Song\tBand\tRecord\t201.5\t12.25\t1\tSpotify").unwrap();
+        assert_eq!(
+            (track.title.as_str(), track.app.as_str()),
+            ("Song", "Spotify")
+        );
+        assert_eq!((track.duration, position, playing), (201.5, 12.25, true));
+        let (browser, _, paused) = parse_report("A - B\t\t\t\t3\t0\tChrome").unwrap();
+        assert_eq!((browser.duration, paused), (0.0, false));
+        assert!(parse_report("NONE").is_none());
+        assert!(parse_report("\t\t\t\t\t\t").is_none());
+    }
+
+    #[test]
+    fn video_titles_become_song_and_artist() {
+        let track = |title: &str, artist: &str| Track {
+            title: title.into(),
+            artist: artist.into(),
+            ..Track::default()
+        };
+        assert_eq!(
+            search_terms(&track(
+                "Daft Punk - Get Lucky (Official Video) ft. Pharrell",
+                "DaftPunkVEVO"
+            )),
+            ("Get Lucky".into(), "Daft Punk".into())
+        );
+        assert_eq!(
+            search_terms(&track("Blinding Lights [Lyrics]", "The Weeknd - Topic")),
+            ("Blinding Lights".into(), "The Weeknd".into())
+        );
+        assert_eq!(
+            search_terms(&track("Heat Waves (Slowed)", "Glass Animals")),
+            ("Heat Waves (Slowed)".into(), "Glass Animals".into())
+        );
+    }
+
+    #[test]
+    fn lrc_lines_sort_share_stamps_and_honour_offset() {
+        let lines = parse_lrc(
+            "[ar:x]\n[offset:500]\n[00:10.50][00:30.00]Chorus\n[00:05.00]Verse\n[00:20.00]\n",
+        );
+        let starts: Vec<f64> = lines.iter().map(|l| l.start).collect();
+        assert_eq!(starts, vec![4.5, 10.0, 19.5, 29.5]);
+        assert_eq!(lines[0].text, "Verse");
+        assert_eq!(lines[2].text, "");
+        assert_eq!(line_at(&lines, 3.0), None);
+        assert_eq!(line_at(&lines, 10.0), Some(1));
+        assert_eq!(line_at(&lines, 99.0), Some(3));
+    }
+}

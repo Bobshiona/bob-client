@@ -77,6 +77,8 @@ pub struct Options {
     /// Validation only: Bridge Trainer on (Both) with a sample bridge
     /// replayed every frame, for captures of its card.
     pub smoke_bridge: bool,
+    /// Validation only: lyrics in this style (1 to 4) from a sample song.
+    pub smoke_lyrics: Option<u8>,
     /// Validation only: the launcher page to open, 0 to 4.
     pub smoke_page: usize,
     /// Validation only: the launcher scene (`LAUNCHER_SCENES` index).
@@ -342,6 +344,14 @@ impl Options {
                 "--low-fire" => options.low_fire = true,
                 "--tnt-timer" => options.tnt_timer = true,
                 "--smoke-bridge" => options.smoke_bridge = true,
+                "--smoke-lyrics" => {
+                    let style = value()?
+                        .parse::<u8>()
+                        .ok()
+                        .filter(|s| (1..crate::lyrics::STYLES.len() as u8).contains(s))
+                        .ok_or("--smoke-lyrics is a style from 1 to 4")?;
+                    options.smoke_lyrics = Some(style);
+                }
                 "--max-fps" => options.max_fps = true,
                 "--keep-chunks" => options.keep_chunks = true,
                 "--resource-pack" => options.resource_packs.push(value()?.into()),
@@ -552,6 +562,7 @@ impl Options {
             || options.smoke_launcher
             || options.smoke_connection.is_some()
             || options.smoke_bridge
+            || options.smoke_lyrics.is_some()
             || options.smoke_settings
             || options.smoke_sounds
             || options.smoke_skin

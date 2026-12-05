@@ -10,6 +10,8 @@ mod bridge;
 mod chat;
 mod clouds;
 mod combo;
+mod lyrics;
+mod now_playing;
 
 /// Low Fire: how much lower the first-person fire overlay sits, in view
 /// units (vanilla draws it 0.3 below centre).
@@ -149,6 +151,14 @@ struct App {
     bridge: bridge::Trainer,
     /// `--smoke-bridge`: replay a sample bridge each frame.
     smoke_bridge: bool,
+    /// Lyrics: the Mac's Now Playing reader (while a style is on), what
+    /// changed when, this frame's line, and when you last fought.
+    music: Option<now_playing::Player>,
+    lyric_display: lyrics::Display,
+    lyric_view: Option<lyrics::View>,
+    fight: (Option<std::time::Instant>, u32, f32),
+    /// `--smoke-lyrics`: a sample song instead of the Mac's.
+    smoke_lyrics: Option<std::time::Instant>,
     network: Option<network::Network>,
     chat: chat::Chat,
     hud: hud::Hud,
@@ -1835,6 +1845,35 @@ impl ApplicationHandler for App {
                     }
                     // Bridge Trainer: your own placements and sneaks, timed.
                     let t = &self.settings.toggles;
+                    // Lyrics: the Mac's Now Playing song while a style is on;
+                    // a hit landed or taken dims them for a few seconds.
+                    let options = self.settings.lyrics;
+                    if options.style == 0 {
+                        self.music = None;
+                        self.lyric_view = None;
+                    } else {
+                        let at = std::time::Instant::now();
+                        if self.music.is_none() && self.smoke_lyrics.is_none() {
+                            self.music = Some(now_playing::Player::start());
+                        }
+                        let (_, combo, health) = self.fight;
+                        if (snapshot.combo > combo) || snapshot.vitals.health < health {
+                            self.fight.0 = Some(at);
+                        }
+                        self.fight.1 = snapshot.combo;
+                        self.fight.2 = snapshot.vitals.health;
+                        let fight = self.fight.0.map(|t| at.duration_since(t).as_secs_f32());
+                        let song = match self.smoke_lyrics {
+                            Some(start) => Some(lyrics::sample(
+                                5.0 + at.duration_since(start).as_secs_f64() % 16.0,
+                            )),
+                            None => self.music.as_ref().and_then(now_playing::Player::now),
+                        };
+                        let yaw = pose.as_ref().map_or(0.0, |(look, ..)| look.yaw);
+                        self.lyric_view = song.and_then(|song| {
+                            self.lyric_display.view(&song, options, yaw, fight, at)
+                        });
+                    }
                     if self.smoke_bridge {
                         self.bridge.sample(std::time::Instant::now());
                     } else if t.bridge_trainer != 0 {
@@ -2104,6 +2143,7 @@ impl ApplicationHandler for App {
                             .toggles
                             .tnt_timer
                             .then(|| snapshot.as_ref().and_then(|s| s.tnt_fuse).unwrap_or(80));
+                        renderer.lyric = self.lyric_view.as_ref().and_then(|v| v.world.clone());
                         renderer.hide_name = self.settings.toggles.nick_hider;
                         // `doRenderEntity` skips the debug box when debug info is reduced.
                         let reduced = self.settings.chat.reduced_debug
@@ -2452,6 +2492,7 @@ impl ApplicationHandler for App {
                                         bridge::target_bps(self.settings.toggles.bridge_target),
                                     )
                                 });
+                            let lyric_view = self.lyric_view.as_ref();
                             let result = renderer.draw_ui(tick, |canvas, registry, skin| {
                                 let frame = hud::Frame {
                                     view: &snapshot.view,
@@ -2509,6 +2550,7 @@ impl ApplicationHandler for App {
                                         time_of_day: snapshot.time_of_day,
                                         combo: snapshot.combo,
                                         bridge: bridge_card,
+                                        lyrics: lyric_view,
                                     };
                                     *rects = hud_mods::draw(
                                         canvas,
@@ -2517,6 +2559,9 @@ impl ApplicationHandler for App {
                                         menu.editing || menu.selected_hud().is_some(),
                                         menu.dragging().or(menu.selected_hud()),
                                     );
+                                    if let Some(view) = lyric_view {
+                                        lyrics::draw_overlay(canvas, view);
+                                    }
                                 }
                                 if overlay {
                                     chat.draw(canvas, tick, mouse);
@@ -3113,6 +3158,11 @@ fn main() -> Result<(), Box<dyn Error>> {
         capture: options.capture,
         bridge: bridge::Trainer::default(),
         smoke_bridge: options.smoke_bridge,
+        music: None,
+        lyric_display: lyrics::Display::default(),
+        lyric_view: None,
+        fight: (None, 0, 0.0),
+        smoke_lyrics: options.smoke_lyrics.map(|_| std::time::Instant::now()),
         connection: {
             let mut screen =
                 connection::Screen::new(server.is_some() || smoke_connection.is_some());
@@ -3230,6 +3280,9 @@ fn main() -> Result<(), Box<dyn Error>> {
             }
             if options.smoke_bridge {
                 settings.toggles.bridge_trainer = 3;
+            }
+            if let Some(style) = options.smoke_lyrics {
+                settings.lyrics.style = style;
             }
             if options.low_fire {
                 settings.toggles.low_fire = true;

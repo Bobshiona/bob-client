@@ -46,6 +46,16 @@ pub enum Entry {
     TntTimer,
     BridgeTrainer,
     BridgePace,
+    Lyrics,
+    LyricsSize,
+    LyricsColor,
+    LyricsOpacity,
+    LyricsMotion,
+    LyricsFights,
+    LyricsSync,
+    LyricsNext,
+    LyricsKaraoke,
+    SongNote,
     MaxFps,
     Mode(GameMode),
 }
@@ -57,7 +67,7 @@ fn entries() -> Vec<Entry> {
     // Bridge Trainer's card follows its mode, so it has no switch of its own.
     let mut list: Vec<Entry> = HudKind::ALL
         .iter()
-        .filter(|&&k| k != HudKind::Bridge)
+        .filter(|&&k| k != HudKind::Bridge && k != HudKind::Lyrics)
         .map(|&k| Entry::Hud(k))
         .collect();
     list.extend([
@@ -91,6 +101,16 @@ fn entries() -> Vec<Entry> {
         Entry::TntTimer,
         Entry::BridgeTrainer,
         Entry::BridgePace,
+        Entry::Lyrics,
+        Entry::LyricsSize,
+        Entry::LyricsColor,
+        Entry::LyricsOpacity,
+        Entry::LyricsMotion,
+        Entry::LyricsFights,
+        Entry::LyricsSync,
+        Entry::LyricsNext,
+        Entry::LyricsKaraoke,
+        Entry::SongNote,
         Entry::ChatTimestamps,
         Entry::CompactChat,
         Entry::NickHider,
@@ -162,6 +182,7 @@ impl Entry {
                 HudKind::Day => "hud_day",
                 HudKind::Combo => "hud_combo",
                 HudKind::Bridge => "hud_bridge",
+                HudKind::Lyrics => "hud_lyrics",
             },
             Self::Zoom => "zoom",
             Self::SmoothZoom => "smooth_zoom",
@@ -195,6 +216,16 @@ impl Entry {
             Self::TntTimer => "tnt_timer",
             Self::BridgeTrainer => "bridge_trainer",
             Self::BridgePace => "bridge_pace",
+            Self::Lyrics => "lyrics",
+            Self::LyricsSize => "lyrics_size",
+            Self::LyricsColor => "lyrics_color",
+            Self::LyricsOpacity => "lyrics_opacity",
+            Self::LyricsMotion => "lyrics_motion",
+            Self::LyricsFights => "lyrics_fights",
+            Self::LyricsSync => "lyrics_sync",
+            Self::LyricsNext => "lyrics_next",
+            Self::LyricsKaraoke => "lyrics_karaoke",
+            Self::SongNote => "song_note",
             Self::MaxFps => "max_fps",
             Self::GlintColor => "glint_color",
             Self::Mode(mode) => mode.key(),
@@ -236,6 +267,16 @@ impl Entry {
             Entry::TntTimer => "TNT Timer",
             Entry::BridgeTrainer => "Bridge Trainer",
             Entry::BridgePace => "Bridge Pace",
+            Entry::Lyrics => "Lyrics",
+            Entry::LyricsSize => "Lyrics Size",
+            Entry::LyricsColor => "Lyrics Color",
+            Entry::LyricsOpacity => "Lyrics Opacity",
+            Entry::LyricsMotion => "Lyrics Motion",
+            Entry::LyricsFights => "Lyrics In Fights",
+            Entry::LyricsSync => "Lyrics Sync",
+            Entry::LyricsNext => "Next Lyric Line",
+            Entry::LyricsKaraoke => "Karaoke Fill",
+            Entry::SongNote => "Song Note",
             Entry::MaxFps => "Max FPS",
             Entry::GlintColor => "Glint Color",
             Entry::Mode(mode) => mode.title(),
@@ -274,6 +315,16 @@ impl Entry {
                 Category::Visual
             }
             Entry::HitColor | Entry::GlintColor | Entry::ParticleMultiplier => Category::Visual,
+            Entry::Lyrics
+            | Entry::LyricsSize
+            | Entry::LyricsColor
+            | Entry::LyricsOpacity
+            | Entry::LyricsMotion
+            | Entry::LyricsFights
+            | Entry::LyricsSync
+            | Entry::LyricsNext
+            | Entry::LyricsKaraoke
+            | Entry::SongNote => Category::Visual,
         }
     }
 
@@ -303,6 +354,16 @@ impl Entry {
             Entry::TntTimer => "Learns each server's fuse",
             Entry::BridgeTrainer => "Melody or graph from your clicks",
             Entry::BridgePace => "Your own rhythm, or a set BPS",
+            Entry::Lyrics => "Now Playing, from any app",
+            Entry::LyricsSize => "Small to Huge",
+            Entry::LyricsColor => "Gradient across the words",
+            Entry::LyricsOpacity => "How strongly they show",
+            Entry::LyricsMotion => "How a new line arrives",
+            Entry::LyricsFights => "After a hit, for 4 s",
+            Entry::LyricsSync => "Earlier or later",
+            Entry::LyricsNext => "The line after, fainter",
+            Entry::LyricsKaraoke => "Words light up as sung",
+            Entry::SongNote => "Title when a song starts",
             Entry::MaxFps => "Unlimited frames, CPU and GPU overlap",
             Entry::NoHurtCam => "No camera shake on damage",
             _ => self.category().title(),
@@ -332,6 +393,9 @@ impl Entry {
             Entry::LowFire => t.low_fire,
             Entry::OldAnimations => t.old_animations,
             Entry::TntTimer => t.tnt_timer,
+            Entry::LyricsNext => settings.lyrics.next_line,
+            Entry::LyricsKaraoke => settings.lyrics.karaoke,
+            Entry::SongNote => settings.lyrics.toast,
             Entry::MaxFps => settings.video.max_fps,
             Entry::ChatTimestamps => settings.chat.timestamps,
             Entry::CompactChat => settings.chat.compact,
@@ -343,6 +407,13 @@ impl Entry {
             | Entry::HudTheme
             | Entry::BridgeTrainer
             | Entry::BridgePace
+            | Entry::Lyrics
+            | Entry::LyricsSize
+            | Entry::LyricsColor
+            | Entry::LyricsOpacity
+            | Entry::LyricsMotion
+            | Entry::LyricsFights
+            | Entry::LyricsSync
             | Entry::Crosshair
             | Entry::BlockOutline
             | Entry::FpsLimit
@@ -415,6 +486,18 @@ impl Entry {
             return colors[usize::from(settings.toggles.glint_color) % colors.len()]
                 .0
                 .to_owned();
+        }
+        let l = settings.lyrics;
+        let pick = |names: &[&str], i: u8| names[usize::from(i) % names.len()].to_owned();
+        match self {
+            Entry::Lyrics => return pick(&crate::lyrics::STYLES, l.style),
+            Entry::LyricsSize => return pick(&crate::lyrics::SIZES.map(|s| s.0), l.size),
+            Entry::LyricsColor => return pick(&crate::lyrics::COLORS.map(|c| c.0), l.color),
+            Entry::LyricsOpacity => return pick(&crate::lyrics::OPACITIES.map(|o| o.0), l.opacity),
+            Entry::LyricsMotion => return pick(&crate::lyrics::MOTIONS, l.motion),
+            Entry::LyricsFights => return pick(&crate::lyrics::COMBAT, l.combat),
+            Entry::LyricsSync => return l.offset_label(),
+            _ => {}
         }
         if self == Entry::BridgeTrainer {
             let modes = crate::bridge::MODES;
@@ -496,6 +579,16 @@ impl Entry {
             Entry::HudTheme => {
                 t.hud_theme = (t.hud_theme + 1) % crate::settings::HUD_THEMES.len() as u8;
             }
+            Entry::Lyrics
+            | Entry::LyricsSize
+            | Entry::LyricsColor
+            | Entry::LyricsOpacity
+            | Entry::LyricsMotion
+            | Entry::LyricsFights
+            | Entry::LyricsSync
+            | Entry::LyricsNext
+            | Entry::LyricsKaraoke
+            | Entry::SongNote => crate::lyrics::cycle(&mut settings.lyrics, self.id()),
             Entry::BridgeTrainer => {
                 t.bridge_trainer = (t.bridge_trainer + 1) % crate::bridge::MODES.len() as u8;
             }
@@ -736,6 +829,17 @@ fn module_art(entry: Entry, settings: &Settings) -> crate::art::Image {
         Entry::LowFire => Module::LowFire,
         Entry::OldAnimations => Module::OldAnimations,
         Entry::TntTimer => Module::TntTimer,
+        Entry::Lyrics
+        | Entry::LyricsSize
+        | Entry::LyricsColor
+        | Entry::LyricsOpacity
+        | Entry::LyricsMotion
+        | Entry::LyricsFights
+        | Entry::LyricsSync
+        | Entry::LyricsNext
+        | Entry::LyricsKaraoke
+        | Entry::SongNote
+        | Entry::Hud(HudKind::Lyrics) => Module::ChatTimestamps,
         Entry::BridgeTrainer | Entry::BridgePace | Entry::Hud(HudKind::Bridge) => Module::BridgeHud,
         Entry::MaxFps => Module::FrameLimit,
         Entry::GlintColor => Module::GlintColor,

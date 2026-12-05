@@ -30,10 +30,12 @@ pub enum HudKind {
     Combo,
     /// Bridge Trainer's graph; shown by its mode, not its own switch.
     Bridge,
+    /// The Lyrics card; shown by the Lyrics style.
+    Lyrics,
 }
 
 impl HudKind {
-    pub const ALL: [HudKind; 19] = [
+    pub const ALL: [HudKind; 20] = [
         HudKind::Keystrokes,
         HudKind::Cps,
         HudKind::Fps,
@@ -53,6 +55,7 @@ impl HudKind {
         HudKind::Day,
         HudKind::Combo,
         HudKind::Bridge,
+        HudKind::Lyrics,
     ];
 
     pub fn key(self) -> &'static str {
@@ -76,6 +79,7 @@ impl HudKind {
             HudKind::Day => "day",
             HudKind::Combo => "combo",
             HudKind::Bridge => "bridge",
+            HudKind::Lyrics => "lyrics",
         }
     }
 
@@ -100,6 +104,7 @@ impl HudKind {
             HudKind::Day => "Day Counter",
             HudKind::Combo => "Combo Counter",
             HudKind::Bridge => "Bridge Trainer",
+            HudKind::Lyrics => "Lyrics",
         }
     }
 
@@ -129,6 +134,7 @@ impl HudKind {
             HudKind::Day => (false, 1.0, 0.27),
             HudKind::Combo => (false, 0.40, 0.75),
             HudKind::Bridge => (false, 0.54, 0.20),
+            HudKind::Lyrics => (false, 0.18, 0.25),
         };
         Hud {
             enabled,
@@ -590,6 +596,8 @@ pub struct Settings {
     pub bindings: crate::bindings::Bindings,
     /// Chat Settings.
     pub chat: ChatOptions,
+    /// Now Playing lyrics: style and look.
+    pub lyrics: crate::lyrics::Options,
     path: Option<PathBuf>,
 }
 
@@ -616,6 +624,7 @@ impl Default for Settings {
             skin_parts: 0x7f,
             bindings: crate::bindings::Bindings::default(),
             chat: ChatOptions::default(),
+            lyrics: crate::lyrics::Options::default(),
             video: Video::default(),
             path: None,
         }
@@ -719,6 +728,7 @@ impl Settings {
                 }
             }
         }
+        settings.lyrics = crate::lyrics::Options::parse(root.get("lyrics"));
         if let Some(Value::Object(chat)) = root.get("chat") {
             let d = ChatOptions::default();
             let flag = |key: &str, default: bool| {
@@ -1007,6 +1017,9 @@ impl Settings {
             },
         });
         // Past `json!`'s recursion depth, so added afterwards.
+        if let Some(object) = root.as_object_mut() {
+            object.insert("lyrics".into(), self.lyrics.to_json());
+        }
         if let Some(toggles) = root.get_mut("toggles").and_then(Value::as_object_mut) {
             toggles.insert("bridge_trainer".into(), t.bridge_trainer.into());
             toggles.insert("bridge_target".into(), t.bridge_target.into());

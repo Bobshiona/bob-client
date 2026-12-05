@@ -1,0 +1,726 @@
+//! Lyrics: the Now Playing song's synced lines, drawn in one of several
+//! styles. Card and Subtitle sit on the HUD; Sky hangs the line far off in
+//! the sky like the sun, and Clouds drifts it along the cloud layer, both
+//! behind the world, so terrain and players cover them. Fights dim or hide
+//! them; nothing here reads the world or other players.
+use std::time::Instant;
+
+use serde_json::{Value, json};
+
+use crate::now_playing::{Lyrics, Now, line_at};
+use crate::sysfont::Weight;
+use crate::ui::Canvas;
+
+pub const STYLES: [&str; 5] = ["Off", "Card", "Subtitle", "Sky", "Clouds"];
+pub const SIZES: [(&str, f32); 4] = [
+    ("Small", 0.8),
+    ("Medium", 1.0),
+    ("Large", 1.35),
+    ("Huge", 1.8),
+];
+/// Two ends of a gradient across the line's words; Rainbow cycles hues.
+pub const COLORS: [(&str, [u32; 2]); 7] = [
+    ("White", [0xFFFFFF, 0xFFFFFF]),
+    ("Lime", [0xD4FF8A, 0x7CD84C]),
+    ("Sunset", [0xFFC46B, 0xFF5F9E]),
+    ("Ocean", [0x8AF0FF, 0x5B8CFF]),
+    ("Rose", [0xFFD1E0, 0xFF6FA8]),
+    ("Gold", [0xFFF1A8, 0xFFB52E]),
+    ("Rainbow", [0, 0]),
+];
+pub const OPACITIES: [(&str, f32); 4] = [("40%", 0.4), ("60%", 0.6), ("80%", 0.8), ("100%", 1.0)];
+pub const MOTIONS: [&str; 4] = ["Fade", "Rise", "Type", "None"];
+/// While you fight (a hit landed or taken in the last few seconds).
+pub const COMBAT: [&str; 3] = ["Dim", "Hide", "Keep"];
+/// Sync nudges, in quarter seconds.
+pub const OFFSET_RANGE: i8 = 8;
+/// How long after a hit lyrics stay dimmed or hidden.
+pub const FIGHT_SECONDS: f32 = 4.0;
+
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Options {
+    pub style: u8,
+    pub size: u8,
+    pub color: u8,
+    pub opacity: u8,
+    pub motion: u8,
+    pub combat: u8,
+    /// Show the next line under the current one.
+    pub next_line: bool,
+    /// Fill the line left to right as it's sung.
+    pub karaoke: bool,
+    /// A small "Now playing" note when the song changes.
+    pub toast: bool,
+    /// Lyrics earlier (negative) or later, in quarter seconds.
+    pub offset: i8,
+}
+
+impl Default for Options {
+    fn default() -> Self {
+        Self {
+            style: 0,
+            size: 1,
+            color: 0,
+            opacity: 2,
+            motion: 0,
+            combat: 0,
+            next_line: true,
+            karaoke: true,
+            toast: true,
+            offset: 0,
+        }
+    }
+}
+
+impl Options {
+    pub fn parse(value: Option<&Value>) -> Self {
+        let d = Self::default();
+        let Some(Value::Object(o)) = value else {
+            return d;
+        };
+        let index = |key: &str, len: usize, fallback: u8| {
+            o.get(key)
+                .and_then(Value::as_u64)
+                .filter(|&v| v < len as u64)
+                .map_or(fallback, |v| v as u8)
+        };
+        let flag =
+            |key: &str, fallback: bool| o.get(key).and_then(Value::as_bool).unwrap_or(fallback);
+        Self {
+            style: index("style", STYLES.len(), d.style),
+            size: index("size", SIZES.len(), d.size),
+            color: index("color", COLORS.len(), d.color),
+            opacity: index("opacity", OPACITIES.len(), d.opacity),
+            motion: index("motion", MOTIONS.len(), d.motion),
+            combat: index("combat", COMBAT.len(), d.combat),
+            next_line: flag("next_line", d.next_line),
+            karaoke: flag("karaoke", d.karaoke),
+            toast: flag("toast", d.toast),
+            offset: o
+                .get("offset")
+                .and_then(Value::as_i64)
+                .filter(|v| v.abs() <= i64::from(OFFSET_RANGE))
+                .map_or(d.offset, |v| v as i8),
+        }
+    }
+
+    pub fn to_json(self) -> Value {
+        json!({
+            "style": self.style,
+            "size": self.size,
+            "color": self.color,
+            "opacity": self.opacity,
+            "motion": self.motion,
+            "combat": self.combat,
+            "next_line": self.next_line,
+            "karaoke": self.karaoke,
+            "toast": self.toast,
+            "offset": self.offset,
+        })
+    }
+
+    pub fn offset_label(self) -> String {
+        match self.offset {
+            0 => "In sync".to_owned(),
+            n => format!("{:+.2} s", f32::from(n) / 4.0),
+        }
+    }
+
+    fn scale(self) -> f32 {
+        SIZES[usize::from(self.size) % SIZES.len()].1
+    }
+}
+
+/// The Mods menu's step for the option with this id.
+pub fn cycle(options: &mut Options, id: &str) {
+    let next = |value: u8, len: usize| (value + 1) % len as u8;
+    match id {
+        "lyrics" => options.style = next(options.style, STYLES.len()),
+        "lyrics_size" => options.size = next(options.size, SIZES.len()),
+        "lyrics_color" => options.color = next(options.color, COLORS.len()),
+        "lyrics_opacity" => options.opacity = next(options.opacity, OPACITIES.len()),
+        "lyrics_motion" => options.motion = next(options.motion, MOTIONS.len()),
+        "lyrics_fights" => options.combat = next(options.combat, COMBAT.len()),
+        // In sync, then later in quarter seconds, then earlier, back to 0.
+        "lyrics_sync" => {
+            options.offset = match options.offset {
+                OFFSET_RANGE => -OFFSET_RANGE,
+                n => n + 1,
+            }
+        }
+        "lyrics_next" => options.next_line = !options.next_line,
+        "lyrics_karaoke" => options.karaoke = !options.karaoke,
+        "song_note" => options.toast = !options.toast,
+        _ => {}
+    }
+}
+
+/// Where a world style hangs its line, for the renderer.
+#[derive(Clone, Debug, PartialEq)]
+pub struct WorldLine {
+    pub text: String,
+    pub next: Option<String>,
+    /// Compass direction (yaw, degrees) and height above the horizon.
+    pub yaw: f32,
+    pub elevation: f32,
+    /// Label pixel size in blocks.
+    pub scale: f32,
+    pub color: [f32; 3],
+    pub alpha: f32,
+}
+
+/// This frame's lyric, worked out once and drawn by whichever style is on.
+#[derive(Clone, Debug)]
+pub struct View {
+    pub options: Options,
+    pub title: String,
+    pub artist: String,
+    pub current: String,
+    pub next: Option<String>,
+    /// Through the current line, 0 to 1.
+    pub progress: f32,
+    /// Seconds since the line started showing.
+    pub age: f32,
+    pub alpha: f32,
+    /// The "Now playing" note's alpha.
+    pub toast: f32,
+    pub seconds: f32,
+    pub world: Option<WorldLine>,
+}
+
+/// What changed when: the line, the song, the sky anchor.
+#[derive(Default)]
+pub struct Display {
+    song: String,
+    line: Option<(usize, Instant)>,
+    song_at: Option<Instant>,
+    anchor: f32,
+    started: Option<Instant>,
+}
+
+impl Display {
+    /// This frame's view of `now`, or `None` when nothing should show.
+    /// `fight` is seconds since your last hit landed or taken.
+    pub fn view(
+        &mut self,
+        now: &Now,
+        options: Options,
+        yaw: f32,
+        fight: Option<f32>,
+        at: Instant,
+    ) -> Option<View> {
+        if options.style == 0 {
+            return None;
+        }
+        let started = *self.started.get_or_insert(at);
+        let key = format!("{}\u{1}{}", now.track.artist, now.track.title);
+        if key != self.song {
+            self.song = key;
+            self.song_at = Some(at);
+            self.line = None;
+            // Sky lines hang where you were looking when the song began.
+            self.anchor = yaw;
+        }
+        let position = now.position + f64::from(options.offset) / 4.0;
+        let (current, next, progress, index) = match &now.lyrics {
+            Lyrics::Ready(lines) => match line_at(lines, position) {
+                Some(i) => {
+                    let line = &lines[i];
+                    let end = lines.get(i + 1).map_or(line.start + 4.0, |n| n.start);
+                    let span = (end - line.start).max(0.1);
+                    let progress = ((position - line.start) / span).clamp(0.0, 1.0) as f32;
+                    let text = if line.text.is_empty() {
+                        "♪".to_owned()
+                    } else {
+                        line.text.clone()
+                    };
+                    let next = lines
+                        .get(i + 1)
+                        .map(|n| n.text.clone())
+                        .filter(|t| !t.is_empty());
+                    (text, next, progress, Some(i))
+                }
+                None => (
+                    "♪".to_owned(),
+                    lines.first().map(|l| l.text.clone()),
+                    0.0,
+                    None,
+                ),
+            },
+            Lyrics::Loading => (String::new(), None, 0.0, None),
+            Lyrics::Missing => (String::new(), None, 0.0, None),
+        };
+        if self.line.map(|(i, _)| i) != index {
+            self.line = index.map(|i| (i, at));
+        }
+        let age = self
+            .line
+            .map_or(9.0, |(_, since)| at.duration_since(since).as_secs_f32());
+        let mut alpha = OPACITIES[usize::from(options.opacity) % OPACITIES.len()].1;
+        if !now.playing {
+            alpha *= 0.5;
+        }
+        if let Some(seconds) = fight.filter(|&s| s < FIGHT_SECONDS) {
+            // Ease back in over the last second.
+            let back = (seconds - (FIGHT_SECONDS - 1.0)).clamp(0.0, 1.0);
+            alpha *= match options.combat {
+                0 => 0.3 + 0.7 * back,
+                1 => back,
+                _ => 1.0,
+            };
+        }
+        let toast = self.song_at.map_or(0.0, |t| {
+            let s = at.duration_since(t).as_secs_f32();
+            if !options.toast || s > 4.0 {
+                0.0
+            } else {
+                (s / 0.3).min(1.0) * ((4.0 - s) / 0.6).min(1.0)
+            }
+        });
+        let seconds = at.duration_since(started).as_secs_f32();
+        let world = (options.style >= 3 && !current.is_empty()).then(|| {
+            let (elevation, yaw) = if options.style == 3 {
+                (24.0, self.anchor)
+            } else {
+                // Clouds: high up, drifting slowly across the sky.
+                (40.0, self.anchor + (seconds * 1.5) % 360.0)
+            };
+            let fade = motion_alpha(options.motion, age);
+            WorldLine {
+                text: shown(options.motion, &current, age).replace('♪', "~ ~ ~"),
+                next: next.clone().filter(|_| options.next_line),
+                yaw,
+                elevation,
+                scale: 0.18 * options.scale() * if options.style == 4 { 1.4 } else { 1.0 },
+                color: rgb(word_color(options.color, 0, 1, seconds)),
+                alpha: alpha * fade,
+            }
+        });
+        Some(View {
+            options,
+            title: now.track.title.clone(),
+            artist: now.track.artist.clone(),
+            current,
+            next,
+            progress,
+            age,
+            alpha,
+            toast,
+            seconds,
+            world,
+        })
+    }
+}
+
+fn rgb(color: u32) -> [f32; 3] {
+    [(color >> 16) & 255, (color >> 8) & 255, color & 255].map(|c| c as f32 / 255.0)
+}
+
+fn mix(a: u32, b: u32, t: f32) -> u32 {
+    let ch = |shift: u32| {
+        let (x, y) = (((a >> shift) & 255) as f32, ((b >> shift) & 255) as f32);
+        ((x + (y - x) * t).round() as u32) << shift
+    };
+    ch(16) | ch(8) | ch(0)
+}
+
+/// `h` in turns, full saturation, bright.
+fn hue(h: f32) -> u32 {
+    let h = h.rem_euclid(1.0) * 6.0;
+    let x = 1.0 - (h % 2.0 - 1.0).abs();
+    let (r, g, b) = match h as u32 {
+        0 => (1.0, x, 0.0),
+        1 => (x, 1.0, 0.0),
+        2 => (0.0, 1.0, x),
+        3 => (0.0, x, 1.0),
+        4 => (x, 0.0, 1.0),
+        _ => (1.0, 0.0, x),
+    };
+    let soft = |c: f32| ((0.55 + 0.45 * c) * 255.0) as u32;
+    soft(r) << 16 | soft(g) << 8 | soft(b)
+}
+
+/// The colour of word `i` of `n`.
+pub fn word_color(color: u8, i: usize, n: usize, seconds: f32) -> u32 {
+    let (_, [a, b]) = COLORS[usize::from(color) % COLORS.len()];
+    let t = if n > 1 {
+        i as f32 / (n - 1) as f32
+    } else {
+        0.0
+    };
+    if color as usize == COLORS.len() - 1 {
+        return hue(t * 0.6 + seconds * 0.05);
+    }
+    mix(a, b, t)
+}
+
+fn motion_alpha(motion: u8, age: f32) -> f32 {
+    match motion {
+        0..=2 => (age / 0.25).min(1.0),
+        _ => 1.0,
+    }
+}
+
+/// Type: characters appear over a third of a second.
+fn shown(motion: u8, text: &str, age: f32) -> String {
+    if motion != 2 {
+        return text.to_owned();
+    }
+    let count = text.chars().count();
+    let n = ((age / 0.35).min(1.0) * count as f32).ceil() as usize;
+    text.chars().take(n).collect()
+}
+
+fn argb(alpha: f32, rgb: u32) -> u32 {
+    ((alpha.clamp(0.0, 1.0) * 255.0) as u32) << 24 | (rgb & 0xFF_FFFF)
+}
+
+/// The line in its colours, filled left to right as it's sung: words
+/// already sung full, the rest at a third.
+fn line(
+    canvas: &mut Canvas<'_>,
+    view: &View,
+    text: &str,
+    x: f32,
+    y: f32,
+    size: f32,
+    weight: Weight,
+    alpha: f32,
+) {
+    let words: Vec<&str> = text.split(' ').collect();
+    let total = text.chars().count().max(1) as f32;
+    let sung = if view.options.karaoke {
+        view.progress * total
+    } else {
+        total
+    };
+    let mut cx = x;
+    let mut seen = 0.0;
+    for (i, word) in words.iter().enumerate() {
+        let piece = if i + 1 < words.len() {
+            format!("{word} ")
+        } else {
+            (*word).to_owned()
+        };
+        let color = word_color(view.options.color, i, words.len(), view.seconds);
+        let lit = if seen + 0.5 < sung { 1.0 } else { 0.38 };
+        seen += piece.chars().count() as f32;
+        // A soft shadow keeps it readable over bright sky.
+        canvas.system_text(
+            &piece,
+            cx + 0.5,
+            y + 0.5,
+            size,
+            weight,
+            argb(alpha * 0.45, 0),
+        );
+        cx += canvas.system_text(&piece, cx, y, size, weight, argb(alpha * lit, color));
+    }
+}
+
+fn line_width(canvas: &Canvas<'_>, text: &str, size: f32, weight: Weight) -> f32 {
+    canvas.system_width(text, size, weight)
+}
+
+const LINE: f32 = 8.0;
+
+/// The Lyrics card's content size at scale 1 (its HUD card scale applies
+/// on top).
+pub fn card_size(canvas: &Canvas<'_>, view: Option<&View>) -> (f32, f32) {
+    let Some(view) = view else {
+        return (150.0, 3.0 * LINE + 6.0);
+    };
+    let size = LINE * 1.25 * view.options.scale();
+    let w = [
+        line_width(canvas, &view.current, size, Weight::Semibold),
+        view.next
+            .as_deref()
+            .map_or(0.0, |n| line_width(canvas, n, LINE, Weight::Regular)),
+        line_width(canvas, &song_line(view), LINE, Weight::Regular),
+    ]
+    .into_iter()
+    .fold(120.0f32, f32::max);
+    let rows = LINE
+        + 2.0
+        + size
+        + if view.options.next_line {
+            LINE + 2.0
+        } else {
+            0.0
+        };
+    (w.min(320.0).ceil(), rows)
+}
+
+fn song_line(view: &View) -> String {
+    if view.artist.is_empty() {
+        format!("♪ {}", view.title)
+    } else {
+        format!("♪ {} · {}", view.title, view.artist)
+    }
+}
+
+/// The card's contents from (x, y): the song, the line, the next line.
+pub fn draw_card(canvas: &mut Canvas<'_>, view: Option<&View>, x: f32, y: f32, muted: u32) {
+    let Some(view) = view else {
+        canvas.system_text("♪ Lyrics", x, y, LINE, Weight::Semibold, muted);
+        canvas.system_text(
+            "Play a song on your Mac",
+            x,
+            y + LINE + 2.0,
+            LINE,
+            Weight::Regular,
+            muted,
+        );
+        return;
+    };
+    let a = view.alpha;
+    canvas.system_text(
+        &song_line(view),
+        x,
+        y,
+        LINE,
+        Weight::Regular,
+        argb(a * 0.7, 0xFFFFFF),
+    );
+    let size = LINE * 1.25 * view.options.scale();
+    let rise = if view.options.motion == 1 {
+        (1.0 - (view.age / 0.3).min(1.0)) * 4.0
+    } else {
+        0.0
+    };
+    let fade = motion_alpha(view.options.motion, view.age);
+    let text = if view.current.is_empty() {
+        "…".to_owned()
+    } else {
+        shown(view.options.motion, &view.current, view.age)
+    };
+    line(
+        canvas,
+        view,
+        &text,
+        x,
+        y + LINE + 2.0 + rise,
+        size,
+        Weight::Semibold,
+        a * fade,
+    );
+    if view.options.next_line
+        && let Some(next) = &view.next
+    {
+        let ny = y + LINE + 4.0 + size;
+        canvas.system_text(next, x, ny, LINE, Weight::Regular, argb(a * 0.45, 0xFFFFFF));
+    }
+}
+
+/// Subtitle style and the song note, centred on the screen.
+pub fn draw_overlay(canvas: &mut Canvas<'_>, view: &View) {
+    let (w, h) = (canvas.layout.width, canvas.layout.height);
+    if view.toast > 0.0 {
+        let text = song_line(view);
+        let tw = canvas.system_width(&text, LINE, Weight::Semibold);
+        let (x0, y0) = ((w - tw) / 2.0 - 6.0, 6.0);
+        canvas.rect(
+            x0,
+            y0,
+            x0 + tw + 12.0,
+            y0 + LINE + 6.0,
+            argb(view.toast * 0.55, 0),
+        );
+        canvas.system_text(
+            &text,
+            x0 + 6.0,
+            y0 + 3.0,
+            LINE,
+            Weight::Semibold,
+            argb(view.toast, 0xFFFFFF),
+        );
+    }
+    if view.options.style != 2 || view.current.is_empty() {
+        return;
+    }
+    let size = LINE * 1.25 * view.options.scale();
+    let text = shown(view.options.motion, &view.current, view.age);
+    let fade = motion_alpha(view.options.motion, view.age);
+    let rise = if view.options.motion == 1 {
+        (1.0 - (view.age / 0.3).min(1.0)) * 5.0
+    } else {
+        0.0
+    };
+    // Above the hotbar, health and the action bar.
+    let base = h
+        - 72.0
+        - size
+        - if view.options.next_line {
+            LINE + 2.0
+        } else {
+            0.0
+        };
+    let tw = canvas.system_width(&view.current, size, Weight::Semibold);
+    // A soft plate so the line reads over bright sky and water.
+    let rows = size
+        + if view.options.next_line && view.next.is_some() {
+            LINE + 2.0
+        } else {
+            0.0
+        };
+    let (px, py) = ((w - tw) / 2.0 - 6.0, base - 3.0);
+    canvas.rect(
+        px,
+        py,
+        px + tw + 12.0,
+        py + rows + 6.0,
+        argb(view.alpha * fade * 0.35, 0),
+    );
+    line(
+        canvas,
+        view,
+        &text,
+        (w - tw) / 2.0,
+        base + rise,
+        size,
+        Weight::Semibold,
+        view.alpha * fade,
+    );
+    if view.options.next_line
+        && let Some(next) = &view.next
+    {
+        let nw = canvas.system_width(next, LINE, Weight::Regular);
+        canvas.system_text(
+            next,
+            (w - nw) / 2.0,
+            base + size + 2.0,
+            LINE,
+            Weight::Regular,
+            argb(view.alpha * 0.45, 0xFFFFFF),
+        );
+    }
+}
+
+/// A sample song for captures and the HUD editor.
+pub fn sample(seconds: f64) -> Now {
+    use crate::now_playing::{Line, Track};
+    let lines = [
+        "Under a sky of floating stone",
+        "we build the bridge one block at a time",
+        "",
+        "and every beat is a step toward home",
+    ];
+    Now {
+        track: Track {
+            title: "Floating Stone".into(),
+            artist: "Bob Client".into(),
+            album: String::new(),
+            duration: 200.0,
+            app: "Sample".into(),
+        },
+        position: seconds,
+        playing: true,
+        lyrics: Lyrics::Ready(std::sync::Arc::new(
+            lines
+                .iter()
+                .enumerate()
+                .map(|(i, t)| Line {
+                    start: i as f64 * 4.0,
+                    text: (*t).to_owned(),
+                })
+                .collect(),
+        )),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::time::Duration;
+
+    #[test]
+    fn options_round_trip_and_reject_bad_values() {
+        let options = Options {
+            style: 3,
+            size: 2,
+            color: 6,
+            opacity: 1,
+            motion: 2,
+            combat: 1,
+            next_line: false,
+            karaoke: false,
+            toast: false,
+            offset: -3,
+        };
+        assert_eq!(Options::parse(Some(&options.to_json())), options);
+        let bad = json!({"style": 9, "offset": 40, "size": "big"});
+        assert_eq!(Options::parse(Some(&bad)), Options::default());
+        assert_eq!(options.offset_label(), "-0.75 s");
+    }
+
+    #[test]
+    fn the_view_follows_the_song_and_fights_dim_it() {
+        let mut display = Display::default();
+        let at = Instant::now();
+        let options = Options {
+            style: 2,
+            ..Options::default()
+        };
+        let view = display.view(&sample(5.0), options, 30.0, None, at).unwrap();
+        assert_eq!(view.current, "we build the bridge one block at a time");
+        assert!((view.progress - 0.25).abs() < 1e-4);
+        assert_eq!(
+            view.next.as_deref(),
+            None,
+            "the gap after it is not a next line"
+        );
+        let calm = view.alpha;
+        let hit = display
+            .view(&sample(5.0), options, 30.0, Some(0.5), at)
+            .unwrap();
+        assert!((hit.alpha - calm * 0.3).abs() < 1e-4);
+        let hide = Options {
+            combat: 1,
+            ..options
+        };
+        assert_eq!(
+            display
+                .view(&sample(5.0), hide, 30.0, Some(0.5), at)
+                .unwrap()
+                .alpha,
+            0.0
+        );
+        let gap = display
+            .view(
+                &sample(9.0),
+                options,
+                30.0,
+                None,
+                at + Duration::from_secs(4),
+            )
+            .unwrap();
+        assert_eq!(gap.current, "♪");
+        assert_eq!(gap.age, 0.0, "a new line restarts its motion");
+    }
+
+    #[test]
+    fn sky_lines_hang_where_you_looked_when_the_song_began() {
+        let mut display = Display::default();
+        let at = Instant::now();
+        let options = Options {
+            style: 3,
+            ..Options::default()
+        };
+        let first = display
+            .view(&sample(1.0), options, 120.0, None, at)
+            .unwrap();
+        let later = display
+            .view(
+                &sample(6.0),
+                options,
+                -40.0,
+                None,
+                at + Duration::from_secs(5),
+            )
+            .unwrap();
+        assert_eq!(first.world.unwrap().yaw, 120.0);
+        assert_eq!(later.world.unwrap().yaw, 120.0);
+        assert_eq!(word_color(0, 0, 3, 0.0), 0xFFFFFF);
+        assert_eq!(word_color(1, 2, 3, 0.0), 0x7CD84C);
+    }
+}
