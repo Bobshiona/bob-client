@@ -51,6 +51,11 @@ pub struct Options {
     pub karaoke: bool,
     /// A small "Now playing" note when the song changes.
     pub toast: bool,
+    /// The romanized reading under the line (K-pop, J-pop and other
+    /// non-Latin lyrics), when NetEase has one.
+    pub romanize: bool,
+    /// Only in Adventure-mode lobbies: hidden once a game starts.
+    pub lobbies_only: bool,
     /// Lyrics earlier (negative) or later, in quarter seconds.
     pub offset: i8,
 }
@@ -67,6 +72,8 @@ impl Default for Options {
             next_line: true,
             karaoke: true,
             toast: true,
+            romanize: true,
+            lobbies_only: false,
             offset: 0,
         }
     }
@@ -96,6 +103,8 @@ impl Options {
             next_line: flag("next_line", d.next_line),
             karaoke: flag("karaoke", d.karaoke),
             toast: flag("toast", d.toast),
+            romanize: flag("romanize", d.romanize),
+            lobbies_only: flag("lobbies_only", d.lobbies_only),
             offset: o
                 .get("offset")
                 .and_then(Value::as_i64)
@@ -115,6 +124,8 @@ impl Options {
             "next_line": self.next_line,
             "karaoke": self.karaoke,
             "toast": self.toast,
+            "romanize": self.romanize,
+            "lobbies_only": self.lobbies_only,
             "offset": self.offset,
         })
     }
@@ -151,6 +162,8 @@ pub fn cycle(options: &mut Options, id: &str) {
         "lyrics_next" => options.next_line = !options.next_line,
         "lyrics_karaoke" => options.karaoke = !options.karaoke,
         "song_note" => options.toast = !options.toast,
+        "lyrics_romanize" => options.romanize = !options.romanize,
+        "lyrics_lobbies" => options.lobbies_only = !options.lobbies_only,
         _ => {}
     }
 }
@@ -177,6 +190,11 @@ pub struct View {
     pub artist: String,
     pub current: String,
     pub next: Option<String>,
+    /// The romanized row: `Some` while the song has readings and they're
+    /// wanted (empty on a line without one, so the layout holds still).
+    pub romanized: Option<String>,
+    /// The current line's length in seconds.
+    pub span: f32,
     /// Through the current line, 0 to 1.
     pub progress: f32,
     /// Seconds since the line started showing.
@@ -196,9 +214,19 @@ pub struct Display {
     song_at: Option<Instant>,
     anchor: f32,
     started: Option<Instant>,
+    /// The hide key or Lobbies Only: fade out, then nothing.
+    hidden: bool,
+    hide_t: f32,
+    last: Option<Instant>,
 }
 
 impl Display {
+    /// Hide (the Hide Lyrics key, or a game under Lobbies Only) or show;
+    /// either way the lyric fades over a quarter second.
+    pub fn set_hidden(&mut self, hidden: bool) {
+        self.hidden = hidden;
+    }
+
     /// This frame's view of `now`, or `None` when nothing should show.
     /// `fight` is seconds since your last hit landed or taken.
     pub fn view(
@@ -250,6 +278,18 @@ impl Display {
             Lyrics::Loading => (String::new(), None, 0.0, None),
             Lyrics::Missing => (String::new(), None, 0.0, None),
         };
+        let (romanized, span) = match (&now.lyrics, index) {
+            (Lyrics::Ready(lines), Some(i)) => {
+                let line = &lines[i];
+                let end = lines.get(i + 1).map_or(line.start + 4.0, |n| n.start);
+                let any = options.romanize && lines.iter().any(|l| !l.romanized.is_empty());
+                let reading = Some(line.romanized.clone())
+                    .filter(|r| *r != line.text)
+                    .unwrap_or_default();
+                (any.then_some(reading), (end - line.start).max(0.1) as f32)
+            }
+            _ => (None, 4.0),
+        };
         if self.line.map(|(i, _)| i) != index {
             self.line = index.map(|i| (i, at));
         }
@@ -257,6 +297,20 @@ impl Display {
             .line
             .map_or(9.0, |(_, since)| at.duration_since(since).as_secs_f32());
         let mut alpha = OPACITIES[usize::from(options.opacity) % OPACITIES.len()].1;
+        let dt = self.last.map_or(0.0, |last| {
+            at.saturating_duration_since(last).as_secs_f32().min(0.1)
+        });
+        self.last = Some(at);
+        let step = dt / 0.25;
+        self.hide_t = if self.hidden {
+            (self.hide_t + step).min(1.0)
+        } else {
+            (self.hide_t - step).max(0.0)
+        };
+        if self.hidden && self.hide_t >= 1.0 {
+            return None;
+        }
+        alpha *= 1.0 - self.hide_t * self.hide_t * (3.0 - 2.0 * self.hide_t);
         if !now.playing {
             alpha *= 0.5;
         }
@@ -302,6 +356,8 @@ impl Display {
             artist: now.track.artist.clone(),
             current,
             next,
+            romanized,
+            span,
             progress,
             age,
             alpha,
@@ -354,6 +410,23 @@ pub fn word_color(color: u8, i: usize, n: usize, seconds: f32) -> u32 {
     mix(a, b, t)
 }
 
+/// Rise: the line springs up from `px` below, overshoots a touch and
+/// settles.
+fn spring_rise(motion: u8, age: f32, px: f32) -> f32 {
+    if motion != 1 {
+        return 0.0;
+    }
+    px * (-age * 11.0).exp() * (age * 17.0).cos()
+}
+
+/// A word just sung hops up and back, `age` seconds after it lit.
+fn word_pop(age: f32) -> f32 {
+    if !(0.0..0.3).contains(&age) {
+        return 0.0;
+    }
+    1.6 * (std::f32::consts::PI * age / 0.3).sin()
+}
+
 fn motion_alpha(motion: u8, age: f32) -> f32 {
     match motion {
         0..=2 => (age / 0.25).min(1.0),
@@ -403,6 +476,12 @@ fn line(
             (*word).to_owned()
         };
         let color = word_color(view.options.color, i, words.len(), view.seconds);
+        let pop = if view.options.karaoke && view.options.motion != 3 {
+            word_pop((view.progress - (seen + 0.5) / total) * view.span)
+        } else {
+            0.0
+        };
+        let y = y - pop;
         let lit = if seen + 0.5 < sung { 1.0 } else { 0.38 };
         seen += piece.chars().count() as f32;
         // A soft shadow keeps it readable over bright sky.
@@ -437,6 +516,9 @@ pub fn card_size(canvas: &Canvas<'_>, view: Option<&View>) -> (f32, f32) {
             .as_deref()
             .map_or(0.0, |n| line_width(canvas, n, LINE, Weight::Regular)),
         line_width(canvas, &song_line(view), LINE, Weight::Regular),
+        view.romanized
+            .as_deref()
+            .map_or(0.0, |r| line_width(canvas, r, LINE, Weight::Regular)),
     ]
     .into_iter()
     .fold(120.0f32, f32::max);
@@ -444,6 +526,11 @@ pub fn card_size(canvas: &Canvas<'_>, view: Option<&View>) -> (f32, f32) {
         + 2.0
         + size
         + if view.options.next_line {
+            LINE + 2.0
+        } else {
+            0.0
+        }
+        + if view.romanized.is_some() {
             LINE + 2.0
         } else {
             0.0
@@ -483,11 +570,7 @@ pub fn draw_card(canvas: &mut Canvas<'_>, view: Option<&View>, x: f32, y: f32, m
         argb(a * 0.7, 0xFFFFFF),
     );
     let size = LINE * 1.25 * view.options.scale();
-    let rise = if view.options.motion == 1 {
-        (1.0 - (view.age / 0.3).min(1.0)) * 4.0
-    } else {
-        0.0
-    };
+    let rise = spring_rise(view.options.motion, view.age, 4.0);
     let fade = motion_alpha(view.options.motion, view.age);
     let text = if view.current.is_empty() {
         "…".to_owned()
@@ -504,10 +587,22 @@ pub fn draw_card(canvas: &mut Canvas<'_>, view: Option<&View>, x: f32, y: f32, m
         Weight::Semibold,
         a * fade,
     );
+    let mut ny = y + LINE + 4.0 + size;
+    if let Some(reading) = &view.romanized {
+        let color = word_color(view.options.color, 0, 1, view.seconds);
+        canvas.system_text(
+            reading,
+            x,
+            ny,
+            LINE,
+            Weight::Regular,
+            argb(a * fade * 0.75, color),
+        );
+        ny += LINE + 2.0;
+    }
     if view.options.next_line
         && let Some(next) = &view.next
     {
-        let ny = y + LINE + 4.0 + size;
         canvas.system_text(next, x, ny, LINE, Weight::Regular, argb(a * 0.45, 0xFFFFFF));
     }
 }
@@ -541,34 +636,21 @@ pub fn draw_overlay(canvas: &mut Canvas<'_>, view: &View) {
     let size = LINE * 1.25 * view.options.scale();
     let text = shown(view.options.motion, &view.current, view.age);
     let fade = motion_alpha(view.options.motion, view.age);
-    let rise = if view.options.motion == 1 {
-        (1.0 - (view.age / 0.3).min(1.0)) * 5.0
-    } else {
-        0.0
-    };
-    // Above the hotbar, health and the action bar.
-    let base = h
-        - 72.0
-        - size
-        - if view.options.next_line {
-            LINE + 2.0
-        } else {
-            0.0
-        };
+    let rise = spring_rise(view.options.motion, view.age, 5.0);
+    let row = |shown: bool| if shown { LINE + 2.0 } else { 0.0 };
+    // Above the hotbar, health and the action bar; reserved rows keep the
+    // line from jumping when the next line or a reading comes and goes.
+    let base = h - 72.0 - size - row(view.options.next_line) - row(view.romanized.is_some());
     let tw = canvas.system_width(&view.current, size, Weight::Semibold);
     // A soft plate so the line reads over bright sky and water.
-    let rows = size
-        + if view.options.next_line && view.next.is_some() {
-            LINE + 2.0
-        } else {
-            0.0
-        };
+    let below = row(view.romanized.as_deref().is_some_and(|r| !r.is_empty()))
+        + row(view.options.next_line && view.next.is_some());
     let (px, py) = ((w - tw) / 2.0 - 6.0, base - 3.0);
     canvas.rect(
         px,
         py,
         px + tw + 12.0,
-        py + rows + 6.0,
+        py + size + below + 6.0,
         argb(view.alpha * fade * 0.35, 0),
     );
     line(
@@ -581,6 +663,20 @@ pub fn draw_overlay(canvas: &mut Canvas<'_>, view: &View) {
         Weight::Semibold,
         view.alpha * fade,
     );
+    let mut ny = base + size + 2.0;
+    if let Some(reading) = view.romanized.as_deref().filter(|r| !r.is_empty()) {
+        let rw = canvas.system_width(reading, LINE, Weight::Regular);
+        let color = word_color(view.options.color, 0, 1, view.seconds);
+        canvas.system_text(
+            reading,
+            (w - rw) / 2.0,
+            ny,
+            LINE,
+            Weight::Regular,
+            argb(view.alpha * fade * 0.75, color),
+        );
+        ny += LINE + 2.0;
+    }
     if view.options.next_line
         && let Some(next) = &view.next
     {
@@ -588,7 +684,7 @@ pub fn draw_overlay(canvas: &mut Canvas<'_>, view: &View) {
         canvas.system_text(
             next,
             (w - nw) / 2.0,
-            base + size + 2.0,
+            ny,
             LINE,
             Weight::Regular,
             argb(view.alpha * 0.45, 0xFFFFFF),
@@ -622,6 +718,7 @@ pub fn sample(seconds: f64) -> Now {
                 .map(|(i, t)| Line {
                     start: i as f64 * 4.0,
                     text: (*t).to_owned(),
+                    romanized: String::new(),
                 })
                 .collect(),
         )),
@@ -645,6 +742,8 @@ mod tests {
             next_line: false,
             karaoke: false,
             toast: false,
+            romanize: false,
+            lobbies_only: true,
             offset: -3,
         };
         assert_eq!(Options::parse(Some(&options.to_json())), options);
@@ -696,6 +795,45 @@ mod tests {
             .unwrap();
         assert_eq!(gap.current, "♪");
         assert_eq!(gap.age, 0.0, "a new line restarts its motion");
+        // Hiding fades it over a quarter second, then nothing shows.
+        let later = at + Duration::from_secs(4);
+        display.set_hidden(true);
+        let half = display
+            .view(
+                &sample(9.0),
+                options,
+                30.0,
+                None,
+                later + Duration::from_millis(100),
+            )
+            .unwrap();
+        assert!(half.alpha > 0.0 && half.alpha < calm);
+        let step = |display: &mut Display, ms: u64| {
+            display.view(
+                &sample(9.0 + ms as f64 / 1000.0),
+                options,
+                30.0,
+                None,
+                later + Duration::from_millis(ms),
+            )
+        };
+        assert!(step(&mut display, 200).is_some(), "still fading");
+        assert!(step(&mut display, 300).is_none());
+        display.set_hidden(false);
+        let back = step(&mut display, 400).unwrap();
+        assert!(back.alpha > 0.0);
+        assert!(back.romanized.is_none(), "the sample has no readings");
+    }
+
+    #[test]
+    fn rise_springs_back_and_sung_words_hop_once() {
+        assert_eq!(spring_rise(0, 0.0, 4.0), 0.0);
+        assert_eq!(spring_rise(1, 0.0, 4.0), 4.0);
+        assert!(spring_rise(1, 0.15, 4.0) < 0.0, "it overshoots");
+        assert!(spring_rise(1, 0.6, 4.0).abs() < 0.01, "and settles");
+        assert_eq!(word_pop(-0.1), 0.0);
+        assert!((word_pop(0.15) - 1.6).abs() < 1e-4);
+        assert_eq!(word_pop(0.4), 0.0);
     }
 
     #[test]

@@ -70,6 +70,8 @@ impl Track {
 pub struct Line {
     pub start: f64,
     pub text: String,
+    /// The line in Latin letters (NetEase's romanization), or empty.
+    pub romanized: String,
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -358,6 +360,7 @@ pub fn parse_lrc(text: &str) -> Vec<Line> {
             lines.push(Line {
                 start,
                 text: text.clone(),
+                romanized: String::new(),
             });
         }
     }
@@ -421,7 +424,13 @@ fn fetch(track: &Track) -> Option<Vec<Line>> {
             get = get.query("duration", &format!("{}", track.duration.round() as i64));
         }
         if let Some(lines) = get_json(get).as_ref().and_then(synced) {
-            return Some(lines);
+            return Some(with_readings(
+                &agent,
+                lines,
+                &title,
+                &artist,
+                track.duration,
+            ));
         }
     }
     let search = agent
@@ -432,14 +441,78 @@ fn fetch(track: &Track) -> Option<Vec<Line>> {
             .iter()
             .filter(|v| near(v.get("duration").and_then(serde_json::Value::as_f64)))
             .find_map(synced);
-        if pick.is_some() {
-            return pick;
+        if let Some(lines) = pick {
+            return Some(with_readings(
+                &agent,
+                lines,
+                &title,
+                &artist,
+                track.duration,
+            ));
         }
     }
-    netease(&agent, &title, &artist, track.duration)
+    netease(&agent, &title, &artist, track.duration).map(|(mut lines, readings)| {
+        add_readings(&mut lines, &readings);
+        lines
+    })
 }
 
-fn netease(agent: &ureq::Agent, title: &str, artist: &str, duration: f64) -> Option<Vec<Line>> {
+/// Mostly non-Latin letters (Korean, Japanese, Chinese, Cyrillic…): worth
+/// asking NetEase for a reading.
+pub fn needs_readings(lines: &[Line]) -> bool {
+    let (mut letters, mut other) = (0usize, 0usize);
+    for c in lines.iter().flat_map(|l| l.text.chars()) {
+        if c.is_alphabetic() {
+            letters += 1;
+            // Latin, with its accents, stops at U+024F.
+            if u32::from(c) > 0x24F {
+                other += 1;
+            }
+        }
+    }
+    letters > 0 && other * 10 > letters * 3
+}
+
+fn with_readings(
+    agent: &ureq::Agent,
+    mut lines: Vec<Line>,
+    title: &str,
+    artist: &str,
+    duration: f64,
+) -> Vec<Line> {
+    if needs_readings(&lines)
+        && let Some((_, readings)) = netease(agent, title, artist, duration)
+    {
+        add_readings(&mut lines, &readings);
+    }
+    lines
+}
+
+/// Each sung line takes the reading stamped nearest it, within 0.6 s
+/// (the two sources' timings differ a little).
+pub fn add_readings(lines: &mut [Line], readings: &[Line]) {
+    for line in lines.iter_mut().filter(|l| !l.text.is_empty()) {
+        let nearest = readings
+            .iter()
+            .filter(|r| !r.text.is_empty() && (r.start - line.start).abs() < 0.6)
+            .min_by(|a, b| {
+                (a.start - line.start)
+                    .abs()
+                    .total_cmp(&(b.start - line.start).abs())
+            });
+        if let Some(reading) = nearest {
+            line.romanized = reading.text.clone();
+        }
+    }
+}
+
+/// NetEase's synced lyric and its romanization (empty when it has none).
+fn netease(
+    agent: &ureq::Agent,
+    title: &str,
+    artist: &str,
+    duration: f64,
+) -> Option<(Vec<Line>, Vec<Line>)> {
     let search = agent
         .get("https://music.163.com/api/search/get")
         .set("Referer", "https://music.163.com/")
@@ -459,14 +532,15 @@ fn netease(agent: &ureq::Agent, title: &str, artist: &str, duration: f64) -> Opt
         let Some(id) = song.get("id").and_then(serde_json::Value::as_i64) else {
             continue;
         };
-        let url = format!("https://music.163.com/api/song/lyric?id={id}&lv=1");
+        let url = format!("https://music.163.com/api/song/lyric?id={id}&lv=1&rv=-1");
         let lyric = get_json(agent.get(&url).set("Referer", "https://music.163.com/"));
-        let lines = lyric
-            .as_ref()
-            .and_then(|v| v.get("lrc")?.get("lyric")?.as_str().map(parse_lrc))
-            .filter(|l| l.len() > 3);
-        if lines.is_some() {
-            return lines;
+        let part = |key: &str| {
+            lyric
+                .as_ref()
+                .and_then(|v| v.get(key)?.get("lyric")?.as_str().map(parse_lrc))
+        };
+        if let Some(lines) = part("lrc").filter(|l| l.len() > 3) {
+            return Some((lines, part("romalrc").unwrap_or_default()));
         }
     }
     None
@@ -527,5 +601,20 @@ mod tests {
         assert_eq!(line_at(&lines, 3.0), None);
         assert_eq!(line_at(&lines, 10.0), Some(1));
         assert_eq!(line_at(&lines, 99.0), Some(3));
+    }
+
+    #[test]
+    fn readings_attach_to_the_nearest_line_and_only_non_latin_songs_ask() {
+        let mut lines = parse_lrc("[00:01.00]사랑해\n[00:04.00]\n[00:06.00]너만\n");
+        assert!(needs_readings(&lines));
+        assert!(!needs_readings(&parse_lrc("[00:01.00]Canción de amor\n")));
+        let readings = parse_lrc("[00:01.30]saranghae\n[00:04.00]gap\n[00:09.00]neoman\n");
+        add_readings(&mut lines, &readings);
+        let got: Vec<&str> = lines.iter().map(|l| l.romanized.as_str()).collect();
+        assert_eq!(
+            got,
+            ["saranghae", "", ""],
+            "the gap stays bare, 3 s is too far"
+        );
     }
 }

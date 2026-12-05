@@ -156,6 +156,8 @@ struct App {
     music: Option<now_playing::Player>,
     lyric_display: lyrics::Display,
     lyric_view: Option<lyrics::View>,
+    /// The Hide Lyrics key's toggle.
+    lyrics_hidden: bool,
     fight: (Option<std::time::Instant>, u32, f32),
     /// `--smoke-lyrics`: a sample song instead of the Mac's.
     smoke_lyrics: Option<std::time::Instant>,
@@ -767,6 +769,9 @@ impl App {
                     && matches!(key, KeyCode::ControlRight | KeyCode::AltLeft));
             if toggles.toggle_sprint && sprint {
                 self.sprint_latched = !self.sprint_latched;
+            }
+            if binds.is(Bind::Lyrics, key) && !screen && self.settings.lyrics.style != 0 {
+                self.lyrics_hidden = !self.lyrics_hidden;
             }
         }
         if pressed {
@@ -1877,6 +1882,9 @@ impl ApplicationHandler for App {
                             None => self.music.as_ref().and_then(now_playing::Player::now),
                         };
                         let yaw = pose.as_ref().map_or(0.0, |(look, ..)| look.yaw);
+                        // Hypixel's lobbies run in Adventure mode; games don't.
+                        let in_game = options.lobbies_only && snapshot.game_mode != 2;
+                        self.lyric_display.set_hidden(self.lyrics_hidden || in_game);
                         self.lyric_view = song.and_then(|song| {
                             self.lyric_display.view(&song, options, yaw, fight, at)
                         });
@@ -3168,6 +3176,7 @@ fn main() -> Result<(), Box<dyn Error>> {
         music: None,
         lyric_display: lyrics::Display::default(),
         lyric_view: None,
+        lyrics_hidden: false,
         fight: (None, 0, 0.0),
         smoke_lyrics: options.smoke_lyrics.map(|_| std::time::Instant::now()),
         connection: {

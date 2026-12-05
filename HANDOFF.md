@@ -4763,3 +4763,32 @@ median -3.16%, CPU p99 median -1.34%. BENCH_REGRESSION=0. The menu is closed on 
 
 Still to do for the poster menu: Layout / Appearance / Behavior sub-tabs, the knob squash,
 hover ring, equaliser and spinner frames, and the poster style for Edit HUD's buttons.
+
+## 148. Lyrics: hide key, Lobbies Only, romanized line, spring and word motion
+
+Previous commit: 36dbc4a3ef.
+
+- Hide Lyrics: a new binding in Controls (Bob Client category, default L) toggles the lyrics
+  in game; they fade out over a quarter second and back in. Typing in chat or a screen
+  doesn't trigger it.
+- Lobbies Only (Music settings): lyrics show only in Adventure mode, which Hypixel's lobbies
+  use, and fade out once a game starts. It reads only your own game mode.
+- Romanized Line (on by default): for songs that are mostly non-Latin letters (Korean,
+  Japanese, Chinese, Cyrillic), the lyrics thread also asks NetEase for its romanization
+  (`romalrc`) and pairs each reading with the line stamped nearest it (within 0.6 s). The
+  reading sits under the line on the card and the subtitle; the row is reserved for the whole
+  song so lines don't jump. NetEase's `tlyric` translations are Chinese, so they aren't used.
+- Motion: Rise is now a damped spring (overshoots a touch, settles in about half a second) and
+  karaoke words hop 1.6 px once as they light.
+- Tests: hiding fades then gives nothing and comes back; the spring settles and words hop once;
+  readings attach to the nearest line and only non-Latin songs ask; the Lyrics row and poster
+  now carry eleven settings.
+- Capture, inspected: Subtitle style with the sample song, layout unchanged.
+
+Gate: 297 client tests with VANILLA_189_REFERENCE_GATE_PASS, trace tests, Python tests, strict
+Clippy in default and alloc-count modes, formatting, layers, public tree, added-line privacy,
+ARM64 release build, WATCHDOG_PASS.
+
+Benchmarks: three alternating release pairs against 36dbc4a3ef with the Bobtrench engine
+paused (resumed after): lobby frame p50 median +0.70%, CPU p99 median -0.23%; flyover frame p50
+median -1.52%, CPU p99 median -5.50%. BENCH_REGRESSION=0. Lyrics are off on the bench path.

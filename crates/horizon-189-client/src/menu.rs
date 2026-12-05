@@ -58,6 +58,8 @@ pub enum Entry {
     LyricsNext,
     LyricsKaraoke,
     SongNote,
+    LyricsRomanize,
+    LyricsLobbies,
     MaxFps,
     Mode(GameMode),
 }
@@ -113,6 +115,8 @@ fn entries() -> Vec<Entry> {
         Entry::LyricsNext,
         Entry::LyricsKaraoke,
         Entry::SongNote,
+        Entry::LyricsRomanize,
+        Entry::LyricsLobbies,
         Entry::ChatTimestamps,
         Entry::CompactChat,
         Entry::NickHider,
@@ -240,6 +244,8 @@ impl Entry {
             Self::LyricsNext => "lyrics_next",
             Self::LyricsKaraoke => "lyrics_karaoke",
             Self::SongNote => "song_note",
+            Self::LyricsRomanize => "lyrics_romanize",
+            Self::LyricsLobbies => "lyrics_lobbies",
             Self::MaxFps => "max_fps",
             Self::GlintColor => "glint_color",
             Self::Mode(mode) => mode.key(),
@@ -291,6 +297,8 @@ impl Entry {
             Entry::LyricsNext => "Next Lyric Line",
             Entry::LyricsKaraoke => "Karaoke Fill",
             Entry::SongNote => "Song Note",
+            Entry::LyricsRomanize => "Romanized Line",
+            Entry::LyricsLobbies => "Lobbies Only",
             Entry::MaxFps => "Max FPS",
             Entry::GlintColor => "Glint Color",
             Entry::Mode(mode) => mode.title(),
@@ -339,7 +347,9 @@ impl Entry {
             | Entry::LyricsSync
             | Entry::LyricsNext
             | Entry::LyricsKaraoke
-            | Entry::SongNote => Category::Music,
+            | Entry::SongNote
+            | Entry::LyricsRomanize
+            | Entry::LyricsLobbies => Category::Music,
             Entry::FpsLimit | Entry::MaxFps | Entry::MetalHud | Entry::KeepChunks => {
                 Category::Performance
             }
@@ -388,6 +398,8 @@ impl Entry {
             Entry::LyricsNext => "The line after, fainter",
             Entry::LyricsKaraoke => "Words light up as sung",
             Entry::SongNote => "Title when a song starts",
+            Entry::LyricsRomanize => "Latin letters under K-pop, J-pop",
+            Entry::LyricsLobbies => "Hidden once a game starts",
             Entry::MaxFps => "Unlimited frames, CPU and GPU overlap",
             Entry::NoHurtCam => "No camera shake on damage",
             _ => self.category().title(),
@@ -420,6 +432,8 @@ impl Entry {
             Entry::LyricsNext => settings.lyrics.next_line,
             Entry::LyricsKaraoke => settings.lyrics.karaoke,
             Entry::SongNote => settings.lyrics.toast,
+            Entry::LyricsRomanize => settings.lyrics.romanize,
+            Entry::LyricsLobbies => settings.lyrics.lobbies_only,
             Entry::MaxFps => settings.video.max_fps,
             Entry::ChatTimestamps => settings.chat.timestamps,
             Entry::CompactChat => settings.chat.compact,
@@ -612,7 +626,9 @@ impl Entry {
             | Entry::LyricsSync
             | Entry::LyricsNext
             | Entry::LyricsKaraoke
-            | Entry::SongNote => crate::lyrics::cycle(&mut settings.lyrics, self.id()),
+            | Entry::SongNote
+            | Entry::LyricsRomanize
+            | Entry::LyricsLobbies => crate::lyrics::cycle(&mut settings.lyrics, self.id()),
             Entry::BridgeTrainer => {
                 t.bridge_trainer = (t.bridge_trainer + 1) % crate::bridge::MODES.len() as u8;
             }
@@ -948,6 +964,8 @@ fn module_art(entry: Entry, settings: &Settings) -> crate::art::Image {
         | Entry::LyricsNext
         | Entry::LyricsKaraoke
         | Entry::SongNote
+        | Entry::LyricsRomanize
+        | Entry::LyricsLobbies
         | Entry::Hud(HudKind::Lyrics) => Module::ChatTimestamps,
         Entry::BridgeTrainer | Entry::BridgePace | Entry::Hud(HudKind::Bridge) => Module::BridgeHud,
         Entry::MaxFps => Module::FrameLimit,
@@ -2312,7 +2330,7 @@ mod tests {
         let (body, _, action) = card_controls(card(&g, Entry::Lyrics), true);
         assert_eq!(menu.click(layout, centre(body), &mut settings), Click::Back);
         let g = menu.geometry(layout, &settings);
-        assert_eq!(g.cards.len(), 10, "the row and its nine settings");
+        assert_eq!(g.cards.len(), 12, "the row and its eleven settings");
         assert!(g.cards.iter().all(|(e, _)| e.category() == Category::Music));
         // The pill steps the style without collapsing the row.
         assert_eq!(

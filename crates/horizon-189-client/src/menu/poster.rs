@@ -159,6 +159,8 @@ fn icon_index(entry: Entry) -> u32 {
         Entry::LyricsNext => 55,
         Entry::LyricsKaraoke => 56,
         Entry::SongNote => 57,
+        Entry::LyricsRomanize => 50,
+        Entry::LyricsLobbies => 48,
         Entry::FpsLimit => 58,
         Entry::MaxFps => 59,
         Entry::MetalHud => 60,
@@ -1386,7 +1388,7 @@ mod tests {
         let s = scene(&menu, layout, &settings);
         assert_eq!(s.count, 1, "one poster: Lyrics");
         let sheet = s.sheet.expect("its sheet");
-        assert_eq!(sheet.rows.len(), 10);
+        assert_eq!(sheet.rows.len(), 12);
         // Its style steps forward from Off.
         let Control::Stepper(_, _, forward) = sheet.rows[0].control else {
             panic!("a stepper for the style");

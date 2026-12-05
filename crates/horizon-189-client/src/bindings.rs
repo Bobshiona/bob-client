@@ -22,10 +22,11 @@ pub enum Bind {
     Screenshot,
     Perspective,
     Zoom,
+    Lyrics,
 }
 
 /// Every binding in the Controls list's order.
-pub const ALL: [Bind; 24] = [
+pub const ALL: [Bind; 25] = [
     Bind::Forward,
     Bind::Left,
     Bind::Back,
@@ -50,6 +51,7 @@ pub const ALL: [Bind; 24] = [
     Bind::Screenshot,
     Bind::Perspective,
     Bind::Zoom,
+    Bind::Lyrics,
 ];
 
 pub fn listed() -> &'static [Bind] {
@@ -75,6 +77,7 @@ impl Bind {
             Bind::Screenshot => 21,
             Bind::Perspective => 22,
             Bind::Zoom => 23,
+            Bind::Lyrics => 24,
         }
     }
 
@@ -97,6 +100,7 @@ impl Bind {
             Bind::Screenshot => "key.screenshot".into(),
             Bind::Perspective => "key.togglePerspective".into(),
             Bind::Zoom => "Zoom".into(),
+            Bind::Lyrics => "Hide Lyrics".into(),
         }
     }
 
@@ -113,7 +117,7 @@ impl Bind {
             Bind::Drop | Bind::Inventory | Bind::Hotbar(_) => "key.categories.inventory",
             Bind::Chat | Bind::PlayerList | Bind::Command => "key.categories.multiplayer",
             Bind::Screenshot | Bind::Perspective => "key.categories.misc",
-            Bind::Zoom => "Bob Client",
+            Bind::Zoom | Bind::Lyrics => "Bob Client",
         }
     }
 
@@ -136,6 +140,7 @@ impl Bind {
             Bind::Screenshot => KeyCode::F2,
             Bind::Perspective => KeyCode::F5,
             Bind::Zoom => KeyCode::KeyC,
+            Bind::Lyrics => KeyCode::KeyL,
         }
     }
 }
@@ -253,7 +258,7 @@ pub fn parse(name: &str) -> Option<KeyCode> {
 
 /// The bound keys, by `Bind::index`.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub struct Bindings([KeyCode; 24]);
+pub struct Bindings([KeyCode; 25]);
 
 impl Default for Bindings {
     fn default() -> Self {
