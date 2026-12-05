@@ -108,15 +108,26 @@ fn noise(x: i32, z: i32, salt: u32) -> f32 {
     (h & 0xFFFF) as f32 / 65535.0
 }
 
-/// The scene's island. Overworld: grass over dirt over a stone underside that
-/// tapers to a point, a few flowers, and a small oak behind the player.
-/// Nether: netherrack with quartz below, glowstone, soul sand with wart, a
-/// sunken lava pool and a ruined nether-brick wall. End: end stone, an
-/// obsidian pillar, the dragon egg on a pedestal and purple glass stalks.
+/// The scene's island and the archipelago behind it. Every block sits in
+/// the four columns round the origin and is meshed once, so the launcher
+/// draws a little more terrain but does no more work per frame. The
+/// cameras all sit in front of the player (positive x, within ten blocks
+/// and a few blocks up), so tall features and the floating islets stand
+/// behind and below them, where every page sees them as backdrop.
+///
+/// Overworld: grass over a deep, tapering underside flecked with ore and
+/// hung with vines; a pond spilling over the edge as a waterfall; a big oak
+/// with mushrooms; flowers of every kind; a mossy ruin; three islets (a
+/// birch grove, a pumpkin patch, a ruined pillar) and drifting rocks.
+/// Nether: netherrack with quartz, glowstone growing above and hanging
+/// below, soul sand and wart, a lavafall, a broken nether-brick bridge out
+/// to an islet, drifting netherrack. End: end stone islets ringed by
+/// obsidian spikes of different heights with purple crystal crowns, and the
+/// dragon egg on its pedestal.
 pub fn world(scene: Scene) -> World {
     let mut world = World::default();
-    for x in -1..=0 {
-        for z in -1..=0 {
+    for x in -2..=1 {
+        for z in -2..=1 {
             world.apply(ColumnUpdate::Data {
                 x,
                 z,
@@ -128,35 +139,26 @@ pub fn world(scene: Scene) -> World {
             });
         }
     }
-    let r = RADIUS as i32 + 1;
-    for x in -r..=r {
-        for z in -r..=r {
-            let edge = RADIUS - 0.8 + noise(x, z, 1) * 1.2;
-            let d = ((x * x + z * z) as f32).sqrt();
-            if d > edge {
-                continue;
-            }
-            let depth = ((edge - d) * 1.4 + noise(x, z, 2) * 2.0) as i32 + 1;
-            for y in TOP - depth..=TOP {
-                let fleck = noise(x, y, 3) < 0.08;
-                let state = match (scene, TOP - y) {
-                    (Scene::Overworld, 0) => GRASS,
-                    (Scene::Overworld, 1 | 2) => DIRT,
-                    (Scene::Overworld, _) if fleck => GRAVEL,
-                    (Scene::Overworld, _) => STONE,
-                    (Scene::Nether, depth) if depth > 1 && fleck => QUARTZ_ORE,
-                    (Scene::Nether, _) => NETHERRACK,
-                    (Scene::End, _) => END_STONE,
-                };
-                world.set_block(x, y, z, state);
-            }
-            // Flowers and grass, kept off the player's spot.
-            let roll = noise(x, z, 4);
-            if scene == Scene::Overworld && x * x + z * z > 4 && d < edge - 0.6 {
+    island(&mut world, scene, [0, TOP, 0], RADIUS, 1.9, 1);
+    // Flowers and grass on the main island, kept off the player's spot.
+    if scene == Scene::Overworld {
+        let r = RADIUS as i32;
+        for x in -r..=r {
+            for z in -r..=r {
+                if x * x + z * z <= 4 || x * x + z * z > (r - 1) * (r - 1) {
+                    continue;
+                }
+                if world.block(x, TOP, z).unwrap_or_default() != GRASS
+                    || world.block(x, TOP + 1, z).unwrap_or_default() != AIR
+                {
+                    continue;
+                }
+                let roll = noise(x, z, 4);
                 let plant = match roll {
-                    r if r < 0.07 => Some(POPPY),
-                    r if r < 0.12 => Some(DANDELION),
-                    r if r < 0.20 => Some(TALL_GRASS),
+                    r if r < 0.05 => Some(POPPY),
+                    r if r < 0.08 => Some(DANDELION),
+                    r if r < 0.11 => Some(block(38, 1 + (noise(z, x, 9) * 8.0) as u16)),
+                    r if r < 0.22 => Some(TALL_GRASS),
                     _ => None,
                 };
                 if let Some(plant) = plant {
@@ -166,14 +168,258 @@ pub fn world(scene: Scene) -> World {
         }
     }
     match scene {
-        Scene::Overworld => oak(&mut world),
+        Scene::Overworld => overworld(&mut world),
         Scene::Nether => nether(&mut world),
         Scene::End => end(&mut world),
     }
     world
 }
 
-/// The Nether's features, all clear of the player's spot at the centre.
+const AIR: BlockState = block(0, 0);
+const WATER: BlockState = block(9, 0);
+/// Flowing water and lava falling straight down (`BlockLiquid` level 8).
+const WATER_FALL: BlockState = block(8, 8);
+const LAVA_FALL: BlockState = block(10, 8);
+const BIRCH_LOG: BlockState = block(17, 2);
+const BIRCH_LEAVES: BlockState = block(18, 2);
+const MOSSY_COBBLE: BlockState = block(48, 0);
+const STONE_BRICK: BlockState = block(98, 0);
+const MOSSY_BRICK: BlockState = block(98, 1);
+const CRACKED_BRICK: BlockState = block(98, 2);
+const PUMPKIN: BlockState = block(86, 0);
+const BROWN_MUSHROOM: BlockState = block(39, 0);
+const RED_MUSHROOM: BlockState = block(40, 0);
+const SUGAR_CANE: BlockState = block(83, 0);
+const ORES: [BlockState; 5] = [
+    block(16, 0),
+    block(15, 0),
+    block(16, 0),
+    block(14, 0),
+    block(56, 0),
+];
+
+/// One island: a noisy disc of top blocks over a body that tapers to a point
+/// below, `taper` blocks deep per block in from the edge.
+fn island(
+    world: &mut World,
+    scene: Scene,
+    [cx, top, cz]: [i32; 3],
+    radius: f32,
+    taper: f32,
+    salt: u32,
+) {
+    let r = radius as i32 + 1;
+    for dx in -r..=r {
+        for dz in -r..=r {
+            let (x, z) = (cx + dx, cz + dz);
+            if !(-32..32).contains(&x) || !(-32..32).contains(&z) {
+                continue;
+            }
+            let edge = radius - 0.8 + noise(x, z, salt) * 1.2;
+            let d = ((dx * dx + dz * dz) as f32).sqrt();
+            if d > edge {
+                continue;
+            }
+            let depth = ((edge - d) * taper + noise(x, z, salt + 1) * 2.0) as i32 + 1;
+            for y in top - depth..=top {
+                let fleck = noise(x * 7 + y, z * 3 - y, salt + 2);
+                let state = match (scene, top - y) {
+                    (Scene::Overworld, 0) => GRASS,
+                    (Scene::Overworld, 1 | 2) => DIRT,
+                    (Scene::Overworld, _) if fleck < 0.035 => {
+                        ORES[(fleck * 1000.0) as usize % ORES.len()]
+                    }
+                    (Scene::Overworld, _) if fleck < 0.10 => GRAVEL,
+                    (Scene::Overworld, _) => STONE,
+                    (Scene::Nether, depth) if depth > 1 && fleck < 0.09 => QUARTZ_ORE,
+                    (Scene::Nether, _) => NETHERRACK,
+                    (Scene::End, _) => END_STONE,
+                };
+                world.set_block(x, y, z, state);
+            }
+        }
+    }
+}
+
+/// A few blocks drifting on their own: `(x, y, z, size)` clusters.
+fn rocks(world: &mut World, top: BlockState, body: BlockState, at: &[(i32, i32, i32, i32)]) {
+    for &(x, y, z, size) in at {
+        world.set_block(x, y, z, top);
+        if size > 1 {
+            world.set_block(x, y - 1, z, body);
+            world.set_block(x + 1, y - 1, z, body);
+        }
+        if size > 2 {
+            world.set_block(x, y - 2, z, body);
+            world.set_block(x, y - 1, z + 1, body);
+        }
+    }
+}
+
+/// An oak or birch: a trunk `height` tall and a rounded crown.
+fn tree(
+    world: &mut World,
+    [tx, ty, tz]: [i32; 3],
+    height: i32,
+    log: BlockState,
+    leaves: BlockState,
+) {
+    for y in ty..ty + height {
+        world.set_block(tx, y, tz, log);
+    }
+    let crown = ty + height - 3;
+    for y in crown..=ty + height {
+        let reach: i32 = if y >= ty + height - 1 { 1 } else { 2 };
+        for dx in -reach..=reach {
+            for dz in -reach..=reach {
+                let corner = dx.abs() == reach && dz.abs() == reach;
+                if corner && (y == ty + height || noise(tx + dx, tz + dz, y as u32) < 0.5) {
+                    continue;
+                }
+                if (dx, dz) != (0, 0) || y >= ty + height {
+                    world.set_block(tx + dx, y, tz + dz, leaves);
+                }
+            }
+        }
+    }
+}
+
+/// Vines down the outside of the main island's underside, on the far side.
+fn vines(world: &mut World) {
+    for (x, z, facing) in [
+        (-7, 0, 8u16),
+        (-7, 2, 8),
+        (-6, -4, 8),
+        (-3, -7, 1),
+        (0, -7, 1),
+        (2, -7, 1),
+    ] {
+        let mut y = TOP - 1;
+        let length = 3 + (noise(x, z, 21) * 4.0) as i32;
+        while y > TOP - 1 - length {
+            if world.block(x, y, z).unwrap_or_default() != AIR {
+                break;
+            }
+            world.set_block(x, y, z, block(106, facing));
+            y -= 1;
+        }
+    }
+}
+
+/// The Overworld's features, all clear of the player and the cameras.
+fn overworld(world: &mut World) {
+    // A big oak behind the player, mushrooms in its shade.
+    tree(world, [-3, TOP + 1, -3], 6, LOG, LEAVES);
+    world.set_block(-2, TOP + 1, -4, BROWN_MUSHROOM);
+    world.set_block(-4, TOP + 1, -2, RED_MUSHROOM);
+    // A pond that spills over the far edge as a waterfall.
+    for (x, z) in [(-4, 1), (-5, 1), (-4, 2), (-5, 2), (-5, 0)] {
+        world.set_block(x, TOP + 1, z, AIR);
+        world.set_block(x, TOP, z, WATER);
+    }
+    world.set_block(-6, TOP + 1, -2, SUGAR_CANE);
+    world.set_block(-6, TOP + 2, -2, SUGAR_CANE);
+    for x in -7..=-6 {
+        for z in 1..=2 {
+            world.set_block(x, TOP, z, if x == -6 { WATER } else { WATER_FALL });
+        }
+    }
+    for y in TOP - 16..TOP {
+        for z in 1..=2 {
+            if world.block(-7, y, z).unwrap_or_default() == AIR {
+                world.set_block(-7, y, z, WATER_FALL);
+            }
+        }
+    }
+    vines(world);
+    // Islets where each page's camera sees them in the open part of its
+    // frame (worked out from `Shot::camera`): a great island with a
+    // waterfall, an oak and a ruin high up for Home; a pumpkin patch low
+    // for Servers; birch groves for Mods and Settings; a ruined tower for
+    // News; rocks drifting between.
+    let [gx, gy, gz] = GREAT;
+    island(world, Scene::Overworld, GREAT, 4.6, 2.0, 30);
+    tree(world, [gx - 1, gy + 1, gz - 1], 7, LOG, LEAVES);
+    for (dx, dz, h) in [(2, -2, 4), (1, 2, 2), (3, 0, 3)] {
+        for y in gy + 1..gy + 1 + h {
+            let state = if noise(gx + dx, y, 7) < 0.4 {
+                MOSSY_BRICK
+            } else {
+                STONE_BRICK
+            };
+            world.set_block(gx + dx, y, gz + dz, state);
+        }
+    }
+    world.set_block(gx - 2, gy + 1, gz + 2, block(38, 2));
+    world.set_block(gx, gy + 1, gz + 2, POPPY);
+    world.set_block(gx - 3, gy + 1, gz, DANDELION);
+    // Its waterfall pours off the side the cameras face.
+    for dz in 0..=1 {
+        world.set_block(gx + 3, gy, gz + dz, WATER);
+        world.set_block(gx + 3, gy + 1, gz + dz, AIR);
+        for y in gy - 20..=gy {
+            if world.block(gx + 4, y, gz + dz).unwrap_or_default() == AIR {
+                world.set_block(gx + 4, y, gz + dz, WATER_FALL);
+            }
+        }
+    }
+    let [sx, sy, sz] = SERVERS;
+    island(world, Scene::Overworld, SERVERS, 2.8, 1.6, 40);
+    for (dx, dz) in [(0, 0), (1, 1), (-1, -1)] {
+        world.set_block(sx + dx, sy + 1, sz + dz, PUMPKIN);
+    }
+    world.set_block(sx + 1, sy + 1, sz - 1, TALL_GRASS);
+    let [mx, my, mz] = MODS;
+    island(world, Scene::Overworld, MODS, 2.8, 1.6, 45);
+    tree(world, [mx, my + 1, mz], 5, BIRCH_LOG, BIRCH_LEAVES);
+    world.set_block(mx + 1, my + 1, mz + 2, DANDELION);
+    let [tx, ty, tz] = SETTINGS;
+    island(world, Scene::Overworld, SETTINGS, 3.0, 1.6, 50);
+    tree(world, [tx, ty + 1, tz], 5, BIRCH_LOG, BIRCH_LEAVES);
+    world.set_block(tx + 2, ty + 1, tz - 1, block(38, 3));
+    world.set_block(tx - 2, ty + 1, tz + 1, POPPY);
+    let [nx, ny, nz] = NEWS;
+    island(world, Scene::Overworld, NEWS, 2.8, 1.7, 60);
+    for y in ny + 1..=ny + 10 {
+        let height = y - ny - 1;
+        for (dx, dz) in [(0, 0), (1, 0), (0, 1), (1, 1)] {
+            // The tower crumbles: fewer of its four corners near the top.
+            if height > 6 && noise(dx, dz, y as u32) < (height - 6) as f32 * 0.22 {
+                continue;
+            }
+            let state = match noise(nx + dx, y, (nz + dz) as u32) {
+                n if n < 0.35 => MOSSY_BRICK,
+                n if n < 0.5 => CRACKED_BRICK,
+                _ => STONE_BRICK,
+            };
+            world.set_block(nx + dx, y, nz + dz, state);
+        }
+    }
+    world.set_block(nx - 1, ny + 1, nz + 2, MOSSY_COBBLE);
+    rocks(
+        world,
+        GRASS,
+        STONE,
+        &[
+            (-9, TOP + 2, 3, 2),
+            (-15, TOP + 3, -9, 1),
+            (-6, TOP - 4, 7, 3),
+            (-4, TOP + 9, -12, 2),
+            (5, TOP + 7, -14, 1),
+            (-15, TOP + 1, 9, 2),
+            (9, TOP + 9, -8, 1),
+        ],
+    );
+}
+
+/// Islet centres (x, top, z) on the pages' lines of sight.
+const GREAT: [i32; 3] = [-19, TOP + 4, -15];
+const SERVERS: [i32; 3] = [-12, TOP + 7, -9];
+const MODS: [i32; 3] = [-14, TOP + 7, -1];
+const SETTINGS: [i32; 3] = [-12, TOP + 4, 12];
+const NEWS: [i32; 3] = [10, TOP + 1, -12];
+
+/// The Nether's features, all clear of the player and the cameras.
 fn nether(world: &mut World) {
     // Glowstone stacked up behind the player, left.
     for (x, z, h) in [
@@ -188,67 +434,150 @@ fn nether(world: &mut World) {
         }
     }
     // Soul sand set into the ground with wart growing on part of it.
-    for (x, z) in [(-4, 1), (-3, 1), (-4, 2), (-3, 2), (-2, 2), (-3, 3)] {
+    for (x, z) in [
+        (-4, 1),
+        (-3, 1),
+        (-4, 2),
+        (-3, 2),
+        (-2, 2),
+        (-3, 3),
+        (-5, 2),
+    ] {
         world.set_block(x, TOP, z, SOUL_SAND);
         if (x + z) % 2 == 0 {
             world.set_block(x, TOP + 1, z, NETHER_WART);
         }
     }
-    // A lava pool one block down, rimmed by the netherrack around it.
-    for (x, z) in [(2, 2), (3, 2), (2, 3), (3, 3)] {
+    // A lava pool one block down that spills off the far edge.
+    for (x, z) in [(-5, -1), (-6, -1), (-5, 0), (-6, 0)] {
         world.set_block(x, TOP, z, LAVA);
         world.set_block(x, TOP - 1, z, NETHERRACK);
     }
-    // A ruined nether-brick wall with fence posts.
-    for (x, h) in [(1, 2), (2, 3), (3, 3), (4, 1)] {
-        for y in TOP + 1..=TOP + h {
-            world.set_block(x, y, -4, NETHER_BRICK);
-        }
-    }
-    world.set_block(1, TOP + 3, -4, NETHER_BRICK_FENCE);
-    world.set_block(4, TOP + 2, -4, NETHER_BRICK_FENCE);
-    world.set_block(3, TOP + 1, -3, NETHER_BRICK);
-}
-
-/// The End's features, all clear of the player's spot at the centre.
-fn end(world: &mut World) {
-    for y in TOP + 1..=TOP + 5 {
-        world.set_block(-3, y, -3, OBSIDIAN);
-    }
-    world.set_block(-3, TOP + 1, -2, OBSIDIAN);
-    // The egg on its pedestal.
-    world.set_block(3, TOP + 1, -2, OBSIDIAN);
-    world.set_block(3, TOP + 2, -2, DRAGON_EGG);
-    // Chorus-like stalks: purple glass with a side branch, behind and beside
-    // the player, off every page's line of sight to them.
-    for (x, z, h) in [(-4, 1, 3), (4, -1, 2), (-1, -4, 2)] {
-        for y in TOP + 1..=TOP + h {
-            world.set_block(x, y, z, PURPLE_GLASS);
-        }
-        world.set_block(x + 1, TOP + h, z, PURPLE_GLASS);
-    }
-}
-
-/// The Overworld's small oak behind the player.
-fn oak(world: &mut World) {
-    let (tx, tz) = (-3, -3);
-    for y in TOP + 1..=TOP + 4 {
-        world.set_block(tx, y, tz, LOG);
-    }
-    for y in TOP + 3..=TOP + 6 {
-        let reach: i32 = if y >= TOP + 5 { 1 } else { 2 };
-        for dx in -reach..=reach {
-            for dz in -reach..=reach {
-                let corner = dx.abs() == reach && dz.abs() == reach;
-                if corner && (y == TOP + 6 || noise(dx, dz, y as u32) < 0.5) {
-                    continue;
-                }
-                if (dx, dz) != (0, 0) || y > TOP + 4 {
-                    world.set_block(tx + dx, y, tz + dz, LEAVES);
-                }
+    for y in TOP - 14..=TOP {
+        for z in -1..=0 {
+            if world.block(-7, y, z).unwrap_or_default() == AIR {
+                world.set_block(-7, y, z, LAVA_FALL);
             }
         }
     }
+    // Glowstone hanging under the island and the islet.
+    for (x, z, len) in [(-2, 1, 3), (1, -2, 2), (-1, -1, 4), (2, 2, 2), (-10, -9, 3)] {
+        let mut y = TOP;
+        while y > TOP - 30 && world.block(x, y, z).unwrap_or_default() != AIR {
+            y -= 1;
+        }
+        for dy in 0..len {
+            world.set_block(x, y - dy, z, GLOWSTONE);
+        }
+    }
+    // Islets at the pages' spots: a fortress fragment on the great one with
+    // a broken bridge reaching toward it, glowstone groves on the others,
+    // and a ruined nether-brick tower for News.
+    island(world, Scene::Nether, GREAT, 3.8, 1.8, 60);
+    for (x, h) in [(-13, 5), (-12, 3), (-11, 4), (-10, 2)] {
+        for y in GREAT[1] + 1..=GREAT[1] + h {
+            world.set_block(GREAT[0] + x + 12, y, GREAT[2] - 1, NETHER_BRICK);
+        }
+    }
+    world.set_block(GREAT[0] - 1, GREAT[1] + 6, GREAT[2] - 1, NETHER_BRICK_FENCE);
+    world.set_block(GREAT[0] + 1, GREAT[1] + 5, GREAT[2] - 1, NETHER_BRICK_FENCE);
+    for step in 0..5 {
+        if step == 3 {
+            continue;
+        }
+        let (x, z) = (GREAT[0] + 4 + step, GREAT[2] + 1 + step / 2);
+        world.set_block(x, GREAT[1], z, NETHER_BRICK);
+        if step % 2 == 0 {
+            world.set_block(x, GREAT[1] + 1, z, NETHER_BRICK_FENCE);
+        }
+    }
+    for spot in [SERVERS, MODS, SETTINGS] {
+        island(world, Scene::Nether, spot, 2.8, 1.6, (spot[2] + 100) as u32);
+        for (dx, dz, h) in [(0, 0, 3), (1, 0, 1), (0, 1, 2)] {
+            for y in spot[1] + 1..=spot[1] + h {
+                world.set_block(spot[0] + dx, y, spot[2] + dz, GLOWSTONE);
+            }
+        }
+    }
+    island(world, Scene::Nether, NEWS, 2.8, 1.7, 76);
+    for y in NEWS[1] + 1..=NEWS[1] + 9 {
+        for (dx, dz) in [(0, 0), (1, 0), (0, 1), (1, 1)] {
+            if y > NEWS[1] + 6 && noise(dx, dz, y as u32) < 0.5 {
+                continue;
+            }
+            world.set_block(NEWS[0] + dx, y, NEWS[2] + dz, NETHER_BRICK);
+        }
+    }
+    world.set_block(NEWS[0], NEWS[1] + 10, NEWS[2], NETHER_BRICK_FENCE);
+    for y in GREAT[1] - 20..GREAT[1] {
+        for x in GREAT[0] - 1..=GREAT[0] {
+            if world.block(x, y, GREAT[2] + 4).unwrap_or_default() == AIR {
+                world.set_block(x, y, GREAT[2] + 4, LAVA_FALL);
+            }
+        }
+    }
+    rocks(
+        world,
+        NETHERRACK,
+        NETHERRACK,
+        &[
+            (-14, TOP - 4, 4, 3),
+            (-8, TOP + 7, 2, 1),
+            (-3, TOP + 10, -12, 2),
+            (-15, TOP + 8, -15, 2),
+        ],
+    );
+    world.set_block(-14, TOP - 6, 4, GLOWSTONE);
+}
+
+/// The End's features, all clear of the player and the cameras.
+fn end(world: &mut World) {
+    // The egg on its pedestal, ringed by purple glass.
+    world.set_block(3, TOP + 1, -2, OBSIDIAN);
+    world.set_block(3, TOP + 2, -2, DRAGON_EGG);
+    // A spike on the main island and islets ringed with more, each crowned
+    // by a purple crystal.
+    let spikes: [(i32, i32, i32, i32); 7] = [
+        (-3, TOP, -3, 7),
+        (GREAT[0], GREAT[1] - 4, GREAT[2], 13),
+        (SERVERS[0], SERVERS[1], SERVERS[2], 9),
+        (MODS[0], MODS[1], MODS[2], 11),
+        (SETTINGS[0], SETTINGS[1], SETTINGS[2], 8),
+        (NEWS[0], NEWS[1] - 1, NEWS[2], 14),
+        (-6, TOP + 7, -14, 6),
+    ];
+    for (i, &(x, base, z, h)) in spikes.iter().enumerate() {
+        if i > 0 {
+            island(world, Scene::End, [x, base, z], 2.6, 1.4, 80 + i as u32);
+        }
+        for y in base + 1..=base + h {
+            world.set_block(x, y, z, OBSIDIAN);
+            if h > 8 && y < base + h - 2 {
+                world.set_block(x + 1, y, z, OBSIDIAN);
+                world.set_block(x, y, z + 1, OBSIDIAN);
+                world.set_block(x + 1, y, z + 1, OBSIDIAN);
+            }
+        }
+        world.set_block(x, base + h + 1, z, PURPLE_GLASS);
+        world.set_block(x, base + h + 2, z, PURPLE_GLASS);
+    }
+    // Chorus-like stalks: purple glass with a side branch, behind the player.
+    for (x, z, h) in [(-4, 1, 3), (-1, -4, 2), (-5, -1, 4)] {
+        for y in TOP + 1..=TOP + h {
+            world.set_block(x, y, z, PURPLE_GLASS);
+        }
+        world.set_block(x - 1, TOP + h, z, PURPLE_GLASS);
+    }
+    rocks(
+        world,
+        END_STONE,
+        END_STONE,
+        &[
+            (-8, TOP + 5, 2, 2),
+            (-7, TOP - 5, -8, 3),
+            (1, TOP + 8, -10, 1),
+        ],
+    );
 }
 
 /// The island's meshes, one per column.
@@ -538,7 +867,9 @@ mod tests {
                 }
             );
         }
-        assert_eq!(world(Scene::Nether).block(2, TOP, 2), Some(LAVA));
+        // The lava pool spills off the far edge as a lavafall.
+        assert_eq!(world(Scene::Nether).block(-5, TOP, 0), Some(LAVA));
+        assert_eq!(world(Scene::Nether).block(-7, TOP - 5, 0), Some(LAVA_FALL));
         assert_eq!(world(Scene::End).block(3, TOP + 2, -2), Some(DRAGON_EGG));
     }
 

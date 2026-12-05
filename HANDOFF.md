@@ -4352,3 +4352,39 @@ Benchmarks: three alternating release pairs against f284b312de (cool, idle, inde
 paused): lobby frame p50 median +0.80%, CPU p99 median +2.27%; flyover frame p50 median
 -0.49%, CPU p99 median -1.13%. BENCH_REGRESSION=0. The connection screens are not on the
 bench path.
+
+## 139. Grander launcher islands
+
+Previous commit: f2825fc147.
+
+- The launcher's island scenes are rebuilt. They are still one static mesh per scene, built
+  once, so the cost per frame is the same draw.
+  - The world now spans 4x4 columns (-2..=1 in x and z) instead of 2x2, so islets can sit
+    where the camera actually looks.
+  - Islands are carved by one routine: a rounded top, a tapering rocky underside with ore
+    flecks, and a salt per island so no two look alike.
+  - The islets sit on each page's sightline (Home, Servers, Mods, Settings, News), placed
+    from the camera's projection so the panels and the nav rail don't hide them.
+- Overworld: the main island gets a pond with a waterfall pouring off its west edge, a big
+  oak with vines, sugar cane and ores in the cliff. Around it: a great island with an oak, a
+  mossy ruin and its own waterfall, a pumpkin islet, birch islets and a crumbling
+  stone-brick tower on the News sightline.
+- Nether: a lava pool with a lavafall off the edge, hanging glowstone, a fortress wall with
+  a broken bridge on the great island, glowstone islets, a nether-brick tower and a second
+  lavafall.
+- End: seven obsidian spikes with purple crowns on the islet spots, plus chorus-like stalks
+  and floating rocks.
+- Test change: the Nether lava check now looks at the pool (-5, top, 0) and the lavafall
+  below the edge (-7, top - 5, 0).
+- Captures, inspected: Home, Servers, News, Mods and Settings in the overworld, Home in the
+  Nether and the End. The islets show in the gaps around the panels; the close camera on
+  Home still frames the player more than the scenery, which is the next thing to improve.
+
+Gate: 279 client tests with VANILLA_189_REFERENCE_GATE_PASS, trace tests, Python tests, strict
+Clippy in default and alloc-count modes, formatting, layers, public tree, added-line privacy,
+ARM64 release build, WATCHDOG_PASS packets=234 windows=2.
+
+Benchmarks: three alternating release pairs against f2825fc147: lobby frame p50 median
+-1.33%, CPU p99 median +12.53% (pairs +12.53%, +21.35%, -21.15%: noise, the launcher scene is
+not on the bench path); flyover frame p50 median -1.60%, CPU p99 median +0.41%.
+BENCH_REGRESSION=0.
