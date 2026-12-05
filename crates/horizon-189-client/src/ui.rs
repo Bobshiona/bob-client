@@ -744,6 +744,11 @@ impl<'a> Canvas<'a> {
     /// A PNG (a pack's `pack.png`) drawn into `rect`; `key` names it across
     /// frames. False when it doesn't decode.
     pub fn icon(&mut self, key: u64, png: &[u8], rect: [f32; 4]) -> bool {
+        self.icon_faded(key, png, rect, 1.0)
+    }
+
+    /// `icon` at `opacity`.
+    pub fn icon_faded(&mut self, key: u64, png: &[u8], rect: [f32; 4], opacity: f32) -> bool {
         let found = {
             let mut icons = self.pages.icons.borrow_mut();
             let frame = self.tick;
@@ -784,7 +789,7 @@ impl<'a> Canvas<'a> {
             layer,
             rect,
             [u as f32, v as f32, w as f32, h as f32],
-            [1.0; 4],
+            [1.0, 1.0, 1.0, opacity.clamp(0.0, 1.0)],
         );
         true
     }

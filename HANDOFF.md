@@ -4792,3 +4792,30 @@ ARM64 release build, WATCHDOG_PASS.
 Benchmarks: three alternating release pairs against 36dbc4a3ef with the Bobtrench engine
 paused (resumed after): lobby frame p50 median +0.70%, CPU p99 median -0.23%; flyover frame p50
 median -1.52%, CPU p99 median -5.50%. BENCH_REGRESSION=0. Lyrics are off on the bench path.
+
+## 149. Now Playing card: cover, accent, seek bar
+
+Previous commit: 4f4ba29d3a.
+
+- The Lyrics Card style is now a Now Playing card: the song's cover on the left, title and
+  artist beside it (cut with an ellipsis when too long), the time on the right as
+  "0:42 / 3:37", a 2 px seek bar in a colour taken from the cover, then the line, its reading
+  and the next line.
+- Covers come from the iTunes Search API on the lyrics thread, once per song: the result with
+  the same title near the song's length, as a 64 px PNG. The accent averages the cover's pixels
+  (vivid ones count more) and lifts the brightest channel to 235 so it reads on a dark card.
+  Until the cover arrives the card shows a tinted plate with a note.
+- `Canvas::icon_faded`: icons can fade, so the cover dims with the card in fights.
+- The sample song (captures, HUD editor) has a generated cobalt-to-red cover.
+- Tests: covers pick the same title near the length and tint from their pixels; the view
+  carries the cover, the duration and the clock format.
+- Capture, inspected: the card at the default spot with cover, time, accent bar and lyric.
+
+Gate: 298 client tests with VANILLA_189_REFERENCE_GATE_PASS, trace tests, Python tests, strict
+Clippy in default and alloc-count modes, formatting, layers, public tree, added-line privacy,
+ARM64 release build, WATCHDOG_PASS.
+
+Benchmarks: three alternating release pairs against 4f4ba29d3a with the Bobtrench engine
+paused (resumed after): lobby frame p50 median +0.81%, CPU p99 median -0.11%; flyover frame p50
+median -0.28%, CPU p99 median +1.38%. BENCH_REGRESSION=0. (A first run was void: the Mac went
+offline mid-run.) Lyrics are off on the bench path.

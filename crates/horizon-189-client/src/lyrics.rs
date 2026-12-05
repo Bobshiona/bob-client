@@ -7,7 +7,7 @@ use std::time::Instant;
 
 use serde_json::{Value, json};
 
-use crate::now_playing::{Lyrics, Now, line_at};
+use crate::now_playing::{Art, Lyrics, Now, line_at};
 use crate::sysfont::Weight;
 use crate::ui::Canvas;
 
@@ -195,6 +195,13 @@ pub struct View {
     pub romanized: Option<String>,
     /// The current line's length in seconds.
     pub span: f32,
+    /// The cover and the colour taken from it (the lyric colour's first
+    /// stop until the cover arrives).
+    pub art: Option<std::sync::Arc<Art>>,
+    pub accent: u32,
+    /// Where the song is and how long it runs (0 when unknown), seconds.
+    pub position: f32,
+    pub duration: f32,
     /// Through the current line, 0 to 1.
     pub progress: f32,
     /// Seconds since the line started showing.
@@ -358,6 +365,13 @@ impl Display {
             next,
             romanized,
             span,
+            art: now.art.clone(),
+            accent: now.art.as_ref().map_or_else(
+                || word_color(options.color, 0, 1, seconds),
+                |art| art.accent,
+            ),
+            position: now.position as f32,
+            duration: now.track.duration as f32,
             progress,
             age,
             alpha,
@@ -503,38 +517,66 @@ fn line_width(canvas: &Canvas<'_>, text: &str, size: f32, weight: Weight) -> f32
 
 const LINE: f32 = 8.0;
 
+/// The cover's side on the card.
+const COVER: f32 = 22.0;
+
+fn clock(seconds: f32) -> String {
+    let s = seconds.max(0.0) as u32;
+    format!("{}:{:02}", s / 60, s % 60)
+}
+
+fn times(view: &View) -> String {
+    if view.duration > 0.0 {
+        format!("{} / {}", clock(view.position), clock(view.duration))
+    } else {
+        clock(view.position)
+    }
+}
+
+/// `text` cut to `max` wide, with an ellipsis.
+fn fit(canvas: &Canvas<'_>, text: &str, size: f32, weight: Weight, max: f32) -> String {
+    if canvas.system_width(text, size, weight) <= max {
+        return text.to_owned();
+    }
+    let chars: Vec<char> = text.chars().collect();
+    let cut = |n: usize| chars[..n].iter().collect::<String>().trim_end().to_owned() + "…";
+    let (mut lo, mut hi) = (0, chars.len());
+    while lo < hi {
+        let mid = (lo + hi).div_ceil(2);
+        if canvas.system_width(&cut(mid), size, weight) <= max {
+            lo = mid;
+        } else {
+            hi = mid - 1;
+        }
+    }
+    cut(lo)
+}
+
 /// The Lyrics card's content size at scale 1 (its HUD card scale applies
-/// on top).
+/// on top): the song with its cover and seek bar, then the lines.
 pub fn card_size(canvas: &Canvas<'_>, view: Option<&View>) -> (f32, f32) {
     let Some(view) = view else {
         return (150.0, 3.0 * LINE + 6.0);
     };
     let size = LINE * 1.25 * view.options.scale();
+    let head = COVER + 5.0;
     let w = [
+        head + line_width(canvas, &view.title, LINE, Weight::Semibold),
+        head + line_width(canvas, &view.artist, LINE, Weight::Regular)
+            + 8.0
+            + line_width(canvas, &times(view), LINE, Weight::Regular),
         line_width(canvas, &view.current, size, Weight::Semibold),
         view.next
             .as_deref()
             .map_or(0.0, |n| line_width(canvas, n, LINE, Weight::Regular)),
-        line_width(canvas, &song_line(view), LINE, Weight::Regular),
         view.romanized
             .as_deref()
             .map_or(0.0, |r| line_width(canvas, r, LINE, Weight::Regular)),
     ]
     .into_iter()
-    .fold(120.0f32, f32::max);
-    let rows = LINE
-        + 2.0
-        + size
-        + if view.options.next_line {
-            LINE + 2.0
-        } else {
-            0.0
-        }
-        + if view.romanized.is_some() {
-            LINE + 2.0
-        } else {
-            0.0
-        };
+    .fold(140.0f32, f32::max);
+    let row = |shown: bool| if shown { LINE + 2.0 } else { 0.0 };
+    let rows = COVER + 8.0 + size + row(view.options.next_line) + row(view.romanized.is_some());
     (w.min(320.0).ceil(), rows)
 }
 
@@ -546,7 +588,9 @@ fn song_line(view: &View) -> String {
     }
 }
 
-/// The card's contents from (x, y): the song, the line, the next line.
+/// The card's contents from (x, y): the cover, title, artist and time, a
+/// seek bar in the cover's colour, then the line, its reading and the
+/// next line.
 pub fn draw_card(canvas: &mut Canvas<'_>, view: Option<&View>, x: f32, y: f32, muted: u32) {
     let Some(view) = view else {
         canvas.system_text("♪ Lyrics", x, y, LINE, Weight::Semibold, muted);
@@ -561,14 +605,75 @@ pub fn draw_card(canvas: &mut Canvas<'_>, view: Option<&View>, x: f32, y: f32, m
         return;
     };
     let a = view.alpha;
+    let (w, _) = card_size(canvas, Some(view));
+    let cover = [x, y, COVER, COVER];
+    let drawn = view
+        .art
+        .as_ref()
+        .is_some_and(|art| canvas.icon_faded(art.key, &art.png, cover, a));
+    if !drawn {
+        // A plate with a note until the cover arrives.
+        canvas.rect(
+            x,
+            y,
+            x + COVER,
+            y + COVER,
+            argb(a * 0.6, mix(view.accent, 0, 0.7)),
+        );
+        let nw = canvas.system_width("♪", LINE, Weight::Semibold);
+        canvas.system_text(
+            "♪",
+            x + (COVER - nw) / 2.0,
+            y + (COVER - LINE) / 2.0,
+            LINE,
+            Weight::Semibold,
+            argb(a, view.accent),
+        );
+    }
+    let tx = x + COVER + 5.0;
+    let time = times(view);
+    let tw = canvas.system_width(&time, LINE, Weight::Regular);
+    let title = fit(canvas, &view.title, LINE, Weight::Semibold, x + w - tx);
     canvas.system_text(
-        &song_line(view),
-        x,
-        y,
+        &title,
+        tx,
+        y + 1.0,
+        LINE,
+        Weight::Semibold,
+        argb(a, 0xFFFFFF),
+    );
+    let artist = fit(
+        canvas,
+        &view.artist,
         LINE,
         Weight::Regular,
-        argb(a * 0.7, 0xFFFFFF),
+        x + w - tx - tw - 8.0,
     );
+    let ay = y + LINE + 4.0;
+    canvas.system_text(
+        &artist,
+        tx,
+        ay,
+        LINE,
+        Weight::Regular,
+        argb(a * 0.6, 0xFFFFFF),
+    );
+    canvas.system_text(
+        &time,
+        x + w - tw,
+        ay,
+        LINE,
+        Weight::Regular,
+        argb(a * 0.6, 0xFFFFFF),
+    );
+    // The seek bar.
+    let by = y + COVER + 3.0;
+    canvas.rect(x, by, x + w, by + 2.0, argb(a * 0.18, 0xFFFFFF));
+    if view.duration > 0.0 {
+        let t = (view.position / view.duration).clamp(0.0, 1.0);
+        canvas.rect(x, by, x + w * t, by + 2.0, argb(a, view.accent));
+    }
+    let ly = y + COVER + 8.0;
     let size = LINE * 1.25 * view.options.scale();
     let rise = spring_rise(view.options.motion, view.age, 4.0);
     let fade = motion_alpha(view.options.motion, view.age);
@@ -582,12 +687,12 @@ pub fn draw_card(canvas: &mut Canvas<'_>, view: Option<&View>, x: f32, y: f32, m
         view,
         &text,
         x,
-        y + LINE + 2.0 + rise,
+        ly + rise,
         size,
         Weight::Semibold,
         a * fade,
     );
-    let mut ny = y + LINE + 4.0 + size;
+    let mut ny = ly + size + 2.0;
     if let Some(reading) = &view.romanized {
         let color = word_color(view.options.color, 0, 1, view.seconds);
         canvas.system_text(
@@ -692,6 +797,39 @@ pub fn draw_overlay(canvas: &mut Canvas<'_>, view: &View) {
     }
 }
 
+/// The sample song's cover: a cobalt-to-red screen-print gradient, made
+/// once.
+fn sample_cover() -> std::sync::Arc<Art> {
+    static COVER: std::sync::OnceLock<std::sync::Arc<Art>> = std::sync::OnceLock::new();
+    COVER
+        .get_or_init(|| {
+            let mut rgb = Vec::with_capacity(32 * 32 * 3);
+            for y in 0..32u32 {
+                for x in 0..32u32 {
+                    let t = (x + y) as f32 / 62.0;
+                    let c = mix(0x2E4BD8, 0xE8452C, t);
+                    rgb.extend([(c >> 16) as u8, (c >> 8) as u8, c as u8]);
+                }
+            }
+            let mut png_bytes = Vec::new();
+            {
+                let mut encoder = png::Encoder::new(&mut png_bytes, 32, 32);
+                encoder.set_color(png::ColorType::Rgb);
+                encoder.set_depth(png::BitDepth::Eight);
+                if let Ok(mut writer) = encoder.write_header() {
+                    let _ = writer.write_image_data(&rgb);
+                }
+            }
+            let accent = crate::now_playing::accent(&png_bytes).unwrap_or(0xE8452C);
+            std::sync::Arc::new(Art {
+                key: 0xB0B5_C0FE,
+                png: png_bytes,
+                accent,
+            })
+        })
+        .clone()
+}
+
 /// A sample song for captures and the HUD editor.
 pub fn sample(seconds: f64) -> Now {
     use crate::now_playing::{Line, Track};
@@ -711,6 +849,7 @@ pub fn sample(seconds: f64) -> Now {
         },
         position: seconds,
         playing: true,
+        art: Some(sample_cover()),
         lyrics: Lyrics::Ready(std::sync::Arc::new(
             lines
                 .iter()
@@ -823,6 +962,8 @@ mod tests {
         let back = step(&mut display, 400).unwrap();
         assert!(back.alpha > 0.0);
         assert!(back.romanized.is_none(), "the sample has no readings");
+        assert_eq!((back.duration, back.art.is_some()), (200.0, true));
+        assert_eq!(clock(83.7), "1:23");
     }
 
     #[test]

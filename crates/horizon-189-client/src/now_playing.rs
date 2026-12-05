@@ -5,7 +5,8 @@
 //! One `osascript` stays open while lyrics are on and prints the system's
 //! now-playing item once a second; the position is carried forward between
 //! reports, so the game never waits on it. Lyrics come from LRCLIB, then
-//! NetEase, once per song, on their own thread.
+//! NetEase, and the cover from the iTunes Search API, once per song, on
+//! their own thread.
 use std::collections::HashMap;
 use std::io::{BufRead, BufReader, Read};
 use std::process::{Child, Command, Stdio};
@@ -81,6 +82,17 @@ pub enum Lyrics {
     Ready(Arc<Vec<Line>>),
 }
 
+/// The song's cover, small, and a colour taken from it.
+#[derive(Debug)]
+pub struct Art {
+    /// Names the cover across frames (the UI keeps it by this).
+    pub key: u64,
+    /// A 64-pixel PNG.
+    pub png: Vec<u8>,
+    /// 0xRRGGBB, bright enough to read on a dark card.
+    pub accent: u32,
+}
+
 /// The song now, with its position carried forward to this instant.
 #[derive(Clone, Debug)]
 pub struct Now {
@@ -88,6 +100,7 @@ pub struct Now {
     pub position: f64,
     pub playing: bool,
     pub lyrics: Lyrics,
+    pub art: Option<Arc<Art>>,
 }
 
 #[derive(Default)]
@@ -97,6 +110,7 @@ struct State {
     at: Option<Instant>,
     playing: bool,
     cache: HashMap<String, Lyrics>,
+    covers: HashMap<String, Arc<Art>>,
 }
 
 pub struct Player {
@@ -158,16 +172,15 @@ impl Player {
         if track.duration > 0.0 {
             position = position.min(track.duration);
         }
-        let lyrics = state
-            .cache
-            .get(&track.key())
-            .cloned()
-            .unwrap_or(Lyrics::Loading);
+        let key = track.key();
+        let lyrics = state.cache.get(&key).cloned().unwrap_or(Lyrics::Loading);
+        let art = state.covers.get(&key).cloned();
         Some(Now {
             track,
             position,
             playing: state.playing,
             lyrics,
+            art,
         })
     }
 }
@@ -245,10 +258,96 @@ fn report(state: &Arc<Mutex<State>>, report: Option<(Track, f64, bool)>) {
             .name("lyrics".into())
             .spawn(move || {
                 let found = fetch(&wanted).map_or(Lyrics::Missing, |l| Lyrics::Ready(Arc::new(l)));
-                lock(&state).cache.insert(key, found);
+                lock(&state).cache.insert(key.clone(), found);
+                if let Some(art) = cover(&wanted, &key) {
+                    lock(&state).covers.insert(key, Arc::new(art));
+                }
             });
     }
     s.track = Some(track);
+}
+
+/// The cover from the iTunes Search API, as a 64-pixel PNG.
+fn cover(track: &Track, key: &str) -> Option<Art> {
+    use std::hash::{Hash, Hasher};
+    let agent = agent();
+    let (title, artist) = search_terms(track);
+    if title.is_empty() {
+        return None;
+    }
+    let search = agent
+        .get("https://itunes.apple.com/search")
+        .query("term", &format!("{artist} {title}"))
+        .query("entity", "song")
+        .query("limit", "5");
+    let url = pick_cover(&get_json(search)?, &title, track.duration)?;
+    let mut png = Vec::new();
+    agent
+        .get(&url)
+        .call()
+        .ok()?
+        .into_reader()
+        .take(1 << 20)
+        .read_to_end(&mut png)
+        .ok()?;
+    let accent = accent(&png)?;
+    let mut hasher = std::collections::hash_map::DefaultHasher::new();
+    key.hash(&mut hasher);
+    Some(Art {
+        key: hasher.finish(),
+        png,
+        accent,
+    })
+}
+
+/// The best match's cover URL at 64 pixels as PNG: the same title first,
+/// among results near the song's length.
+pub fn pick_cover(found: &serde_json::Value, title: &str, duration: f64) -> Option<String> {
+    let results = found.get("results")?.as_array()?;
+    let near: Vec<&serde_json::Value> = results
+        .iter()
+        .filter(|r| {
+            let ms = r
+                .get("trackTimeMillis")
+                .and_then(serde_json::Value::as_f64)
+                .unwrap_or(0.0);
+            duration <= 0.0 || ms <= 0.0 || (ms / 1000.0 - duration).abs() < 6.0
+        })
+        .collect();
+    let same = |r: &&&serde_json::Value| {
+        r.get("trackName")
+            .and_then(serde_json::Value::as_str)
+            .is_some_and(|n| n.eq_ignore_ascii_case(title))
+    };
+    let best = near.iter().find(same).or(near.first())?;
+    let url = best.get("artworkUrl100")?.as_str()?;
+    url.rfind("100x100bb")
+        .map(|at| format!("{}64x64bb.png", &url[..at]))
+}
+
+/// A colour from the cover: its pixels averaged, vivid ones counting
+/// more, lifted to read on a dark card.
+pub fn accent(png_bytes: &[u8]) -> Option<u32> {
+    let decoder = png::Decoder::new(std::io::Cursor::new(png_bytes));
+    let mut reader = decoder.read_info().ok()?;
+    let mut buf = vec![0; reader.output_buffer_size()?];
+    let info = reader.next_frame(&mut buf).ok()?;
+    let step = match (info.color_type, info.bit_depth) {
+        (png::ColorType::Rgb, png::BitDepth::Eight) => 3,
+        (png::ColorType::Rgba, png::BitDepth::Eight) => 4,
+        _ => return None,
+    };
+    let (mut sum, mut weight) = ([0.0f32; 3], 0.0f32);
+    for p in buf[..info.buffer_size()].chunks_exact(step) {
+        let [r, g, b] = [p[0], p[1], p[2]].map(f32::from);
+        let w = r.max(g).max(b) - r.min(g).min(b) + 8.0;
+        sum = [sum[0] + r * w, sum[1] + g * w, sum[2] + b * w];
+        weight += w;
+    }
+    let avg = sum.map(|c| c / weight.max(1.0));
+    let top = avg[0].max(avg[1]).max(avg[2]).max(1.0);
+    let [r, g, b] = avg.map(|c| (c / top * 235.0).max(70.0) as u32);
+    Some(r << 16 | g << 8 | b)
 }
 
 /// Title and artist to search with. Browser and video players often report
@@ -601,6 +700,36 @@ mod tests {
         assert_eq!(line_at(&lines, 3.0), None);
         assert_eq!(line_at(&lines, 10.0), Some(1));
         assert_eq!(line_at(&lines, 99.0), Some(3));
+    }
+
+    #[test]
+    fn covers_pick_the_same_title_near_the_length_and_tint_from_their_pixels() {
+        let found = serde_json::json!({"results": [
+            {"trackName": "Blueming (Live)", "trackTimeMillis": 250_000,
+             "artworkUrl100": "https://a/x.jpg/100x100bb.jpg"},
+            {"trackName": "Other", "trackTimeMillis": 217_000,
+             "artworkUrl100": "https://a/o.jpg/100x100bb.jpg"},
+            {"trackName": "blueming", "trackTimeMillis": 217_400,
+             "artworkUrl100": "https://a/b.jpg/100x100bb.jpg"},
+        ]});
+        assert_eq!(
+            pick_cover(&found, "Blueming", 217.0).as_deref(),
+            Some("https://a/b.jpg/64x64bb.png")
+        );
+        assert!(pick_cover(&serde_json::json!({"results": []}), "x", 0.0).is_none());
+        let mut png_bytes = Vec::new();
+        {
+            let mut encoder = png::Encoder::new(&mut png_bytes, 2, 1);
+            encoder.set_color(png::ColorType::Rgb);
+            encoder.set_depth(png::BitDepth::Eight);
+            let mut writer = encoder.write_header().unwrap();
+            // A red pixel and a grey one: the red one counts most.
+            writer.write_image_data(&[200, 30, 30, 90, 90, 90]).unwrap();
+        }
+        let tint = accent(&png_bytes).unwrap();
+        assert_eq!(tint >> 16, 235, "lifted so its brightest channel is 235");
+        assert!(tint & 0xFF < 120 && (tint >> 8) & 0xFF < 120);
+        assert!(accent(b"not a png").is_none());
     }
 
     #[test]
