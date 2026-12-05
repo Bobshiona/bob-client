@@ -926,6 +926,12 @@ pub struct Menu {
     pub editing: bool,
     /// The card being dragged and the grab offset from its corner.
     drag: Option<(HudKind, (f32, f32))>,
+    /// The dragged card's size, for snapping.
+    drag_size: (f32, f32),
+    /// Snap guides lit by the drag: a vertical and a horizontal line.
+    guides: (Option<f32>, Option<f32>),
+    /// The layout before Organize, for Undo.
+    undo: Option<Vec<crate::settings::Hud>>,
     /// Sheet animation, 0 hidden to 1 shown, moving toward `open`.
     shown: f32,
     /// Each card's switch knob, 0 off to 1 on, in `entries` order.
@@ -1202,7 +1208,45 @@ impl Menu {
             .iter()
             .rev()
             .find(|(_, r)| inside(*r, mouse))
-            .map(|&(kind, r)| (kind, (mouse.0 - r[0], mouse.1 - r[1])));
+            .map(|&(kind, r)| {
+                self.drag_size = (r[2] - r[0], r[3] - r[1]);
+                (kind, (mouse.0 - r[0], mouse.1 - r[1]))
+            });
+    }
+
+    /// The editor's Organize and Undo buttons, in the hint bar.
+    fn editor_buttons(layout: Layout) -> ([f32; 4], [f32; 4]) {
+        let w = layout.width;
+        (
+            [w - 128.0, 8.0, w - 72.0, 26.0],
+            [w - 68.0, 8.0, w - 10.0, 26.0],
+        )
+    }
+
+    /// Editor: Organize or Undo under the mouse; true when the layout
+    /// changed (save now).
+    pub fn editor_click(
+        &mut self,
+        layout: Layout,
+        mouse: (f32, f32),
+        settings: &mut Settings,
+        cards: &[(HudKind, [f32; 4])],
+    ) -> bool {
+        let (organize, undo) = Self::editor_buttons(layout);
+        if inside(organize, mouse) {
+            self.undo = Some(settings.hud.to_vec());
+            crate::hud_mods::organize(settings, cards, (layout.width, layout.height));
+            return true;
+        }
+        if inside(undo, mouse)
+            && let Some(saved) = self.undo.take()
+        {
+            for (hud, old) in settings.hud.iter_mut().zip(saved) {
+                *hud = old;
+            }
+            return true;
+        }
+        false
     }
 
     /// Editor: move the dragged card; true when settings changed.
@@ -1210,22 +1254,56 @@ impl Menu {
         let Some((kind, (dx, dy))) = self.drag.filter(|_| self.editing) else {
             return false;
         };
+        let (w, h) = (layout.width.max(1.0), layout.height.max(1.0));
+        let (cw, ch) = self.drag_size;
+        // Snap guides: screen edges and centre lines pull within 8 pixels.
+        let snap = |at: f32, size: f32, span: f32| {
+            [
+                (0.0, None),
+                ((span - size) / 2.0, Some(span / 2.0)),
+                (span - size, None),
+            ]
+            .into_iter()
+            .find(|(to, _)| (at - to).abs() <= 8.0)
+            .unwrap_or((at, None))
+        };
+        let (x, vertical) = snap(mouse.0 - dx, cw, w);
+        let (y, horizontal) = snap(mouse.1 - dy, ch, h);
+        self.guides = (vertical, horizontal);
         let hud = settings.hud_mut(kind);
-        hud.x = ((mouse.0 - dx) / layout.width.max(1.0)).clamp(0.0, 1.0);
-        hud.y = ((mouse.1 - dy) / layout.height.max(1.0)).clamp(0.0, 1.0);
+        hud.x = (x / w).clamp(0.0, 1.0);
+        hud.y = (y / h).clamp(0.0, 1.0);
         true
     }
 
     /// Editor: drop the card; true when a drag ended (save now).
     pub fn release(&mut self) -> bool {
+        self.guides = (None, None);
         self.drag.take().is_some()
     }
 
     pub fn draw(&self, canvas: &mut Canvas<'_>, settings: &Settings, mouse: (f32, f32)) {
         if self.editing {
             let w = canvas.layout.width;
+            let h = canvas.layout.height;
+            // Centre guides while a drag snaps to them.
+            if let Some(x) = self.guides.0.filter(|_| self.drag.is_some()) {
+                canvas.rect(x - 0.5, 0.0, x + 0.5, h, style::ACCENT);
+            }
+            if let Some(y) = self.guides.1.filter(|_| self.drag.is_some()) {
+                canvas.rect(0.0, y - 0.5, w, y + 0.5, style::ACCENT);
+            }
+            let (organize, undo) = Self::editor_buttons(canvas.layout);
+            for (rect, text, live) in [
+                (organize, "Organize", true),
+                (undo, "Undo", self.undo.is_some()),
+            ] {
+                art::button(canvas, rect, art::PAPER, live && inside(rect, mouse), 1.0);
+                let ink = if live { art::INK } else { style::MUTED };
+                centered_text(canvas, text, rect, BODY, ink);
+            }
             let label = "Drag to move  ·  Scroll to resize  ·  Right Shift to finish";
-            let hint = [8.0, 6.0, w - 8.0, 28.0];
+            let hint = [8.0, 6.0, w - 134.0, 28.0];
             art::panel(canvas, hint, art::PAPER, false, 1.0);
             fit_text(
                 canvas,

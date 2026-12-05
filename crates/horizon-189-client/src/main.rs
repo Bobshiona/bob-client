@@ -948,7 +948,14 @@ impl App {
                         self.save_settings();
                     }
                 } else if self.menu.editing {
-                    self.menu.press(mouse, &self.hud_rects);
+                    if self
+                        .menu
+                        .editor_click(layout, mouse, &mut self.settings, &self.hud_rects)
+                    {
+                        self.save_settings();
+                    } else {
+                        self.menu.press(mouse, &self.hud_rects);
+                    }
                 } else {
                     let video = self.settings.video;
                     let click = self.menu.click(layout, mouse, &mut self.settings);

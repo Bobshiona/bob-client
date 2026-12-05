@@ -4586,3 +4586,33 @@ ARM64 release build, WATCHDOG_PASS packets=234 windows=2.
 Benchmarks: three alternating release pairs against 11c0bcc78b: lobby frame p50 median
 -1.72%, CPU p99 median -11.84%; flyover frame p50 median -8.46%, CPU p99 median -0.75%.
 BENCH_REGRESSION=0.
+
+## 144. Edit HUD: Organize, Undo and snap guides
+
+Previous commit: 5c2ff2db1d.
+
+- Organize, in Edit HUD's hint bar, stacks the shown cards by kind, 2 pixels apart, using
+  each card's drawn size and keeping its scale.
+  - The left side fills from the top down to the chat (140 pixels from the bottom):
+    performance first (FPS, Ping, Memory, Server, Pack), then combat (Keystrokes, CPS,
+    Combo, Bridge, Armor, Potions, Items, Resources, Held, Saturation).
+  - The right side fills from the top: Coordinates, Direction, Clock, Day.
+  - Lyrics sits bottom right, above the hotbar's height.
+  - Stacks wrap into new columns but never past the crosshair's column. A card with no room
+    left keeps its place.
+- Undo restores the layout from before the last Organize. It is greyed until there is one.
+- Snap guides: while dragging, a card's edges pull to the screen edges, and its middle to
+  the screen's centre lines, within 8 pixels. The centre guide shows as an accent line.
+- New test: a messy pile of cards organizes with no overlaps and clear of the crosshair, FPS
+  at (2, 2) and Coordinates flush right.
+- Not captured: the editor has no smoke flag, so the Organize and Undo buttons were checked
+  by tests and the menu's hit-region test, not by a screenshot.
+
+Gate: 291 client tests with VANILLA_189_REFERENCE_GATE_PASS, trace tests, Python tests, strict
+Clippy in default and alloc-count modes, formatting, layers, public tree, added-line privacy,
+ARM64 release build, WATCHDOG_PASS.
+
+Benchmarks: three alternating release pairs against 5c2ff2db1d: lobby frame p50 median
+-10.68%, CPU p99 median +10.07%; flyover frame p50 median +4.39%, CPU p99 median +17.17%
+(pairs +17.17%, +34.38%, +3.92%; the editor is not on the bench path).
+BENCH_REGRESSION=0.

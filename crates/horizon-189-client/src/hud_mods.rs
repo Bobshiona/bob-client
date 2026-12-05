@@ -518,6 +518,69 @@ fn place(hud: Hud, size: (f32, f32), screen: (f32, f32)) -> [f32; 4] {
     clear_of_hotbar([x, y, x + w, y + h], screen)
 }
 
+/// Organize: the shown cards into corner stacks by kind. Performance then
+/// combat fill the left from the top down to the chat; info fills the
+/// right from the top; music sits bottom right above the hotbar's height.
+/// Cards are 2 pixels apart and wrap into new columns, never past the
+/// crosshair's column; a card with no room left keeps its place. `cards`
+/// are the drawn rectangles, which give each card's size; scale is kept.
+pub fn organize(settings: &mut Settings, cards: &[(HudKind, [f32; 4])], screen: (f32, f32)) {
+    const GAP: f32 = 2.0;
+    let (w, h) = screen;
+    let shown = |kind: HudKind| match kind {
+        HudKind::Bridge => crate::bridge::graph(settings.toggles.bridge_trainer),
+        HudKind::Lyrics => settings.lyrics.style == 1,
+        _ => settings.hud(kind).enabled,
+    };
+    use HudKind::*;
+    let left: &[HudKind] = &[
+        Fps, Ping, Memory, Server, Pack, Keystrokes, Cps, Combo, Bridge, Armor, Potions, Items,
+        Resources, Held, Saturation,
+    ];
+    let right: &[HudKind] = &[Coordinates, Direction, Clock, Day];
+    // (kinds, from the right, from the bottom, top, floor).
+    let stacks: [(&[HudKind], bool, bool, f32, f32); 3] = [
+        (left, false, false, GAP, h - 140.0),
+        (right, true, false, GAP, h / 2.0),
+        (&[Lyrics], true, true, h / 2.0, h - 61.0),
+    ];
+    let room = w / 2.0 - 42.0;
+    let mut moves = Vec::new();
+    for (kinds, from_right, from_bottom, top, floor) in stacks {
+        let (mut column, mut widest) = (GAP, 0.0f32);
+        let mut cursor = if from_bottom { floor } else { top };
+        let order = kinds.iter().filter(|&&k| shown(k));
+        for (kind, r) in order.filter_map(|&k| cards.iter().find(|(c, _)| *c == k)) {
+            let (cw, ch) = (r[2] - r[0], r[3] - r[1]);
+            let fits = |cursor: f32| {
+                if from_bottom {
+                    cursor - ch >= top
+                } else {
+                    cursor + ch <= floor
+                }
+            };
+            if !fits(cursor) {
+                column += widest + GAP;
+                widest = 0.0;
+                cursor = if from_bottom { floor } else { top };
+            }
+            if !fits(cursor) || column + cw > room {
+                continue;
+            }
+            let y = if from_bottom { cursor - ch } else { cursor };
+            cursor = if from_bottom { y - GAP } else { y + ch + GAP };
+            widest = widest.max(cw);
+            let x = if from_right { w - column - cw } else { column };
+            moves.push((*kind, x, y));
+        }
+    }
+    for (kind, x, y) in moves {
+        let hud = settings.hud_mut(kind);
+        hud.x = (x / w).clamp(0.0, 1.0);
+        hud.y = (y / h).clamp(0.0, 1.0);
+    }
+}
+
 /// The vanilla bar stack at the bottom centre: the 182-wide hotbar, the
 /// experience bar, and health, armor, hunger and air above it
 /// (`GuiIngame.renderGameOverlay`), 59 GUI pixels tall.
@@ -1005,6 +1068,60 @@ mod tests {
                 assert!(apart, "{a:?} {ra:?} overlaps {b:?} {rb:?}");
             }
         }
+    }
+
+    #[test]
+    fn organize_stacks_cards_in_corners_clear_of_each_other() {
+        let screen = (480.0, 270.0);
+        let size = |kind| match kind {
+            HudKind::Keystrokes => (66.0, 78.0),
+            HudKind::Armor => (50.0, 76.0),
+            HudKind::Potions => (110.0, 42.0),
+            HudKind::Coordinates => (80.0, 43.0),
+            HudKind::Items => (60.0, 92.0),
+            _ => (80.0, 16.0),
+        };
+        let mut settings = Settings::default();
+        for kind in [
+            HudKind::Cps,
+            HudKind::Coordinates,
+            HudKind::Clock,
+            HudKind::Combo,
+            HudKind::Items,
+        ] {
+            settings.hud_mut(kind).enabled = true;
+        }
+        // Every card piled in the middle, as a messy layout might be.
+        let pile = |kind| {
+            let (w, h) = size(kind);
+            (kind, [200.0, 120.0, 200.0 + w, 120.0 + h])
+        };
+        let cards: Vec<_> = HudKind::ALL.iter().map(|&k| pile(k)).collect();
+        organize(&mut settings, &cards, screen);
+        let placed: Vec<(HudKind, [f32; 4])> = HudKind::ALL
+            .iter()
+            .filter(|&&k| settings.hud(k).enabled)
+            .map(|&k| (k, place(settings.hud(k), size(k), screen)))
+            .collect();
+        let centre = [200.0, 95.0, 280.0, 175.0];
+        let apart =
+            |a: [f32; 4], b: [f32; 4]| a[2] <= b[0] || b[2] <= a[0] || a[3] <= b[1] || b[3] <= a[1];
+        for (i, (a, ra)) in placed.iter().enumerate() {
+            for (b, rb) in &placed[i + 1..] {
+                assert!(apart(*ra, *rb), "{a:?} {ra:?} overlaps {b:?} {rb:?}");
+            }
+            assert!(apart(*ra, centre), "{a:?} {ra:?} covers the crosshair");
+        }
+        assert_eq!(
+            &place(settings.hud(HudKind::Fps), size(HudKind::Fps), screen)[..2],
+            &[2.0, 2.0]
+        );
+        let coordinates = place(
+            settings.hud(HudKind::Coordinates),
+            size(HudKind::Coordinates),
+            screen,
+        );
+        assert_eq!(coordinates[2], 478.0);
     }
 
     #[test]
