@@ -6,6 +6,7 @@ mod arena;
 mod art;
 mod audio;
 mod bindings;
+mod bridge;
 mod chat;
 mod clouds;
 mod combo;
@@ -145,6 +146,9 @@ struct App {
     capture: Option<std::path::PathBuf>,
     server: Option<network::Config>,
     connection: connection::Screen,
+    bridge: bridge::Trainer,
+    /// `--smoke-bridge`: replay a sample bridge each frame.
+    smoke_bridge: bool,
     network: Option<network::Network>,
     chat: chat::Chat,
     hud: hud::Hud,
@@ -268,6 +272,8 @@ struct Snapshot {
     /// Combo Counter's hits in a row, as of this frame.
     combo: u32,
     tnt_fuse: Option<u32>,
+    placed: u32,
+    sneaking: bool,
     own: Option<(u128, Arc<horizon_protocol_47::player_list::Profile>)>,
     entity_id: i32,
     player_epoch: u64,
@@ -1713,6 +1719,8 @@ impl ApplicationHandler for App {
                         effects: std::mem::take(&mut s.effects),
                         combo: s.combo.shown(std::time::Instant::now()),
                         tnt_fuse: s.tnt_fuse,
+                        placed: s.placed,
+                        sneaking: s.sneaking,
                         own: s.own.clone(),
                         entity_id: s.entity_id,
                         player_epoch: s.player_epoch,
@@ -1824,6 +1832,24 @@ impl ApplicationHandler for App {
                     for sound in &snapshot.sounds {
                         self.audio
                             .play(&sound.name, Some(sound.at), sound.volume, sound.pitch);
+                    }
+                    // Bridge Trainer: your own placements and sneaks, timed.
+                    let t = &self.settings.toggles;
+                    if self.smoke_bridge {
+                        self.bridge.sample(std::time::Instant::now());
+                    } else if t.bridge_trainer != 0 {
+                        let target = bridge::target_bps(t.bridge_target);
+                        let note = self.bridge.observe(
+                            std::time::Instant::now(),
+                            snapshot.placed,
+                            snapshot.sneaking,
+                            target,
+                        );
+                        if let Some((name, volume, pitch)) = note
+                            && bridge::melody(t.bridge_trainer)
+                        {
+                            self.audio.play(name, None, volume, pitch);
+                        }
                     }
                 }
                 if let Some((_, _, entities)) = &pose {
@@ -2418,6 +2444,14 @@ impl ApplicationHandler for App {
                                         (limit != 0 && limit != u32::MAX).then_some(limit),
                                     )
                                 });
+                            // Bridge Trainer's card and its pace.
+                            let bridge_card = bridge::graph(self.settings.toggles.bridge_trainer)
+                                .then(|| {
+                                    (
+                                        &self.bridge,
+                                        bridge::target_bps(self.settings.toggles.bridge_target),
+                                    )
+                                });
                             let result = renderer.draw_ui(tick, |canvas, registry, skin| {
                                 let frame = hud::Frame {
                                     view: &snapshot.view,
@@ -2474,6 +2508,7 @@ impl ApplicationHandler for App {
                                         memory,
                                         time_of_day: snapshot.time_of_day,
                                         combo: snapshot.combo,
+                                        bridge: bridge_card,
                                     };
                                     *rects = hud_mods::draw(
                                         canvas,
@@ -3076,6 +3111,8 @@ fn main() -> Result<(), Box<dyn Error>> {
         failure: None,
         assets: options.assets,
         capture: options.capture,
+        bridge: bridge::Trainer::default(),
+        smoke_bridge: options.smoke_bridge,
         connection: {
             let mut screen =
                 connection::Screen::new(server.is_some() || smoke_connection.is_some());
@@ -3190,6 +3227,9 @@ fn main() -> Result<(), Box<dyn Error>> {
             }
             if options.tnt_timer {
                 settings.toggles.tnt_timer = true;
+            }
+            if options.smoke_bridge {
+                settings.toggles.bridge_trainer = 3;
             }
             if options.low_fire {
                 settings.toggles.low_fire = true;

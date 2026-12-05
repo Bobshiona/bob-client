@@ -74,6 +74,9 @@ pub struct Options {
     /// Validation only: show the connecting screen (`Some(false)`) or the
     /// disconnected one (`Some(true)`) without a server.
     pub smoke_connection: Option<bool>,
+    /// Validation only: Bridge Trainer on (Both) with a sample bridge
+    /// replayed every frame, for captures of its card.
+    pub smoke_bridge: bool,
     /// Validation only: the launcher page to open, 0 to 4.
     pub smoke_page: usize,
     /// Validation only: the launcher scene (`LAUNCHER_SCENES` index).
@@ -338,6 +341,7 @@ impl Options {
                 "--smoke-burning" => options.smoke_burning = true,
                 "--low-fire" => options.low_fire = true,
                 "--tnt-timer" => options.tnt_timer = true,
+                "--smoke-bridge" => options.smoke_bridge = true,
                 "--max-fps" => options.max_fps = true,
                 "--keep-chunks" => options.keep_chunks = true,
                 "--resource-pack" => options.resource_packs.push(value()?.into()),
@@ -547,6 +551,7 @@ impl Options {
             || options.smoke_mipmaps.is_some()
             || options.smoke_launcher
             || options.smoke_connection.is_some()
+            || options.smoke_bridge
             || options.smoke_settings
             || options.smoke_sounds
             || options.smoke_skin

@@ -48,6 +48,9 @@ pub struct ModFrame<'a> {
     pub time_of_day: i64,
     /// Combo Counter's landed hits in a row.
     pub combo: u32,
+    /// Bridge Trainer and its pace (0 is Auto), when its mode shows the
+    /// graph.
+    pub bridge: Option<(&'a crate::bridge::Trainer, f32)>,
 }
 
 /// What a counter row counts: an item id and, for potions, which kind.
@@ -198,6 +201,7 @@ fn content(kind: HudKind, frame: &ModFrame<'_>, canvas: &Canvas<'_>, editing: bo
             (20.0 + w.ceil(), 4.0 * 17.0)
         }
         HudKind::Armor => (18.0, 4.0 * 17.0),
+        HudKind::Bridge => (BRIDGE_W, 2.0 * LINE + 4.0 + BRIDGE_H),
         HudKind::Potions => {
             let lines = potion_lines(frame, canvas);
             if lines.is_empty() {
@@ -219,6 +223,66 @@ fn content(kind: HudKind, frame: &ModFrame<'_>, canvas: &Canvas<'_>, editing: bo
 }
 
 const KEY: f32 = 20.0;
+/// Bridge Trainer's graph, in GUI pixels.
+const BRIDGE_W: f32 = 112.0;
+const BRIDGE_H: f32 = 22.0;
+const IN_TIME: u32 = 0xFF7C_D84C;
+const EARLY: u32 = 0xFFF2_C230;
+const LATE: u32 = 0xFFF0_5050;
+
+/// Bridge Trainer's two lines: pace and steadiness, then target and sneak.
+fn bridge_lines(frame: &ModFrame<'_>) -> [String; 2] {
+    let Some((trainer, target)) = frame.bridge else {
+        return [String::new(), String::new()];
+    };
+    let pace = match (trainer.bps(), trainer.steadiness()) {
+        (Some(bps), Some(steady)) => format!("{bps:.1} BPS · {steady}% steady"),
+        (Some(bps), None) => format!("{bps:.1} BPS"),
+        _ => "-- BPS".to_owned(),
+    };
+    let aim = if target > 0.0 {
+        format!("Pace {target:.0} BPS")
+    } else {
+        "Your rhythm".to_owned()
+    };
+    let detail = match trainer.sneak_lead() {
+        Some(ms) => format!("{aim} · sneak {ms:.0} ms"),
+        None => aim,
+    };
+    [pace, detail]
+}
+
+/// A bar per placement, its height the interval (twice the target fills
+/// the graph, so in-rhythm bars reach the target line at half height).
+fn bridge_graph(canvas: &mut Canvas<'_>, frame: &ModFrame<'_>, area: [f32; 4]) {
+    let Some((trainer, target_bps)) = frame.bridge else {
+        return;
+    };
+    let [x0, y0, x1, y1] = area;
+    canvas.rect(x0, y0, x1, y1, 0x30FF_FFFF);
+    let mid = (y0 + y1) / 2.0;
+    canvas.rect(x0, mid - 0.5, x1, mid + 0.5, style::MUTED);
+    let target = trainer.target_ticks(target_bps);
+    let slot = (x1 - x0) / 16.0;
+    let count = trainer.beats().count();
+    for (i, (ticks, beat)) in trainer.beats().enumerate() {
+        let full = 2.0 * target.unwrap_or(ticks);
+        let share = (ticks / full).clamp(0.08, 1.0);
+        let left = x0 + (16 - count + i) as f32 * slot;
+        let color = match beat {
+            crate::bridge::Beat::Early => EARLY,
+            crate::bridge::Beat::Late => LATE,
+            crate::bridge::Beat::InTime | crate::bridge::Beat::First => IN_TIME,
+        };
+        canvas.rect(
+            left + 0.5,
+            y1 - share * (y1 - y0),
+            left + slot - 0.5,
+            y1,
+            color,
+        );
+    }
+}
 /// What the potion card says in the editor with no effects active.
 const PLACEHOLDER: &str = "Potion Effects";
 const GAP: f32 = 2.0;
@@ -465,7 +529,17 @@ pub fn draw(
     let theme = frame.settings.toggles.theme();
     for kind in HudKind::ALL {
         let hud = frame.settings.hud(kind);
-        if !hud.enabled && !editing {
+        // Bridge Trainer's mode shows its card, and only while you bridge.
+        let bridge = kind == HudKind::Bridge;
+        if bridge && frame.bridge.is_none() {
+            continue;
+        }
+        let enabled = hud.enabled || bridge;
+        if !enabled && !editing {
+            continue;
+        }
+        let now = std::time::Instant::now();
+        if bridge && !editing && !frame.bridge.is_some_and(|(t, _)| t.active(now)) {
             continue;
         }
         if kind == HudKind::Potions && frame.potions.is_empty() && !editing {
@@ -498,7 +572,7 @@ pub fn draw(
         canvas.scale = scale;
         let (x, y) = (placed[0] / scale, placed[1] / scale);
         let rect = [x, y, x + cw, y + ch];
-        let disabled = editing && !hud.enabled;
+        let disabled = editing && !enabled;
         let mark = if dragging == Some(kind) {
             Mark::Active
         } else if editing {
@@ -660,6 +734,20 @@ pub fn draw(
                     LINE,
                     Weight::Semibold,
                     color,
+                );
+            }
+            HudKind::Bridge => {
+                card(canvas, theme, rect, mark);
+                let [pace, detail] = bridge_lines(frame);
+                let color = if disabled { DIM } else { TEXT };
+                canvas.system_text(&pace, x + PAD, y + PAD, LINE, Weight::Semibold, color);
+                let dy = y + PAD + LINE + 1.0;
+                canvas.system_text(&detail, x + PAD, dy, LINE, Weight::Regular, DIM);
+                let top = y + PAD + 2.0 * LINE + 4.0;
+                bridge_graph(
+                    canvas,
+                    frame,
+                    [x + PAD, top, x + PAD + BRIDGE_W, top + BRIDGE_H],
                 );
             }
             _ => {
@@ -855,6 +943,7 @@ mod tests {
             HudKind::Memory => (80.0, 16.0),
             HudKind::Day => (50.0, 16.0),
             HudKind::Combo => (60.0, 16.0),
+            HudKind::Bridge => (120.0, 50.0),
         };
         let settings = Settings::default();
         let rects: Vec<_> = HudKind::ALL

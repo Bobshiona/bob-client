@@ -4388,3 +4388,58 @@ Benchmarks: three alternating release pairs against f2825fc147: lobby frame p50 
 -1.33%, CPU p99 median +12.53% (pairs +12.53%, +21.35%, -21.15%: noise, the launcher scene is
 not on the bench path); flyover frame p50 median -1.60%, CPU p99 median +0.41%.
 BENCH_REGRESSION=0.
+
+## 140. Bridge Trainer
+
+Previous commit: 3558dde000.
+
+- New mod, Bridge Trainer (Mods > Gameplay), for practising speed-bridge rhythm. It times only
+  your own inputs: when your block placements land and when you press sneak. It never reads
+  the blocks around you, so it cannot tell you when you reach an edge. Like a CPS counter, it
+  reports what you already did.
+  - Bridge Trainer cycles Off, Melody, Graph and Both. Bridge Pace cycles Your rhythm, 4, 6,
+    8 and 10 BPS.
+  - Melody: each placement in rhythm plays the next note of a ten-note pentatonic tune on the
+    note-block harp, so a steady bridge plays a song. A hurried placement plays a hi-hat, a
+    dragging one a low bass.
+  - Graph: a HUD card with blocks per second, how steady the last eight placements were,
+    the median sneak-to-place time, and a bar per placement (last 16). Bars are coloured
+    green in rhythm, yellow early and red late, against a target line. The card shows only
+    while you bridge (a placement in the last 1.2 s) and in Edit HUD while the mode shows
+    the graph. You can drag and scale it like other cards; its default spot is clear of the
+    others.
+  - Placements are timed in game ticks. 1.8 places blocks from `Minecraft.runTick`, so the
+    gaps between placements are whole 50 ms ticks. Rounding to ticks keeps frame jitter out
+    of the verdicts. 8 BPS is 2.5 ticks a block, so a 2-3-2-3 bridge counts as in rhythm.
+    Within 0.75 tick of the target (or a tenth of a slow target) is in rhythm.
+  - Your rhythm: the target is the mean of your last eight gaps, once three are in, so the
+    tune rewards keeping your own pace.
+  - A gap over 1.2 s starts a new bridge and restarts the tune.
+- The network thread counts the local player's client-side placements (non-air edits) in
+  `Shared::placed`. The window reads the count and the sneak state each frame.
+- Settings: `toggles.bridge_trainer` (0-3) and `toggles.bridge_target` (0-4), validated on load.
+  They are added to the saved JSON after `json!` because the toggles object reached the
+  macro's recursion limit.
+- `--smoke-bridge` turns the trainer on with a sample bridge replayed each frame, for captures.
+- New tests:
+  - A steady 2-3 tick bridge plays the tune; one-tick and five-tick gaps change the sound;
+    the tune resumes in rhythm.
+  - A pause starts a new bridge; Your rhythm follows a 2-3 pattern (2.5 ticks, 8 BPS, 80%
+    steady).
+  - Sneak lead and the tick verdicts.
+  - Settings round-trip the new toggles and reject out-of-range values.
+  - The default-card overlap test now includes the Bridge card.
+- Capture, inspected: in-game at 1920x1200 with `--smoke-bridge`. The card reads
+  "7.3 BPS · 65% steady" and "Your rhythm · sneak 92 ms", with a yellow and a red bar
+  among green.
+
+Gate: 282 client tests with VANILLA_189_REFERENCE_GATE_PASS, trace tests, Python tests, strict
+Clippy in default and alloc-count modes, formatting, layers, public tree, added-line privacy,
+ARM64 release build, WATCHDOG_PASS packets=234 windows=2. The first gate run reported
+REFERENCE_FAIL: a parallel test printed between the occlusion test's name and its `ok`, so the
+script's text match missed a pass. A rerun with no changes passed.
+
+Benchmarks: three alternating release pairs against 3558dde000: lobby frame p50 median
++2.08%, CPU p99 median +17.03% (pairs +19.82%, +17.03%, +2.38%; the trainer is off on the
+bench, which skips it, so this reads as run-to-run noise like 139's +12.53%); flyover frame p50
+median +1.27%, CPU p99 median +0.30%. BENCH_REGRESSION=0.

@@ -264,6 +264,9 @@ pub struct Shared {
     /// TNT Timer: the fuse, in ticks, this server's primed TNT burned for
     /// last time one exploded (servers such as Bed Wars change it).
     pub tnt_fuse: Option<u32>,
+    /// Blocks the local player has placed this session (Bridge Trainer
+    /// times the gaps; it never sees where they went).
+    pub placed: u32,
     /// The local player's UUID and tab-list profile (for the hand's skin).
     pub own: Option<(u128, Arc<horizon_protocol_47::player_list::Profile>)>,
     /// The local player's entity ID from the last join.
@@ -901,6 +904,7 @@ fn run_actor(
     let mut combo = crate::combo::Combo::default();
     let mut inventory = crate::inventory::Inventory::default();
     let mut controller = crate::gameplay::Controller::default();
+    let mut placed: u32 = 0;
     let (mut view_distance, mut skin_parts) = (config.view_distance, config.skin_parts);
     let mut chat = config.chat;
     let mut sound_seed = 0x9e37_79b9_7f4a_7c15u64;
@@ -1804,6 +1808,9 @@ fn run_actor(
                 let mut keys = Vec::new();
                 let mut edited = write(world)?;
                 for (at, state) in controller.edits.drain(..) {
+                    if state.0 != 0 {
+                        placed = placed.wrapping_add(1);
+                    }
                     if edited.set_block(at[0], at[1], at[2], state) {
                         keys.extend(around(at[0].div_euclid(16), at[2].div_euclid(16)));
                     }
@@ -1925,6 +1932,7 @@ fn run_actor(
                 state.current = player.position;
                 state.ticked_at = Some(Instant::now());
                 state.sneaking = player.sneaking;
+                state.placed = placed;
                 hand.tick(
                     inventory.held(),
                     &player,

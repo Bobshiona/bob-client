@@ -28,10 +28,12 @@ pub enum HudKind {
     Memory,
     Day,
     Combo,
+    /// Bridge Trainer's graph; shown by its mode, not its own switch.
+    Bridge,
 }
 
 impl HudKind {
-    pub const ALL: [HudKind; 18] = [
+    pub const ALL: [HudKind; 19] = [
         HudKind::Keystrokes,
         HudKind::Cps,
         HudKind::Fps,
@@ -50,6 +52,7 @@ impl HudKind {
         HudKind::Memory,
         HudKind::Day,
         HudKind::Combo,
+        HudKind::Bridge,
     ];
 
     pub fn key(self) -> &'static str {
@@ -72,6 +75,7 @@ impl HudKind {
             HudKind::Memory => "memory",
             HudKind::Day => "day",
             HudKind::Combo => "combo",
+            HudKind::Bridge => "bridge",
         }
     }
 
@@ -95,6 +99,7 @@ impl HudKind {
             HudKind::Memory => "Memory",
             HudKind::Day => "Day Counter",
             HudKind::Combo => "Combo Counter",
+            HudKind::Bridge => "Bridge Trainer",
         }
     }
 
@@ -123,6 +128,7 @@ impl HudKind {
             HudKind::Memory => (false, 1.0, 0.48),
             HudKind::Day => (false, 1.0, 0.27),
             HudKind::Combo => (false, 0.40, 0.75),
+            HudKind::Bridge => (false, 0.54, 0.20),
         };
         Hud {
             enabled,
@@ -184,6 +190,11 @@ pub struct Toggles {
     pub nick_hider: bool,
     /// TNT Timer: seconds left over primed TNT.
     pub tnt_timer: bool,
+    /// Bridge Trainer: an index into `bridge::MODES` (Off, Melody, Graph,
+    /// Both).
+    pub bridge_trainer: u8,
+    /// Bridge Trainer's pace: an index into `bridge::TARGETS`.
+    pub bridge_target: u8,
     /// 1.7 Animations: the first-person item keeps swinging while in use.
     pub old_animations: bool,
     /// Low Fire: the first-person fire overlay sits lower.
@@ -505,6 +516,8 @@ impl Default for Toggles {
             low_fire: false,
             old_animations: false,
             tnt_timer: false,
+            bridge_trainer: 0,
+            bridge_target: 0,
             particle_multiplier: 0,
             hit_color: 0,
             glint_color: 0,
@@ -851,6 +864,16 @@ impl Settings {
                 low_fire: flag("low_fire", d.low_fire),
                 old_animations: flag("old_animations", d.old_animations),
                 tnt_timer: flag("tnt_timer", d.tnt_timer),
+                bridge_trainer: t
+                    .get("bridge_trainer")
+                    .and_then(Value::as_u64)
+                    .filter(|&v| v < crate::bridge::MODES.len() as u64)
+                    .map_or(d.bridge_trainer, |v| v as u8),
+                bridge_target: t
+                    .get("bridge_target")
+                    .and_then(Value::as_u64)
+                    .filter(|&v| v < crate::bridge::TARGETS.len() as u64)
+                    .map_or(d.bridge_target, |v| v as u8),
                 particle_multiplier: t
                     .get("particle_multiplier")
                     .and_then(Value::as_u64)
@@ -901,7 +924,7 @@ impl Settings {
             .iter()
             .map(|(name, address)| json!({"name": name, "address": address}))
             .collect();
-        let root = json!({
+        let mut root = json!({
             "version": 1,
             "favorite_mods": favorite_mods(self.favorite_mods.iter().map(String::as_str)),
             "menu_preset": self.menu_preset.key(),
@@ -983,6 +1006,11 @@ impl Settings {
                 "outline": t.outline,
             },
         });
+        // Past `json!`'s recursion depth, so added afterwards.
+        if let Some(toggles) = root.get_mut("toggles").and_then(Value::as_object_mut) {
+            toggles.insert("bridge_trainer".into(), t.bridge_trainer.into());
+            toggles.insert("bridge_target".into(), t.bridge_target.into());
+        }
         serde_json::to_string_pretty(&root).unwrap_or_default()
     }
 
@@ -1215,6 +1243,8 @@ mod tests {
         settings.toggles.scoreboard_numbers = false;
         settings.toggles.crosshair = 2;
         settings.toggles.outline = 3;
+        settings.toggles.bridge_trainer = 3;
+        settings.toggles.bridge_target = 2;
         settings
             .servers
             .push(("Test".into(), "play.example.com:25570".into()));
@@ -1240,6 +1270,11 @@ mod tests {
         assert_eq!(parsed.toggles, settings.toggles);
         // Damaged files and out-of-range values fall back or clamp.
         assert_eq!(Settings::parse("not json"), Settings::default());
+        let bridge = Settings::parse(r#"{"toggles":{"bridge_trainer":9,"bridge_target":5}}"#);
+        assert_eq!(
+            (bridge.toggles.bridge_trainer, bridge.toggles.bridge_target),
+            (0, 0)
+        );
         let odd = Settings::parse(r#"{"hud":{"fps":{"x":7,"y":"no","scale":100}}}"#);
         let fps = odd.hud(HudKind::Fps);
         assert_eq!((fps.x, fps.y, fps.scale), (1.0, 0.02, 3.0));

@@ -44,6 +44,8 @@ pub enum Entry {
     LowFire,
     OldAnimations,
     TntTimer,
+    BridgeTrainer,
+    BridgePace,
     MaxFps,
     Mode(GameMode),
 }
@@ -52,7 +54,12 @@ pub enum Entry {
 pub const FPS_LIMITS: [u32; 7] = [0, 60, 120, 144, 240, 360, u32::MAX];
 
 fn entries() -> Vec<Entry> {
-    let mut list: Vec<Entry> = HudKind::ALL.iter().map(|&k| Entry::Hud(k)).collect();
+    // Bridge Trainer's card follows its mode, so it has no switch of its own.
+    let mut list: Vec<Entry> = HudKind::ALL
+        .iter()
+        .filter(|&&k| k != HudKind::Bridge)
+        .map(|&k| Entry::Hud(k))
+        .collect();
     list.extend([
         Entry::Zoom,
         Entry::SmoothZoom,
@@ -82,6 +89,8 @@ fn entries() -> Vec<Entry> {
         Entry::LowFire,
         Entry::OldAnimations,
         Entry::TntTimer,
+        Entry::BridgeTrainer,
+        Entry::BridgePace,
         Entry::ChatTimestamps,
         Entry::CompactChat,
         Entry::NickHider,
@@ -152,6 +161,7 @@ impl Entry {
                 HudKind::Memory => "hud_memory",
                 HudKind::Day => "hud_day",
                 HudKind::Combo => "hud_combo",
+                HudKind::Bridge => "hud_bridge",
             },
             Self::Zoom => "zoom",
             Self::SmoothZoom => "smooth_zoom",
@@ -183,6 +193,8 @@ impl Entry {
             Self::LowFire => "low_fire",
             Self::OldAnimations => "old_animations",
             Self::TntTimer => "tnt_timer",
+            Self::BridgeTrainer => "bridge_trainer",
+            Self::BridgePace => "bridge_pace",
             Self::MaxFps => "max_fps",
             Self::GlintColor => "glint_color",
             Self::Mode(mode) => mode.key(),
@@ -222,6 +234,8 @@ impl Entry {
             Entry::LowFire => "Low Fire",
             Entry::OldAnimations => "1.7 Animations",
             Entry::TntTimer => "TNT Timer",
+            Entry::BridgeTrainer => "Bridge Trainer",
+            Entry::BridgePace => "Bridge Pace",
             Entry::MaxFps => "Max FPS",
             Entry::GlintColor => "Glint Color",
             Entry::Mode(mode) => mode.title(),
@@ -253,7 +267,7 @@ impl Entry {
             | Entry::ChatTimestamps
             | Entry::CompactChat
             | Entry::NickHider => Category::General,
-            Entry::NoHurtCam => Category::Gameplay,
+            Entry::NoHurtCam | Entry::BridgeTrainer | Entry::BridgePace => Category::Gameplay,
             Entry::Mode(_) => Category::Modes,
             Entry::ArmorDurability => Category::Hud,
             Entry::OwnNametag | Entry::LowFire | Entry::OldAnimations | Entry::TntTimer => {
@@ -287,6 +301,8 @@ impl Entry {
             Entry::LowFire => "Burning flames sit lower",
             Entry::OldAnimations => "Block-hits show the swing",
             Entry::TntTimer => "Learns each server's fuse",
+            Entry::BridgeTrainer => "Melody or graph from your clicks",
+            Entry::BridgePace => "Your own rhythm, or a set BPS",
             Entry::MaxFps => "Unlimited frames, CPU and GPU overlap",
             Entry::NoHurtCam => "No camera shake on damage",
             _ => self.category().title(),
@@ -325,6 +341,8 @@ impl Entry {
             | Entry::ParticleMultiplier
             | Entry::Mode(_)
             | Entry::HudTheme
+            | Entry::BridgeTrainer
+            | Entry::BridgePace
             | Entry::Crosshair
             | Entry::BlockOutline
             | Entry::FpsLimit
@@ -398,6 +416,16 @@ impl Entry {
                 .0
                 .to_owned();
         }
+        if self == Entry::BridgeTrainer {
+            let modes = crate::bridge::MODES;
+            return modes[usize::from(settings.toggles.bridge_trainer) % modes.len()].to_owned();
+        }
+        if self == Entry::BridgePace {
+            let targets = crate::bridge::TARGETS;
+            return targets[usize::from(settings.toggles.bridge_target) % targets.len()]
+                .0
+                .to_owned();
+        }
         if self == Entry::HudTheme {
             let themes = crate::settings::HUD_THEMES;
             return themes[usize::from(settings.toggles.hud_theme) % themes.len()].to_owned();
@@ -467,6 +495,12 @@ impl Entry {
             }
             Entry::HudTheme => {
                 t.hud_theme = (t.hud_theme + 1) % crate::settings::HUD_THEMES.len() as u8;
+            }
+            Entry::BridgeTrainer => {
+                t.bridge_trainer = (t.bridge_trainer + 1) % crate::bridge::MODES.len() as u8;
+            }
+            Entry::BridgePace => {
+                t.bridge_target = (t.bridge_target + 1) % crate::bridge::TARGETS.len() as u8;
             }
             Entry::Crosshair => t.crosshair = (t.crosshair + 1) % CROSSHAIRS.len() as u8,
             Entry::BlockOutline => {
@@ -702,6 +736,7 @@ fn module_art(entry: Entry, settings: &Settings) -> crate::art::Image {
         Entry::LowFire => Module::LowFire,
         Entry::OldAnimations => Module::OldAnimations,
         Entry::TntTimer => Module::TntTimer,
+        Entry::BridgeTrainer | Entry::BridgePace | Entry::Hud(HudKind::Bridge) => Module::BridgeHud,
         Entry::MaxFps => Module::FrameLimit,
         Entry::GlintColor => Module::GlintColor,
         Entry::Mode(mode) => return Image::Mode(mode.badge()),
