@@ -4,6 +4,10 @@
 //! UI. Glyphs are packed into dedicated interface atlas layers on demand and
 //! drawn with coverage alpha (no GUI alpha test). Without the font file the
 //! interface falls back to the Minecraft font.
+//!
+//! The poster menu's faces are bundled (`fonts/`, SIL Open Font License):
+//! Barlow Condensed and Barlow Semi Condensed for the poster titles and the
+//! settings sheet, IBM Plex Mono for its labels.
 use ab_glyph::{Font, FontVec, PxScale, ScaleFont, VariableFont, point};
 use std::collections::HashMap;
 
@@ -37,8 +41,27 @@ pub struct Upload {
 pub enum Weight {
     Regular,
     Semibold,
-    /// Heavy, condensed italic: the poster titles.
+    /// Heavy, condensed italic: the poster titles (Barlow Condensed Black
+    /// Italic).
     Display,
+    /// The settings sheet's title (Barlow Semi Condensed Black Italic).
+    Heading,
+    /// The sheet's row labels (Barlow Semi Condensed Bold).
+    Label,
+    /// The sheet's buttons and values (Barlow Semi Condensed SemiBold).
+    Body,
+    /// Tabs, the version and the page counter (IBM Plex Mono SemiBold).
+    Mono,
+}
+
+const POSTER_FACE: &[u8] = include_bytes!("../fonts/BarlowCondensed-BlackItalic.ttf");
+const HEADING_FACE: &[u8] = include_bytes!("../fonts/BarlowSemiCondensed-BlackItalic.ttf");
+const LABEL_FACE: &[u8] = include_bytes!("../fonts/BarlowSemiCondensed-Bold.ttf");
+const BODY_FACE: &[u8] = include_bytes!("../fonts/BarlowSemiCondensed-SemiBold.ttf");
+const MONO_FACE: &[u8] = include_bytes!("../fonts/IBMPlexMono-SemiBold.ttf");
+
+fn bundled(face: &'static [u8]) -> Option<FontVec> {
+    FontVec::try_from_vec(face.to_vec()).ok()
 }
 
 pub struct SystemFont {
@@ -48,6 +71,8 @@ pub struct SystemFont {
     regular: Option<FontVec>,
     semibold: Option<FontVec>,
     display: Option<FontVec>,
+    /// Heading, label, body and mono.
+    faces: [Option<FontVec>; 4],
     glyphs: HashMap<(u32, Weight, char), Option<Glyph>>,
     /// Shelf packer: layer, x, y and the current row height.
     shelf: (u32, u32, u32, u32),
@@ -73,7 +98,8 @@ fn load(weight: f32) -> Option<FontVec> {
 impl SystemFont {
     pub fn new(first_layer: u32, layers: u32, size: u32) -> Self {
         let mut font = Self::with_fonts(first_layer, layers, size, load(400.0), load(590.0));
-        font.display = load_display();
+        font.display = bundled(POSTER_FACE).or_else(load_display);
+        font.faces = [HEADING_FACE, LABEL_FACE, BODY_FACE, MONO_FACE].map(bundled);
         font
     }
 
@@ -91,6 +117,7 @@ impl SystemFont {
             regular,
             semibold,
             display: None,
+            faces: [None, None, None, None],
             glyphs: HashMap::new(),
             shelf: (0, 0, 0, 0),
             pending: Vec::new(),
@@ -110,6 +137,18 @@ impl SystemFont {
                 .as_ref()
                 .or(self.semibold.as_ref())
                 .or(self.regular.as_ref()),
+            Weight::Heading | Weight::Label | Weight::Body | Weight::Mono => {
+                let i = match weight {
+                    Weight::Heading => 0,
+                    Weight::Label => 1,
+                    Weight::Body => 2,
+                    _ => 3,
+                };
+                self.faces[i]
+                    .as_ref()
+                    .or(self.semibold.as_ref())
+                    .or(self.regular.as_ref())
+            }
         }
     }
 

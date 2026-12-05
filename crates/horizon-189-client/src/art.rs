@@ -10,7 +10,7 @@ pub const SIZE: u32 = 1024;
 /// 3 expansion 2's module icons (5x5 cells), 4 expansion 3's module icons and
 /// game-mode badges (7x7 cells), 5-7 the Stone, Obsidian and Glass HUD skins
 /// (4x6 cells). Only the selected HUD theme's layer is ever decoded.
-pub const LAYERS: u32 = 12;
+pub const LAYERS: u32 = 15;
 /// Mip levels of a layer, down to one texel.
 pub const MIPS: u32 = SIZE.ilog2() + 1;
 /// A vertex's layer flag for art; the low bits hold the art layer.
@@ -375,7 +375,7 @@ impl Image {
             Image::Launcher(icon) => cell(13 + icon as u32 - 6),
             Image::Mark => cell(12),
             Image::Hero => (1, [0, 0, SIZE, SIZE]),
-            Image::Poster(sheet, rect) => (8 + sheet.min(3), rect),
+            Image::Poster(sheet, rect) => (8 + sheet.min(6), rect),
             Image::Control(control) => {
                 let i = control as u32;
                 let side = CONTROL_CELL;
@@ -408,11 +408,14 @@ const CONTROLS: &[u8] = include_bytes!("../art/controls.png");
 const MODULE_ICONS_3: &[u8] = include_bytes!("../art/module-icons-3.png");
 const MODES_SHEET: &[u8] = include_bytes!("../art/modes.png");
 /// The poster interface, packed by `pack_poster_ui.py` into ready layers.
-const POSTER_SHEETS: [&[u8]; 4] = [
+const POSTER_SHEETS: [&[u8]; 7] = [
     include_bytes!("../art/poster-cards.png"),
     include_bytes!("../art/poster-icons.png"),
     include_bytes!("../art/poster-chrome.png"),
     include_bytes!("../art/poster-motion.png"),
+    include_bytes!("../art/poster-tray.png"),
+    include_bytes!("../art/poster-front.png"),
+    include_bytes!("../art/poster-wear.png"),
 ];
 const HUD_SHEETS: [&[u8]; 3] = [
     include_bytes!("../art/hud-stone.png"),
@@ -629,7 +632,7 @@ fn layer(index: u32) -> Result<Vec<f32>, String> {
                 blit(&mut layer, &cell, i % 4 * SKIN_CELL, i / 4 * SKIN_CELL);
             }
         }
-        8..=11 => {
+        8..=14 => {
             let sheet = decode(POSTER_SHEETS[(index - 8) as usize])?;
             let (w, h) = (sheet.width.min(SIZE), sheet.height.min(SIZE));
             let image = resample(&sheet, [0, 0, w, h], w, h);

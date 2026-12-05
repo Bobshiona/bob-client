@@ -476,21 +476,103 @@ fn skinned(canvas: &Canvas<'_>, theme: Option<Theme>) -> Option<Theme> {
     theme.filter(|&t| canvas.art_loaded(Image::Skin(t, Skin::Plate).place().0))
 }
 
-fn card(canvas: &mut Canvas<'_>, theme: Option<Theme>, rect: [f32; 4], mark: Mark) {
-    card_skin(canvas, theme, Skin::Plate, rect, mark);
+/// Text colours a card can take (the Appearance tab's swatches, then the
+/// ones `+` steps through), 0xRRGGBB.
+pub const TEXT_COLORS: [u32; 8] = [
+    0xF4E9D6, 0x1E1E1A, 0x2B44D8, 0xE0432B, 0xE2B31E, 0x6FBF4A, 0xFFFFFF, 0x6FD3E8,
+];
+/// Background colours, 0xRRGGBB: the dark card first.
+pub const FILL_COLORS: [u32; 6] = [0x171816, 0xF0E0BE, 0x2B44D8, 0xE0432B, 0xE2B31E, 0x4F7A3A];
+
+/// One card's appearance, from its settings.
+#[derive(Clone, Copy, Debug, PartialEq)]
+struct Look {
+    text: u32,
+    dim: u32,
+    /// The background, `None` when it's off.
+    fill: Option<u32>,
+    corners: u8,
+    /// A theme skin's opacity: its own at the default 66%.
+    alpha: f32,
 }
 
-/// A card on one of the theme's surfaces (the plain card without a theme).
+impl Look {
+    fn of(hud: crate::settings::Hud) -> Self {
+        let a = f32::from(hud.opacity.min(100)) / 100.0;
+        let rgb = TEXT_COLORS[usize::from(hud.text) % TEXT_COLORS.len()];
+        let fill = FILL_COLORS[usize::from(hud.fill) % FILL_COLORS.len()];
+        Look {
+            text: 0xFF00_0000 | rgb,
+            dim: if hud.text == 0 {
+                DIM
+            } else {
+                0xB000_0000 | rgb
+            },
+            fill: hud
+                .background
+                .then(|| ((a * 255.0).round() as u32) << 24 | fill),
+            corners: hud.corners,
+            alpha: if hud.background {
+                (a / 0.66).min(1.0)
+            } else {
+                0.0
+            },
+        }
+    }
+}
+
+fn card(canvas: &mut Canvas<'_>, theme: Option<Theme>, rect: [f32; 4], mark: Mark, look: Look) {
+    card_skin(canvas, theme, Skin::Plate, rect, mark, look);
+}
+
+/// A rectangle with corners rounded `radius` GUI pixels, built from one
+/// strip per physical pixel row near the corners.
+fn rounded(canvas: &mut Canvas<'_>, [x0, y0, x1, y1]: [f32; 4], radius: f32, color: u32) {
+    let r = radius.min((x1 - x0) / 2.0).min((y1 - y0) / 2.0).max(0.0);
+    let t = style::hairline(canvas).max(0.25);
+    canvas.rect(x0, y0 + r, x1, y1 - r, color);
+    let rows = (r / t).ceil() as usize;
+    for i in 0..rows {
+        let top = i as f32 * t;
+        let mid = r - top - t / 2.0;
+        let inset = r - (r * r - mid * mid).max(0.0).sqrt();
+        let bottom = (top + t).min(r);
+        canvas.rect(x0 + inset, y0 + top, x1 - inset, y0 + bottom, color);
+        canvas.rect(x0 + inset, y1 - bottom, x1 - inset, y1 - top, color);
+    }
+}
+
+/// A card on one of the theme's surfaces (the plain card without a theme),
+/// as its Appearance asks: no background, or soft or square corners on its
+/// own colour.
 fn card_skin(
     canvas: &mut Canvas<'_>,
     theme: Option<Theme>,
     skin: Skin,
     rect: [f32; 4],
     mark: Mark,
+    look: Look,
 ) {
-    match skinned(canvas, theme) {
-        Some(t) => canvas.art_slice(Slice::of(t, skin), rect, UNIT, mark.opacity()),
-        None => style::panel(canvas, rect, mark.fill(), style::fade(style::EDGE, 0.7)),
+    let off = matches!(mark, Mark::Idle { off: true });
+    match (look.fill, look.corners) {
+        (None, _) => {}
+        (Some(fill), 0) => match skinned(canvas, theme) {
+            Some(t) => {
+                canvas.art_slice(Slice::of(t, skin), rect, UNIT, mark.opacity() * look.alpha)
+            }
+            None => {
+                let fill = if off { style::fade(fill, 0.75) } else { fill };
+                style::panel(canvas, rect, fill, style::fade(style::EDGE, 0.7));
+            }
+        },
+        (Some(fill), corners) => {
+            let fill = if off { style::fade(fill, 0.75) } else { fill };
+            if corners == 1 {
+                rounded(canvas, rect, 3.0, fill);
+            } else {
+                canvas.rect(rect[0], rect[1], rect[2], rect[3], fill);
+            }
+        }
     }
     mark.brackets(canvas, rect);
 }
@@ -631,6 +713,7 @@ pub fn draw(
     let theme = frame.settings.toggles.theme();
     for kind in HudKind::ALL {
         let hud = frame.settings.hud(kind);
+        let look = Look::of(hud);
         // Bridge Trainer's mode shows its card, and only while you bridge.
         let bridge = kind == HudKind::Bridge;
         if bridge && frame.bridge.is_none() {
@@ -690,7 +773,7 @@ pub fn draw(
         match kind {
             HudKind::Keystrokes => keystrokes(canvas, frame, theme, x, y, mark),
             HudKind::Armor => {
-                card(canvas, theme, rect, mark);
+                card(canvas, theme, rect, mark, look);
                 for (i, item) in frame.armor.iter().enumerate() {
                     let (ix, iy) = (x + PAD + 1.0, y + PAD + i as f32 * 17.0);
                     slot(canvas, theme, ix, iy, mark);
@@ -721,10 +804,17 @@ pub fn draw(
                 }
             }
             HudKind::Potions => {
-                card(canvas, theme, rect, mark);
+                card(canvas, theme, rect, mark, look);
                 let lines = potion_lines(frame, canvas);
                 if lines.is_empty() {
-                    canvas.system_text(PLACEHOLDER, x + PAD, y + PAD, LINE, Weight::Regular, DIM);
+                    canvas.system_text(
+                        PLACEHOLDER,
+                        x + PAD,
+                        y + PAD,
+                        LINE,
+                        Weight::Regular,
+                        look.dim,
+                    );
                 }
                 for (i, (name, time)) in lines.iter().enumerate() {
                     let ly = y + PAD + i as f32 * 22.0;
@@ -747,12 +837,19 @@ pub fn draw(
                             [1.0; 4],
                         );
                     }
-                    canvas.system_text(name, x + PAD + 20.0, ly, LINE, Weight::Semibold, TEXT);
-                    canvas.system_text(time, x + PAD + 20.0, ly + 10.0, LINE, Weight::Regular, DIM);
+                    canvas.system_text(name, x + PAD + 20.0, ly, LINE, Weight::Semibold, look.text);
+                    canvas.system_text(
+                        time,
+                        x + PAD + 20.0,
+                        ly + 10.0,
+                        LINE,
+                        Weight::Regular,
+                        look.dim,
+                    );
                 }
             }
             HudKind::Items | HudKind::Resources => {
-                card(canvas, theme, rect, mark);
+                card(canvas, theme, rect, mark, look);
                 for (i, (item, total)) in counter_rows(kind, frame.inventory, editing)
                     .iter()
                     .enumerate()
@@ -760,7 +857,7 @@ pub fn draw(
                     let ly = y + PAD + i as f32 * 18.0;
                     slot(canvas, theme, x + PAD, ly, mark);
                     crate::hud::item_slot(canvas, registry, item, x + PAD, ly);
-                    let color = if *total == 0 { DIM } else { TEXT };
+                    let color = if *total == 0 { look.dim } else { look.text };
                     canvas.system_text(
                         &total.to_string(),
                         x + PAD + 18.0,
@@ -772,7 +869,7 @@ pub fn draw(
                 }
             }
             HudKind::Held => {
-                card(canvas, theme, rect, mark);
+                card(canvas, theme, rect, mark, look);
                 slot(canvas, theme, x + PAD, y + PAD, mark);
                 if let Some(item) = frame.held {
                     crate::hud::item_slot(canvas, registry, item, x + PAD, y + PAD);
@@ -783,14 +880,21 @@ pub fn draw(
                         "Name and durability".to_owned(),
                     )
                 });
-                canvas.system_text(&name, x + PAD + 20.0, y + PAD, LINE, Weight::Semibold, TEXT);
+                canvas.system_text(
+                    &name,
+                    x + PAD + 20.0,
+                    y + PAD,
+                    LINE,
+                    Weight::Semibold,
+                    look.text,
+                );
                 canvas.system_text(
                     &detail,
                     x + PAD + 20.0,
                     y + PAD + 8.0,
                     LINE,
                     Weight::Regular,
-                    DIM,
+                    look.dim,
                 );
             }
             HudKind::Direction => {
@@ -801,11 +905,11 @@ pub fn draw(
                             Slice::of(t, Skin::CompassStrip),
                             rect,
                             UNIT,
-                            mark.opacity(),
+                            mark.opacity() * look.alpha,
                         );
                         mark.brackets(canvas, rect);
                     }
-                    None => card(canvas, None, rect, mark),
+                    None => card(canvas, None, rect, mark, look),
                 }
                 compass(
                     canvas,
@@ -830,10 +934,10 @@ pub fn draw(
             }
             HudKind::Combo => {
                 // The burst plate, the count centred on it.
-                card_skin(canvas, theme, Skin::ComboBurst, rect, mark);
+                card_skin(canvas, theme, Skin::ComboBurst, rect, mark, look);
                 let text = &text_lines(kind, frame)[0];
                 let w = canvas.system_width(text, LINE, Weight::Semibold);
-                let color = if disabled { DIM } else { TEXT };
+                let color = if disabled { look.dim } else { look.text };
                 canvas.system_text(
                     text,
                     (rect[0] + rect[2] - w) / 2.0,
@@ -844,16 +948,16 @@ pub fn draw(
                 );
             }
             HudKind::Lyrics => {
-                card(canvas, theme, rect, mark);
-                crate::lyrics::draw_card(canvas, frame.lyrics, x + PAD, y + PAD, DIM);
+                card(canvas, theme, rect, mark, look);
+                crate::lyrics::draw_card(canvas, frame.lyrics, x + PAD, y + PAD, look.dim);
             }
             HudKind::Bridge => {
-                card(canvas, theme, rect, mark);
+                card(canvas, theme, rect, mark, look);
                 let [pace, detail] = bridge_lines(frame);
-                let color = if disabled { DIM } else { TEXT };
+                let color = if disabled { look.dim } else { look.text };
                 canvas.system_text(&pace, x + PAD, y + PAD, LINE, Weight::Semibold, color);
                 let dy = y + PAD + LINE + 1.0;
-                canvas.system_text(&detail, x + PAD, dy, LINE, Weight::Regular, DIM);
+                canvas.system_text(&detail, x + PAD, dy, LINE, Weight::Regular, look.dim);
                 let top = y + PAD + 2.0 * LINE + 4.0;
                 bridge_graph(
                     canvas,
@@ -862,9 +966,9 @@ pub fn draw(
                 );
             }
             _ => {
-                card(canvas, theme, rect, mark);
+                card(canvas, theme, rect, mark, look);
                 for (i, line) in text_lines(kind, frame).iter().enumerate() {
-                    let color = if disabled { DIM } else { TEXT };
+                    let color = if disabled { look.dim } else { look.text };
                     let ly = y + PAD + i as f32 * (LINE + 1.0);
                     canvas.system_text(line, x + PAD, ly, LINE, Weight::Semibold, color);
                 }
@@ -1005,12 +1109,36 @@ mod tests {
     use super::*;
 
     #[test]
+    fn the_default_look_is_the_old_card_and_settings_change_it() {
+        let look = Look::of(Hud::LOOK);
+        assert_eq!(look.text, TEXT);
+        assert_eq!(look.dim, DIM);
+        assert_eq!(look.fill, Some(style::HUD));
+        assert_eq!((look.corners, look.alpha), (0, 1.0));
+        let custom = Look::of(Hud {
+            text: 3,
+            fill: 1,
+            opacity: 40,
+            corners: 2,
+            ..Hud::LOOK
+        });
+        assert_eq!(custom.text, 0xFFE0_432B);
+        assert_eq!(custom.fill, Some(0x66F0_E0BE));
+        let bare = Look::of(Hud {
+            background: false,
+            ..Hud::LOOK
+        });
+        assert_eq!((bare.fill, bare.alpha), (None, 0.0));
+    }
+
+    #[test]
     fn scaled_cards_stay_on_screen_at_their_corner() {
         let hud = |x, y, scale| Hud {
             enabled: true,
             x,
             y,
             scale,
+            ..Hud::LOOK
         };
         let screen = (480.0, 270.0);
         assert_eq!(
@@ -1140,6 +1268,7 @@ mod tests {
                 x,
                 y,
                 scale: 1.0,
+                ..Hud::LOOK
             };
             let r = place(hud, (w, h), screen);
             let apart = r[2] <= zone[0] || r[0] >= zone[2] || r[3] <= zone[1] || r[1] >= zone[3];
@@ -1153,6 +1282,7 @@ mod tests {
             x: 0.0,
             y: 0.0,
             scale: 1.0,
+            ..Hud::LOOK
         };
         assert_eq!(place(corner, (60.0, 16.0), screen), [0.0, 0.0, 60.0, 16.0]);
     }

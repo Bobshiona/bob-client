@@ -176,6 +176,7 @@ struct App {
     smoke_inventory: bool,
     smoke_menu: bool,
     smoke_menu_tab: Option<usize>,
+    smoke_menu_focus: Option<usize>,
     /// Validation only: draw the fire overlay as if burning.
     smoke_burning: bool,
     smoke_mod_settings: bool,
@@ -2939,7 +2940,10 @@ impl ApplicationHandler for App {
                 self.menu.category = menu::Category::ALL
                     .get(tab)
                     .copied()
-                    .unwrap_or(menu::Category::Modes);
+                    .unwrap_or(menu::Category::Gameplay);
+            }
+            if let Some(index) = self.smoke_menu_focus {
+                self.menu.smoke_focus(index);
             }
             if self.smoke_mod_settings {
                 self.menu.selected = Some(menu::Entry::Hud(settings::HudKind::Fps));
@@ -3202,6 +3206,7 @@ fn main() -> Result<(), Box<dyn Error>> {
         smoke_inventory: options.smoke_inventory,
         smoke_menu: options.smoke_menu,
         smoke_menu_tab: options.smoke_menu_tab,
+        smoke_menu_focus: options.smoke_menu_focus,
         smoke_burning: options.smoke_burning,
         smoke_mod_settings: options.smoke_mod_settings,
         smoke_video_bottom: options.smoke_video_bottom,
@@ -3263,6 +3268,19 @@ fn main() -> Result<(), Box<dyn Error>> {
             );
             if options.smoke_bob {
                 settings.menu_preset = settings::MenuPreset::Bob;
+            }
+            if options.smoke_hud_looks {
+                use settings::HudKind;
+                for (kind, text, fill, background, opacity, corners) in [
+                    (HudKind::Fps, 2, 1, true, 90, 1),
+                    (HudKind::Ping, 3, 0, false, 66, 0),
+                    (HudKind::Cps, 4, 3, true, 60, 2),
+                ] {
+                    let hud = settings.hud_mut(kind);
+                    (hud.enabled, hud.scale) = (true, 1.5);
+                    (hud.text, hud.fill, hud.background) = (text, fill, background);
+                    (hud.opacity, hud.corners) = (opacity, corners);
+                }
             }
             if options.smoke_vanilla_menu {
                 settings.toggles.vanilla_menu = true;

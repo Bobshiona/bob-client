@@ -54,6 +54,8 @@ pub struct Options {
     pub smoke_burning: bool,
     /// Validation only: open the mod menu on this tab (`Category::ALL` index).
     pub smoke_menu_tab: Option<usize>,
+    pub smoke_menu_focus: Option<usize>,
+    pub smoke_hud_looks: bool,
     pub smoke_video_bottom: bool,
     /// Validation only: uncapped presentation with per-frame GPU timing.
     pub bench: bool,
@@ -179,7 +181,9 @@ pub const HELP: &str = "Horizon 1.8.9\n\
     --smoke-launcher              With --smoke-frames, show the launcher signed out\n\
     --smoke-page N                With --smoke-launcher, open page N (0 Home to 4 Settings)\n\
     --smoke-scene N               With --smoke-launcher, the launcher scene (0 artwork to 3 End)\n\
-    --smoke-menu-tab N            Open the Bob mod menu on tab N (0 All to 6 Modes)\n\
+    --smoke-menu-tab N            Open the Bob mod menu on tab N (0 All to 6 Perf, 7 Gameplay)\n\
+    --smoke-menu-focus N          With the Bob mod menu, the Nth poster in front\n\
+    --smoke-hud-looks             FPS, Ping and CPS cards in sample Appearance settings\n\
     --smoke-hud-theme N           The HUD theme (0 Classic, 1 Stone, 2 Obsidian, 3 Glass)\n\
     --smoke-settings              With --smoke-frames, open the settings screen\n\
     --smoke-stats                 With --smoke-frames, open Statistics and request them\n\
@@ -394,7 +398,13 @@ impl Options {
                 "--smoke-menu-tab" => {
                     options.smoke_menu = true;
                     options.smoke_bob = true;
-                    options.smoke_menu_tab = Some(value()?.parse::<usize>()?.min(6));
+                    options.smoke_menu_tab = Some(value()?.parse::<usize>()?.min(7));
+                }
+                "--smoke-hud-looks" => options.smoke_hud_looks = true,
+                "--smoke-menu-focus" => {
+                    options.smoke_menu = true;
+                    options.smoke_bob = true;
+                    options.smoke_menu_focus = Some(value()?.parse::<usize>()?);
                 }
                 "--smoke-mod-settings" => {
                     options.smoke_menu = true;

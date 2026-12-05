@@ -139,6 +139,8 @@ pub enum Category {
     Performance,
     /// The game-mode setups, behind the icon column's badge, not a tab.
     Modes,
+    /// Everything but the HUD (the poster menu's third tab).
+    Gameplay,
 }
 
 impl Category {
@@ -172,6 +174,7 @@ impl Category {
             Category::Music => "Music",
             Category::Performance => "Performance",
             Category::Modes => "Modes",
+            Category::Gameplay => "Gameplay",
         }
     }
 }
@@ -665,6 +668,7 @@ fn shown_with(category: Category, query: &str, settings: &Settings, expanded: bo
         .filter(|e| match category {
             Category::All => true,
             Category::Favorites => settings.is_favorite(e.id()),
+            Category::Gameplay => !matches!(e.category(), Category::Hud | Category::Modes),
             _ => e.category() == category,
         })
         .filter(|e| {
@@ -733,7 +737,7 @@ fn tab_width_short(category: Category) -> f32 {
         Category::Hud => 26.0,
         Category::Visual => 34.0,
         Category::Music => 32.0,
-        Category::Modes => 36.0,
+        Category::Modes | Category::Gameplay => 36.0,
     }
 }
 
@@ -747,7 +751,7 @@ fn tab_width(category: Category) -> f32 {
         Category::Visual => 38.0,
         Category::Music => 36.0,
         Category::Performance => 64.0,
-        Category::Modes => 40.0,
+        Category::Modes | Category::Gameplay => 40.0,
     }
 }
 
@@ -1101,6 +1105,8 @@ pub struct Menu {
     hovered: std::cell::Cell<Option<(usize, f32)>>,
     /// The profile list is open.
     profiles: bool,
+    /// The poster sheet's tab for HUD mods.
+    sheet_tab: poster::SheetTab,
 }
 
 impl Menu {
@@ -1286,6 +1292,12 @@ impl Menu {
 
     /// Bring poster `index` to the front: its flip-in, the sheet's unfold
     /// and the page streak start over.
+    /// Captures: this poster in front, already there.
+    pub fn smoke_focus(&mut self, index: usize) {
+        self.focus = index;
+        self.focus_f = index as f32;
+    }
+
     fn refocus(&mut self, index: usize) {
         if index != self.focus {
             self.focus = index;

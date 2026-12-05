@@ -141,8 +141,17 @@ impl HudKind {
             x,
             y,
             scale: 1.0,
+            ..Hud::LOOK
         }
     }
+}
+
+/// A saved index below `len`, or `fallback`.
+fn small(value: Option<&Value>, len: usize, fallback: u8) -> u8 {
+    value
+        .and_then(Value::as_u64)
+        .filter(|&v| v < len as u64)
+        .map_or(fallback, |v| v as u8)
 }
 
 /// One HUD mod's state.
@@ -153,6 +162,30 @@ pub struct Hud {
     pub x: f32,
     pub y: f32,
     pub scale: f32,
+    /// Appearance (the poster sheet's Appearance tab): the text colour and
+    /// the background's colour as indexes into `hud_mods`' palettes, the
+    /// background on or off, its opacity in percent, and its corners (0 the
+    /// theme's pixel corners, 1 soft, 2 square).
+    pub text: u8,
+    pub fill: u8,
+    pub background: bool,
+    pub opacity: u8,
+    pub corners: u8,
+}
+
+impl Hud {
+    /// The look every card starts with: cream text on the dark card.
+    pub const LOOK: Hud = Hud {
+        enabled: false,
+        x: 0.0,
+        y: 0.0,
+        scale: 1.0,
+        text: 0,
+        fill: 0,
+        background: true,
+        opacity: 66,
+        corners: 0,
+    };
 }
 
 /// Gameplay and display toggles.
@@ -716,6 +749,22 @@ impl Settings {
                         .map(|v| v as f32)
                         .filter(|v| v.is_finite())
                         .map_or(default.scale, |v| v.clamp(0.5, 3.0)),
+                    text: small(
+                        entry.get("text"),
+                        crate::hud_mods::TEXT_COLORS.len(),
+                        default.text,
+                    ),
+                    fill: small(
+                        entry.get("fill"),
+                        crate::hud_mods::FILL_COLORS.len(),
+                        default.fill,
+                    ),
+                    background: entry
+                        .get("background")
+                        .and_then(Value::as_bool)
+                        .unwrap_or(default.background),
+                    opacity: small(entry.get("opacity"), 101, default.opacity),
+                    corners: small(entry.get("corners"), 3, default.corners),
                 };
             }
         }
@@ -925,7 +974,9 @@ impl Settings {
             let h = self.hud(kind);
             huds.insert(
                 kind.key().into(),
-                json!({"enabled": h.enabled, "x": h.x, "y": h.y, "scale": h.scale}),
+                json!({"enabled": h.enabled, "x": h.x, "y": h.y, "scale": h.scale,
+                    "text": h.text, "fill": h.fill, "background": h.background,
+                    "opacity": h.opacity, "corners": h.corners}),
             );
         }
         let t = self.toggles;
@@ -1107,6 +1158,28 @@ mod tests {
             );
         }
         assert_eq!(Settings::parse("{}").video.window_size, [960, 600]);
+    }
+
+    #[test]
+    fn hud_looks_round_trip_and_reject_bad_values() {
+        let mut settings = Settings::default();
+        *settings.hud_mut(HudKind::Armor) = Hud {
+            text: 6,
+            fill: 2,
+            background: false,
+            opacity: 35,
+            corners: 1,
+            ..settings.hud(HudKind::Armor)
+        };
+        let back = Settings::parse(&settings.to_json());
+        assert_eq!(back.hud(HudKind::Armor), settings.hud(HudKind::Armor));
+        let odd =
+            Settings::parse(r#"{"hud":{"armor":{"text":99,"fill":-1,"opacity":400,"corners":7}}}"#);
+        let armor = odd.hud(HudKind::Armor);
+        assert_eq!(
+            (armor.text, armor.fill, armor.opacity, armor.corners),
+            (0, 0, 66, 0)
+        );
     }
 
     #[test]

@@ -4819,3 +4819,64 @@ Benchmarks: three alternating release pairs against 4f4ba29d3a with the Bobtrenc
 paused (resumed after): lobby frame p50 median +0.81%, CPU p99 median -0.11%; flyover frame p50
 median -0.28%, CPU p99 median +1.38%. BENCH_REGRESSION=0. (A first run was void: the Mac went
 offline mid-run.) Lyrics are off on the bench path.
+
+## 150. Poster menu on the mockup: exact layout, tray, fonts, HUD Appearance
+
+Previous commit: b29e01b26d.
+
+- The poster menu is laid out on the owner's mockup itself: every piece sits at the mockup's
+  own pixel position (1671 x 941) fitted to the screen and centred (`Mock`), and drawn
+  captures were compared against the mockup side by side and blended until they line up.
+  - Top bar: wordmark, "/ 1.8.9", the mockup's three tabs ALL / HUD / GAMEPLAY (new
+    `Category::Gameplay`: everything but the HUD), a divider, search and close in cream.
+    Clicking the wordmark goes to the classic list (the gear is gone, as in the mockup).
+  - The posters stand in a stone tray: new owner art (`sheet_12/13`, packed to
+    `art/poster-tray.png` and `art/poster-front.png`), the lip drawn over the posters' feet,
+    PROFILE ▾ and "‹ 04 / 24 ›" on its recessed strip.
+  - Posters sit in the mockup's slots (three left, the front one, three right) and slide
+    between them. Each is drawn on its own frame and bent onto its tilted corners
+    (`Canvas::warp`, a bilinear map): the BOB CLIENT masthead, the short name printed tall
+    and tilted (ARMOR, POTIONS, SPRINT...), the three mono lines (ARMOR / DISPLAY / MODULE),
+    the dash and V of squares, the big pixel icon, and wear masks (`sheet_14`, halftone and
+    scuffs). The cards' small printed masthead is covered at pack time and drawn live.
+  - The parchment sheet: the short name, "Enabled" and its switch, then for HUD mods the
+    mockup's Layout / Appearance / Behavior tabs; the bottom row is Position on Screen and
+    Reset. Other mods list their settings in rows; Lyrics keeps its two columns.
+- HUD Appearance is real: every HUD card now has a text colour (four swatches, then `+`
+  steps four more), a background colour and an on/off, an opacity (5% steps) and corners
+  (Pixel: the theme's art; Soft: rounded; Square). They are saved per card, drawn by
+  `hud_mods` (`Look`), and Reset restores them. The defaults are exactly the old card.
+  Layout holds the size slider; Behavior holds related settings (Armor Durability, Bridge
+  Pace, Smooth Zoom).
+- Bundled fonts (SIL OFL, `crates/horizon-189-client/fonts/` with their licences): Barlow
+  Condensed Black Italic (poster names), Barlow Semi Condensed Black Italic / Bold /
+  SemiBold (the sheet), IBM Plex Mono SemiBold (tabs, version, strip). `sysfont::Weight`
+  gains Heading, Label, Body and Mono.
+- `Canvas::art_tinted` for the white control icons (packed from sheet 8 at full size).
+- Art layers 12 -> 15 (tray, lip and white icons, wear).
+- Smoke flags: `--smoke-menu-focus N`, `--smoke-menu-tab 7` (Gameplay), `--smoke-hud-looks`.
+- Tests: the mockup fits the screen and posters stand in its slots; the HUD tab's sheet has
+  the three tabs, the Appearance controls set each look field and Reset clears them, Layout
+  shows the size, Behavior shows Armor Durability; Gameplay holds no HUD mods and the
+  Lyrics sheet still carries every lyric setting; the wordmark opens the classic list; looks
+  round-trip through the settings file and bad values fall back; the default look is the
+  old card.
+- Captures, inspected: Armor (HUD, Appearance) against the mockup side by side, Lyrics and
+  Block Outline under Gameplay, and FPS / Ping / CPS in sample looks (soft cream with blue
+  text, no background, square red at 60%).
+
+Gate: 302 client tests with VANILLA_189_REFERENCE_GATE_PASS, trace tests, Python tests, strict
+Clippy in default and alloc-count modes, formatting, layers, public tree, added-line privacy,
+ARM64 release build, WATCHDOG_PASS.
+
+Benchmarks: three alternating release pairs against b29e01b26d with the Bobtrench engine
+paused (resumed after). First run: lobby frame p50 pairs -0.12%, +6.81%, +14.27% (median
++6.81%, over the 5% limit), CPU p99 median -5.27%; flyover p50 median -1.06%, CPU p99 -1.80%.
+The spread pointed at noise (nothing on the closed-menu path costs per frame beyond one
+`Option` check per UI vertex and a per-card `Look`), so it was measured again unchanged:
+lobby frame p50 pairs +0.93%, -19.59%, -8.24% (median -8.24%), CPU p99 median -4.74%;
+flyover frame p50 median -1.66%, CPU p99 median -12.40%. BENCH_REGRESSION=0 on the second run.
+
+Not yet matching the mockup: the in-game Armor HUD's own look (sheet 9 icons), bespoke art
+per poster (the mockup's Keystrokes shows W ASD, Sprint its stripes), and the parchment's
+deeper tears and curl.

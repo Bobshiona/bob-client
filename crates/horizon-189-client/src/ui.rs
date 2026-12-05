@@ -482,6 +482,29 @@ impl Default for Pages {
     }
 }
 
+/// A bilinear map from a rectangle onto four corners (top left, top right,
+/// bottom right, bottom left): what is drawn inside the rectangle lands on a
+/// tilted, perspective-squeezed surface, such as a poster on the shelf.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Warp {
+    pub from: [f32; 4],
+    pub to: [[f32; 2]; 4],
+}
+
+impl Warp {
+    pub fn map(&self, [x, y]: [f32; 2]) -> [f32; 2] {
+        let [x0, y0, x1, y1] = self.from;
+        let u = (x - x0) / (x1 - x0).max(1e-3);
+        let v = (y - y0) / (y1 - y0).max(1e-3);
+        let [a, b, c, d] = self.to;
+        std::array::from_fn(|i| {
+            let top = a[i] + (b[i] - a[i]) * u;
+            let bottom = d[i] + (c[i] - d[i]) * u;
+            top + (bottom - top) * v
+        })
+    }
+}
+
 /// Builds one frame's interface geometry.
 pub struct Canvas<'a> {
     pub res: &'a Resources,
@@ -492,6 +515,8 @@ pub struct Canvas<'a> {
     /// Added after `scale`, in GUI pixels: scaling about a point.
     pub shift: [f32; 2],
     pub scale: f32,
+    /// Bends the next draws onto four corners, after `scale` and `shift`.
+    pub warp: Option<Warp>,
     pub out: Vec<Vertex>,
     /// Drawn first with the inverting blend of the crosshair.
     pub inverted: Vec<Vertex>,
@@ -520,6 +545,7 @@ impl<'a> Canvas<'a> {
             tick,
             scale: 1.0,
             shift: [0.0; 2],
+            warp: None,
             out: Vec::with_capacity(16 * 1024),
             inverted: Vec::new(),
             glass: Default::default(),
@@ -537,18 +563,19 @@ impl<'a> Canvas<'a> {
         layer: u32,
         color: [f32; 4],
     ) {
-        let (scale, shift) = (self.scale, self.shift);
+        let (scale, shift, warp) = (self.scale, self.shift, self.warp);
         let out = if inverted {
             &mut self.inverted
         } else {
             &mut self.out
         };
         for i in [0, 1, 2, 0, 2, 3] {
+            let p = [
+                corners[i][0] * scale + shift[0],
+                corners[i][1] * scale + shift[1],
+            ];
             out.push(Vertex {
-                position: [
-                    corners[i][0] * scale + shift[0],
-                    corners[i][1] * scale + shift[1],
-                ],
+                position: warp.map_or(p, |w| w.map(p)),
                 uv: uv[i],
                 layer,
                 color,
@@ -677,11 +704,12 @@ impl<'a> Canvas<'a> {
         let corners = [[left, upper], [right, upper], [right, lower], [left, lower]];
         let colors = [t, t, b, b];
         for i in [0, 1, 2, 0, 2, 3] {
+            let p = [
+                corners[i][0] * self.scale + self.shift[0],
+                corners[i][1] * self.scale + self.shift[1],
+            ];
             self.out.push(Vertex {
-                position: [
-                    corners[i][0] * self.scale + self.shift[0],
-                    corners[i][1] * self.scale + self.shift[1],
-                ],
+                position: self.warp.map_or(p, |w| w.map(p)),
                 uv: [0.0; 2],
                 layer: UNTEXTURED,
                 color: colors[i],
@@ -809,6 +837,24 @@ impl<'a> Canvas<'a> {
                 (y + h) as f32 / s,
             ],
             opacity,
+        );
+    }
+
+    /// White artwork in `rect` tinted `color` (0xAARRGGBB).
+    pub fn art_tinted(&mut self, image: crate::art::Image, rect: [f32; 4], color: u32) {
+        let (layer, [x, y, w, h]) = image.place();
+        let s = crate::art::SIZE as f32;
+        let mut wanted = self.pages.art.get();
+        wanted[layer as usize] = true;
+        self.pages.art.set(wanted);
+        let [x0, y0, x1, y1] = rect;
+        let [u0, v0, u1, v1] = [x, y, x + w, y + h].map(|t| t as f32 / s);
+        self.quad(
+            false,
+            [[x0, y0], [x1, y0], [x1, y1], [x0, y1]],
+            [[u0, v0], [u1, v0], [u1, v1], [u0, v1]],
+            crate::art::FLAG | layer,
+            argb(color),
         );
     }
 
