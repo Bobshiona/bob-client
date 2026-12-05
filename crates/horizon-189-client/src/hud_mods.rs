@@ -515,7 +515,43 @@ fn place(hud: Hud, size: (f32, f32), screen: (f32, f32)) -> [f32; 4] {
     let y = (hud.y * screen.1)
         .clamp(0.0, (screen.1 - h).max(0.0))
         .floor();
-    [x, y, x + w, y + h]
+    clear_of_hotbar([x, y, x + w, y + h], screen)
+}
+
+/// The vanilla bar stack at the bottom centre: the 182-wide hotbar, the
+/// experience bar, and health, armor, hunger and air above it
+/// (`GuiIngame.renderGameOverlay`), 59 GUI pixels tall.
+fn hotbar_zone(screen: (f32, f32)) -> [f32; 4] {
+    let mid = (screen.0 / 2.0).floor();
+    [mid - 92.0, screen.1 - 59.0, mid + 92.0, screen.1]
+}
+
+/// A card that would cover the hotbar stack moves just clear of it: up
+/// above it, or out to whichever side is nearer when it fits there. Only
+/// the drawn spot moves; the saved position is kept, so a larger window
+/// puts the card back where it was.
+pub fn clear_of_hotbar(rect: [f32; 4], screen: (f32, f32)) -> [f32; 4] {
+    let zone = hotbar_zone(screen);
+    let [x0, y0, x1, y1] = rect;
+    if x1 <= zone[0] || x0 >= zone[2] || y1 <= zone[1] || y0 >= zone[3] {
+        return rect;
+    }
+    let (w, h) = (x1 - x0, y1 - y0);
+    let left = zone[0] - w;
+    let right = zone[2];
+    let up = zone[1] - h;
+    // The nearest side that fits on screen, by distance moved.
+    let mut best: Option<(f32, [f32; 4])> = None;
+    for (fits, moved, at) in [
+        (up >= 0.0, y0 - up, [x0, up]),
+        (left >= 0.0, x0 - left, [left, y0]),
+        (right + w <= screen.0, right - x0, [right, y0]),
+    ] {
+        if fits && best.is_none_or(|(d, _)| moved < d) {
+            best = Some((moved, [at[0], at[1], at[0] + w, at[1] + h]));
+        }
+    }
+    best.map_or(rect, |(_, r)| r.map(f32::floor))
 }
 
 /// Draw every enabled card (all of them while editing) at its own scale;
@@ -969,6 +1005,39 @@ mod tests {
                 assert!(apart, "{a:?} {ra:?} overlaps {b:?} {rb:?}");
             }
         }
+    }
+
+    #[test]
+    fn cards_never_cover_the_hotbar_stack() {
+        let screen = (480.0, 270.0);
+        let zone = hotbar_zone(screen);
+        // A counter dragged onto the hotbar row, a wide card over its middle,
+        // and one hanging off its left end.
+        for (x, y, w, h) in [
+            (0.45, 0.97, 60.0, 16.0),
+            (0.40, 0.90, 120.0, 30.0),
+            (0.22, 0.95, 60.0, 40.0),
+        ] {
+            let hud = Hud {
+                enabled: true,
+                x,
+                y,
+                scale: 1.0,
+            };
+            let r = place(hud, (w, h), screen);
+            let apart = r[2] <= zone[0] || r[0] >= zone[2] || r[3] <= zone[1] || r[1] >= zone[3];
+            assert!(apart, "{r:?} covers the hotbar {zone:?}");
+            assert_eq!((r[2] - r[0], r[3] - r[1]), (w, h));
+            assert!(r[0] >= 0.0 && r[1] >= 0.0 && r[2] <= screen.0 && r[3] <= screen.1);
+        }
+        // Cards elsewhere don't move.
+        let corner = Hud {
+            enabled: true,
+            x: 0.0,
+            y: 0.0,
+            scale: 1.0,
+        };
+        assert_eq!(place(corner, (60.0, 16.0), screen), [0.0, 0.0, 60.0, 16.0]);
     }
 
     #[test]

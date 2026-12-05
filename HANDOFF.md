@@ -4557,3 +4557,32 @@ ARM64 release build, WATCHDOG_PASS packets=234 windows=2.
 Benchmarks: three alternating release pairs against 1c8519bbab: lobby frame p50 median
 -5.84%, CPU p99 median +0.74%; flyover frame p50 median -2.01%, CPU p99 median +1.43%.
 BENCH_REGRESSION=0. The launcher scene is not on the bench path.
+
+## 143. HUD cards keep clear of the hotbar
+
+Previous commit: 11c0bcc78b.
+
+- Item counters and other cards could draw on top of the hotbar. The owner's capture showed
+  slimeball 351, a clock and a book 54 over the slots: a saved position on the bottom row,
+  with nothing stopping it there. Now `place` keeps every card out of the vanilla bar stack
+  at the bottom centre (`GuiIngame.renderGameOverlay`: the 182-wide hotbar, experience bar,
+  health, armor, hunger and air; 184 by 59 GUI pixels).
+  - A card that would cover it moves the shortest way clear (up, left or right) that still
+    fits on screen.
+  - Only the drawn spot moves. The saved position stays, so a bigger window or GUI scale
+    puts the card back. Dragging a card onto the hotbar in Edit HUD stops at its edge,
+    because the editor uses the same rectangles.
+- New test: cards dragged onto the hotbar row, over its middle and off its left end end up
+  clear of it, keep their size and stay on screen; a card elsewhere doesn't move.
+- Note from the 142 follow-up: a direct A/B of 142 against f2825fc147 (138) read lobby CPU p99
+  +1.39% (the +12% to +17% in 139 to 141 was noise) and flyover frame p50 +5.69% (pairs
+  +5.69%, -4.77%, +6.49%). Against 142, this push reads flyover p50 -8.46%, so that
+  looks like noise too.
+
+Gate: 290 client tests with VANILLA_189_REFERENCE_GATE_PASS, trace tests, Python tests, strict
+Clippy in default and alloc-count modes, formatting, layers, public tree, added-line privacy,
+ARM64 release build, WATCHDOG_PASS packets=234 windows=2.
+
+Benchmarks: three alternating release pairs against 11c0bcc78b: lobby frame p50 median
+-1.72%, CPU p99 median -11.84%; flyover frame p50 median -8.46%, CPU p99 median -0.75%.
+BENCH_REGRESSION=0.
