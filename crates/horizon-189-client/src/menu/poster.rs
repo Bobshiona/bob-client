@@ -50,6 +50,18 @@ const RIGHT: [u32; 4] = [533, 828, 6, 9];
 const STAR: [u32; 4] = [614, 827, 12, 10];
 const STAR_ON: [u32; 4] = [635, 827, 11, 10];
 
+/// A motion frame: rows A1 flip, A2 ink stamp, A3 particles, A4 sheen, A5
+/// spinner, A6 equaliser, B1 knob squash, B2 hover ring, B3 page streak, B4
+/// parchment unfold; eight 96-texel frames each.
+fn motion(row: u32, frame: u32) -> Image {
+    Image::Poster(3, [frame.min(7) * 96, row * 96, 96, 96])
+}
+
+/// Once-only strips: 22 ms a frame (the motion spec's 176 ms strips).
+const FRAME: f32 = 0.022;
+/// The front poster's flip-in.
+const FLIP: f32 = 0.14;
+
 fn chrome(rect: [u32; 4]) -> Image {
     Image::Poster(CHROME, rect)
 }
@@ -233,6 +245,8 @@ pub(super) struct Scene {
     pub prev: [f32; 4],
     pub next: [f32; 4],
     pub page: [f32; 2],
+    /// The profile list's rows, above the profile, while it is open.
+    pub modes: Vec<(GameMode, [f32; 4])>,
     /// Back to front.
     pub posters: Vec<Poster>,
     pub sheet: Option<Sheet>,
@@ -352,7 +366,21 @@ pub(super) fn scene(menu: &Menu, layout: Layout, settings: &Settings) -> Scene {
         let rect = [px, top - 8.0, px + pw, top + ch - 10.0];
         sheet(entry, rect, settings)
     });
+    let modes = if menu.profiles {
+        let n = GameMode::ALL.len() as f32;
+        GameMode::ALL
+            .iter()
+            .enumerate()
+            .map(|(i, &m)| {
+                let y = profile[1] - 6.0 - (n - i as f32) * 14.0;
+                (m, [profile[0] - 6.0, y, profile[0] + 104.0, y + 14.0])
+            })
+            .collect()
+    } else {
+        Vec::new()
+    };
     Scene {
+        modes,
         bar,
         tabs,
         search,
@@ -530,6 +558,16 @@ pub(super) fn draw(menu: &Menu, canvas: &mut Canvas<'_>, settings: &Settings, mo
         .map(|p| p.bounds[2] - p.bounds[0])
         .fold(0.0f32, f32::max);
     let title_size = (front_w * 0.2).round().max(10.0);
+    // The poster under the mouse restarts its sheen when it changes.
+    let under = s
+        .posters
+        .iter()
+        .rev()
+        .find(|p| menu.open && inside(p.bounds, mouse))
+        .map(|p| p.index);
+    if menu.hovered.get().map(|(i, _)| i) != under {
+        menu.hovered.set(under.map(|i| (i, 0.0)));
+    }
     for p in &s.posters {
         draw_poster(canvas, p, settings, menu, mouse, title_size);
     }
@@ -587,6 +625,39 @@ pub(super) fn draw(menu: &Menu, canvas: &mut Canvas<'_>, settings: &Settings, mo
         Weight::Semibold,
         fade(CREAM, e),
     );
+    // A speed streak swipes across the counter when the page turns.
+    if menu.flip_t < 8.0 * FRAME {
+        let frame = (menu.flip_t / FRAME) as u32;
+        let (cx, cy) = (s.page[0], s.page[1] + 4.0);
+        canvas.art(
+            motion(8, frame),
+            [cx - 30.0, cy - 14.0, cx + 30.0, cy + 14.0],
+            e * 0.8,
+        );
+    }
+    if !s.modes.is_empty() {
+        let first = s.modes[0].1;
+        let last = s.modes[s.modes.len() - 1].1;
+        let list = [first[0] - 4.0, first[1] - 4.0, last[2] + 4.0, last[3] + 4.0];
+        nine(canvas, CHROME, STRIP, 14, list, 6.0, e);
+        for (mode, r) in &s.modes {
+            let on = settings.mode_active(*mode);
+            if on || hover(*r) {
+                let src = if on { PILL_ON } else { PILL };
+                nine(canvas, CHROME, src, 16, *r, 5.0, e);
+            }
+            let ink = if on { INK } else { CREAM };
+            let label = mode.title().to_uppercase();
+            canvas.system_text(
+                &label,
+                r[0] + 8.0,
+                r[1] + 3.0,
+                SMALL,
+                Weight::Semibold,
+                fade(ink, e),
+            );
+        }
+    }
     for (r, glyph) in [(s.prev, "‹"), (s.next, "›")] {
         let o = if hover(r) { 1.0 } else { 0.6 };
         centred(canvas, glyph, r, 10.0, Weight::Semibold, fade(CREAM, e * o));
@@ -666,7 +737,25 @@ fn draw_poster(
     } else {
         0.0
     };
-    let corners = p.corners.map(|[x, y]| [x, y - lift]);
+    let mut corners = p.corners.map(|[x, y]| [x, y - lift]);
+    // The front poster flips in edge-on when it arrives, showing its back
+    // for the first part of the turn.
+    let flip = if front {
+        (menu.flip_t / FLIP).min(1.0)
+    } else {
+        1.0
+    };
+    if flip < 1.0 {
+        let mid = (p.bounds[0] + p.bounds[2]) / 2.0;
+        let squeeze = ease(flip).max(0.04);
+        for c in &mut corners {
+            c[0] = mid + (c[0] - mid) * squeeze;
+        }
+        if flip < 0.45 {
+            canvas.art_corners(card(6), corners, p.alpha);
+            return;
+        }
+    }
     let [x0, y0, x1, y1] = [
         p.bounds[0],
         p.bounds[1] - lift,
@@ -737,6 +826,35 @@ fn draw_poster(
     if p.entry.enabled(settings) == Some(false) {
         canvas.art_corners(card(8), corners, a * 0.45);
     }
+    // A sheen sweeps once across the poster under the mouse.
+    if let Some((index, t)) = menu.hovered.get()
+        && index == p.index
+        && t < 8.0 * FRAME
+    {
+        let frame = (t / FRAME) as u32;
+        canvas.art_corners(motion(3, frame), corners, a * 0.9);
+    }
+    // Switched on: an ink stamp blooms over its icon, with a few scraps.
+    if let Some((entry, age)) = menu.stamp
+        && entry == p.entry
+        && age < 8.0 * FRAME
+    {
+        let frame = (age / FRAME) as u32;
+        let (cx, cy) = (ix + side / 2.0, iy + side / 2.0);
+        let r = side * 0.7;
+        canvas.art(motion(1, frame), [cx - r, cy - r, cx + r, cy + r], a);
+        for k in 0..3u32 {
+            let drift = age * 60.0;
+            let (dx, dy) = [(-1.0, -0.6), (0.8, -0.9), (0.2, 1.0)][k as usize];
+            let (px, py) = (cx + dx * (r * 0.6 + drift), cy + dy * (r * 0.6 + drift));
+            let fade_out = 1.0 - age / (8.0 * FRAME);
+            canvas.art(
+                motion(2, k * 2 + 1),
+                [px - 5.0, py - 5.0, px + 5.0, py + 5.0],
+                a * fade_out,
+            );
+        }
+    }
 }
 
 fn knob(menu: &Menu, entry: Entry, on: bool) -> f32 {
@@ -768,7 +886,15 @@ fn draw_sheet(
     let hover = |r: [f32; 4]| menu.open && inside(r, mouse);
     let shifted = |q: [f32; 4]| [q[0] + shift, q[1], q[2] + shift, q[3]];
     let r = shifted(sheet.rect);
-    nine(canvas, CHROME, PARCHMENT, 20, r, 10.0, e);
+    // The parchment unfolds from the poster's edge (B4), then the real sheet
+    // takes over.
+    if menu.panel_t < 1.0 {
+        let frame = (menu.panel_t * 8.0) as u32;
+        let m = (r[2] - r[0]) * 0.09;
+        let unfold = [r[0] - m, r[1] - m, r[2] + m, r[3] + m];
+        canvas.art(motion(9, frame), unfold, e * (1.0 - t).clamp(0.0, 1.0));
+    }
+    nine(canvas, CHROME, PARCHMENT, 20, r, 10.0, e * t.max(0.15));
     let left = r[0] + 14.0;
     let right = r[2] - 14.0;
     canvas.system_text(
@@ -988,9 +1114,14 @@ pub(super) fn reset(entry: Entry, settings: &mut Settings) {
 fn step(menu: &mut Menu, count: usize, by: i64) {
     let last = count.saturating_sub(1) as i64;
     let next = (menu.focus as i64 + by).clamp(0, last.max(0)) as usize;
-    if next != menu.focus {
-        menu.focus = next;
-        menu.panel_t = 0.0;
+    menu.refocus(next);
+}
+
+/// Switch `entry`; switching it on stamps its poster.
+fn flip_switch(menu: &mut Menu, entry: Entry, settings: &mut Settings) {
+    entry.activate(settings);
+    if entry.enabled(settings) == Some(true) {
+        menu.stamp = Some((entry, 0.0));
     }
 }
 
@@ -1007,6 +1138,15 @@ pub(super) fn click(
     settings: &mut Settings,
 ) -> Click {
     let s = scene(menu, layout, settings);
+    // The profile list takes the click first, and closes on any click.
+    if menu.profiles {
+        menu.profiles = false;
+        if let Some((mode, _)) = s.modes.iter().find(|(_, r)| inside(*r, mouse)) {
+            settings.apply_mode(*mode);
+            return Click::Changed;
+        }
+        return Click::Back;
+    }
     if inside(s.close, mouse) {
         menu.close();
         return Click::Close;
@@ -1026,8 +1166,8 @@ pub(super) fn click(
         if menu.category != *category {
             (menu.tab_from, menu.tab_t) = (menu.category, 0.0);
             menu.category = *category;
-            menu.focus = 0;
-            menu.panel_t = 0.0;
+            menu.focus = usize::MAX;
+            menu.refocus(0);
         }
         return Click::Back;
     }
@@ -1042,7 +1182,7 @@ pub(super) fn click(
         for row in &sheet.rows {
             match &row.control {
                 Control::Switch(q) if inside(*q, mouse) => {
-                    row.entry.activate(settings);
+                    flip_switch(menu, row.entry, settings);
                     return Click::Changed;
                 }
                 Control::Segments(segments) => {
@@ -1097,12 +1237,11 @@ pub(super) fn click(
     // A poster comes to the front; clicking the front one switches it.
     if let Some(p) = s.posters.iter().rev().find(|p| inside(p.bounds, mouse)) {
         if p.index != menu.focus {
-            menu.focus = p.index;
-            menu.panel_t = 0.0;
+            menu.refocus(p.index);
             return Click::Back;
         }
         if p.entry.enabled(settings).is_some() {
-            p.entry.activate(settings);
+            flip_switch(menu, p.entry, settings);
             return Click::Changed;
         }
         return Click::Nothing;
@@ -1116,11 +1255,8 @@ pub(super) fn click(
         return Click::Back;
     }
     if inside(s.profile, mouse) {
-        // The next game mode's setup.
-        let now = GameMode::ALL.iter().position(|&m| settings.mode_active(m));
-        let next = GameMode::ALL[now.map_or(0, |i| (i + 1) % GameMode::ALL.len())];
-        settings.apply_mode(next);
-        return Click::Changed;
+        menu.profiles = !menu.profiles;
+        return Click::Back;
     }
     Click::Nothing
 }
@@ -1189,6 +1325,45 @@ mod tests {
         let peek = (r[2] - 4.0, (r[1] + r[3]) / 2.0);
         assert_eq!(click(&mut menu, layout, peek, &mut settings), Click::Back);
         assert_eq!(menu.focus, 2);
+    }
+
+    #[test]
+    fn switching_on_stamps_the_poster_and_the_profile_list_applies_a_mode() {
+        let layout = Layout::new((1920, 1200), 1.0, 4);
+        let mut settings = Settings::default();
+        let mut menu = open(&settings);
+        menu.category = Category::Combat;
+        let s = scene(&menu, layout, &settings);
+        let sheet = s.sheet.expect("a sheet");
+        let Control::Switch(q) = sheet.rows[0].control else {
+            panic!("a switch");
+        };
+        let was = sheet.entry.enabled(&settings);
+        click(&mut menu, layout, centre(q), &mut settings);
+        let stamped = menu.stamp.map(|(e, _)| e);
+        assert_eq!(
+            stamped.is_some(),
+            was == Some(false),
+            "only switching on stamps"
+        );
+        // The page streak and flip start over on a new front poster.
+        menu.step(1.0, &settings);
+        browse(&mut menu, &settings, 1);
+        assert_eq!((menu.focus, menu.flip_t, menu.panel_t), (1, 0.0, 0.0));
+        // The profile opens a list; a row applies its mode and closes it.
+        let s = scene(&menu, layout, &settings);
+        assert_eq!(
+            click(&mut menu, layout, centre(s.profile), &mut settings),
+            Click::Back
+        );
+        let s = scene(&menu, layout, &settings);
+        assert_eq!(s.modes.len(), GameMode::ALL.len());
+        let (mode, row) = s.modes[2];
+        assert_eq!(
+            click(&mut menu, layout, centre(row), &mut settings),
+            Click::Changed
+        );
+        assert!(settings.mode_active(mode) && !menu.profiles);
     }
 
     #[test]

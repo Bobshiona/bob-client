@@ -4734,3 +4734,32 @@ What's left for the poster menu:
 - Layout / Appearance / Behavior sub-tabs once mods have more settings
 - a profile dropdown instead of cycling
 - the poster style for Edit HUD's buttons
+
+## 147. Poster menu: motion frames and profile list
+
+Previous commit: 8f7bbac6f1.
+
+- The packed motion frames are now drawn, each from the owner's motion sheet at about 45 fps:
+  - the front poster flips in when it changes (squeezes to its back, then opens)
+  - the parchment sheet unfolds before its contents fade in
+  - turning a mod on stamps an ink mark on its poster with three particles
+  - the hovered poster gets a sheen pass
+  - the page counter gets a short streak when the page changes
+- PROFILE is now a list: clicking it opens the game modes above the strip; a mode applies on
+  click and any click closes the list. Closing the menu closes it too.
+- Arrow keys and clicks share one refocus path, so the flip and unfold replay on every page
+  change.
+- New test: switching a mod on stamps its poster, and the profile list applies a mode.
+- Capture, inspected at 1920x1200: Combat tab (Zoom sheet) matches the static layout of 146.
+
+Gate: 295 client tests with VANILLA_189_REFERENCE_GATE_PASS, trace tests, Python tests, strict
+Clippy in default and alloc-count modes, formatting, layers, public tree, added-line privacy,
+ARM64 release build, WATCHDOG_PASS. The first run failed REFERENCE on interleaved test output
+(the occlusion test's "ok" was split by another test's print); the unchanged rerun passed.
+
+Benchmarks: three alternating release pairs against 8f7bbac6f1 with the Bobtrench engine
+paused (resumed after): lobby frame p50 median -0.35%, CPU p99 median +0.63%; flyover frame p50
+median -3.16%, CPU p99 median -1.34%. BENCH_REGRESSION=0. The menu is closed on the bench path.
+
+Still to do for the poster menu: Layout / Appearance / Behavior sub-tabs, the knob squash,
+hover ring, equaliser and spinner frames, and the poster style for Edit HUD's buttons.

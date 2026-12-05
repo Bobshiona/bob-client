@@ -1075,6 +1075,14 @@ pub struct Menu {
     focus_f: f32,
     focus_v: f32,
     panel_t: f32,
+    /// Seconds since the front poster changed (its flip-in and the page
+    /// streak), since a mod was switched on (its ink stamp), and the poster
+    /// under the mouse with how long it has been there (its sheen).
+    flip_t: f32,
+    stamp: Option<(Entry, f32)>,
+    hovered: std::cell::Cell<Option<(usize, f32)>>,
+    /// The profile list is open.
+    profiles: bool,
 }
 
 impl Menu {
@@ -1121,6 +1129,13 @@ impl Menu {
         self.lyrics_t = approach(self.lyrics_t, lyrics, dt / EXPAND_SECONDS);
         self.tab_t = approach(self.tab_t, 1.0, dt / TAB_SECONDS);
         self.panel_t = approach(self.panel_t, 1.0, dt / PANEL_SECONDS);
+        self.flip_t = (self.flip_t + dt).min(10.0);
+        if let Some((entry, age)) = self.stamp {
+            self.stamp = (age < 1.0).then_some((entry, age + dt));
+        }
+        if let Some((index, t)) = self.hovered.get() {
+            self.hovered.set(Some((index, (t + dt).min(10.0))));
+        }
         if settings.menu_preset == MenuPreset::Bob && self.open {
             let count = poster::posters(self, settings).len();
             self.focus = self.focus.min(count.saturating_sub(1));
@@ -1214,12 +1229,12 @@ impl Menu {
         }
         // Along the poster shelf (`step` keeps it on the shelf).
         if matches!(key, KeyCode::ArrowLeft | KeyCode::ArrowRight) {
-            self.focus = if key == KeyCode::ArrowLeft {
+            let next = if key == KeyCode::ArrowLeft {
                 self.focus.saturating_sub(1)
             } else {
                 self.focus + 1
             };
-            self.panel_t = 0.0;
+            self.refocus(next);
             return true;
         }
         match key {
@@ -1251,7 +1266,18 @@ impl Menu {
         true
     }
 
+    /// Bring poster `index` to the front: its flip-in, the sheet's unfold
+    /// and the page streak start over.
+    fn refocus(&mut self, index: usize) {
+        if index != self.focus {
+            self.focus = index;
+            self.panel_t = 0.0;
+            self.flip_t = 0.0;
+        }
+    }
+
     pub fn toggle(&mut self) {
+        self.profiles = false;
         if self.editing {
             self.editing = false;
             self.open = true;
