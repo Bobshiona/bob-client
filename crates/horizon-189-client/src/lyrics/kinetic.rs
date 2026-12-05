@@ -1,0 +1,372 @@
+//! Six different spatial grammars driven by the same absolute word clock.
+//! Sampling absolute time makes seeks and dropped frames deterministic.
+use super::{View, argb, mix, word_color};
+use crate::{sysfont::Weight, ui::Canvas};
+
+fn spring(age: f32) -> f32 {
+    if age <= 0.0 {
+        return 0.0;
+    }
+    1.0 - (-14.0 * age).exp() * ((19.0 * age).cos() + 14.0 / 19.0 * (19.0 * age).sin())
+}
+
+pub(super) fn height(view: &View, size: f32) -> f32 {
+    match view.options.extras[0] {
+        1 => size * 2.0,
+        4 => size * 2.3,
+        5 => size * 3.1,
+        _ => size * 1.5,
+    }
+}
+
+fn clip_right(canvas: &mut Canvas<'_>, first: usize, right: f32) {
+    let right = right * canvas.scale + canvas.shift[0];
+    for glyph in canvas.out[first..].chunks_mut(6) {
+        let lo = glyph
+            .iter()
+            .map(|v| v.position[0])
+            .fold(f32::INFINITY, f32::min);
+        let hi = glyph
+            .iter()
+            .map(|v| v.position[0])
+            .fold(f32::NEG_INFINITY, f32::max);
+        let u0 = glyph.iter().map(|v| v.uv[0]).fold(f32::INFINITY, f32::min);
+        let u1 = glyph
+            .iter()
+            .map(|v| v.uv[0])
+            .fold(f32::NEG_INFINITY, f32::max);
+        for v in glyph {
+            if v.position[0] > right {
+                v.position[0] = right.max(lo);
+                v.uv[0] = u0 + (u1 - u0) * ((right - lo) / (hi - lo).max(0.001)).clamp(0.0, 1.0);
+                if right <= lo {
+                    v.color[3] = 0.0;
+                }
+            }
+        }
+    }
+}
+
+fn project(canvas: &mut Canvas<'_>, first: usize, y: f32, seconds: f32) {
+    let sy = y * canvas.scale + canvas.shift[1];
+    let tilt = 0.13 + (seconds * 0.31).sin() * 0.045;
+    for v in &mut canvas.out[first..] {
+        let dy = v.position[1] - sy;
+        let depth = dy * tilt.sin();
+        v.position[1] = sy + dy * tilt.cos() * 180.0 / (180.0 + depth);
+    }
+}
+
+#[allow(clippy::too_many_arguments)]
+pub(super) fn draw(
+    canvas: &mut Canvas<'_>,
+    view: &View,
+    x: f32,
+    y: f32,
+    size: f32,
+    weight: Weight,
+    alpha: f32,
+) -> bool {
+    if view.words.is_empty() {
+        return false;
+    }
+    let preset = view.options.extras[0];
+    let weight = if preset == 5 { Weight::Display } else { weight };
+    let reduced = view.options.extras[12] != 0;
+    let active = view
+        .words
+        .iter()
+        .rposition(|w| w.start <= view.lyric_position)
+        .unwrap_or(0);
+    let match_album = view.options.extras[9] != 0;
+    let color = |i| {
+        if match_album || preset == 4 && view.options.color == 0 {
+            view.accent
+        } else {
+            word_color(view.options.color, i, view.words.len(), view.seconds)
+        }
+    };
+    let secondary = view.art.as_ref().map_or(0xD6D6E0, |a| a.variants.secondary);
+    let text_color = if preset == 4 {
+        0x1E1E1A
+    } else if match_album {
+        mix(view.accent, 0xFFFFFF, 0.8)
+    } else {
+        color(active)
+    };
+    if preset == 2 {
+        // Codestyle reveals characters at the word's own timestamp, with a
+        // cursor that follows the actual measured advance (Unicode safe).
+        let mut text = String::new();
+        for (i, w) in view.words.iter().enumerate() {
+            if view.lyric_position < w.start {
+                break;
+            }
+            let t = ((view.lyric_position - w.start) / (w.end - w.start).max(0.04)).clamp(0.0, 1.0);
+            let n = if reduced {
+                w.text.chars().count()
+            } else {
+                (w.text.chars().count() as f64 * t).ceil() as usize
+            };
+            text.extend(w.text.chars().take(n));
+            if i == active {
+                break;
+            }
+        }
+        let mut row = String::new();
+        let mut row_width = 0.0;
+        let mut cy = y;
+        for c in text.chars() {
+            let glyph = c.to_string();
+            let advance = canvas.system_width(&glyph, size, Weight::Mono);
+            if row_width + advance > 300.0 && !row.is_empty() {
+                canvas.system_text(&row, x, cy, size, Weight::Mono, argb(alpha, text_color));
+                row.clear();
+                row_width = 0.0;
+                cy += size + 2.0;
+            }
+            row.push(c);
+            row_width += advance;
+        }
+        let width = canvas.system_text(&row, x, cy, size, Weight::Mono, argb(alpha, text_color));
+        if reduced || (view.seconds * 2.0).fract() < 0.6 {
+            canvas.rect(
+                x + width + 1.0,
+                cy + 1.0,
+                x + width + 2.0,
+                cy + size,
+                argb(alpha, color(active)),
+            );
+        }
+        return true;
+    }
+    if preset == 1 {
+        // A moving three-word lens, with a continuous focal coordinate.
+        let a = &view.words[active];
+        let t =
+            ((view.lyric_position - a.start) / (a.end - a.start).max(0.04)).clamp(0.0, 1.0) as f32;
+        let focal = active as f32 + if reduced { 0.0 } else { t - 0.35 };
+        let mut cx = x;
+        for i in active.saturating_sub(1)..=(active + 1).min(view.words.len() - 1) {
+            let d = i as f32 - focal;
+            let scale = 0.8 + 0.65 * (-d * d * 1.8).exp();
+            cx += canvas.system_text(
+                &view.words[i].text,
+                cx,
+                y + (1.45 - scale) * size * 0.6,
+                size * scale,
+                weight,
+                argb(
+                    alpha * (0.45 + 0.55 * (-d * d).exp()),
+                    if i == active { color(i) } else { secondary },
+                ),
+            );
+        }
+        return true;
+    }
+    if preset == 5 {
+        let centre = x + canvas
+            .system_width(&view.current, size, weight)
+            .clamp(140.0, 300.0)
+            / 2.0;
+        for (offset, i) in [
+            active.checked_sub(1).map(|i| (-1, i)),
+            Some((0, active)),
+            (active + 1 < view.words.len()).then_some((1, active + 1)),
+        ]
+        .into_iter()
+        .flatten()
+        {
+            let w = &view.words[i];
+            let age = (view.lyric_position - w.start) as f32;
+            let enter = if reduced { 1.0 } else { spring(age) };
+            let em = if offset == 0 {
+                size * (1.3 + 0.2 * enter)
+            } else {
+                size * 0.7
+            };
+            let text = w.text.trim();
+            let width = canvas.system_width(text, em, weight);
+            let px = centre - width / 2.0;
+            let py = y
+                + size
+                + (offset as f32 * size * 1.05)
+                + if offset == 0 {
+                    (1.0 - enter) * size * 0.5
+                } else {
+                    0.0
+                };
+            canvas.system_text(
+                text,
+                px,
+                py,
+                em,
+                weight,
+                argb(alpha * if offset == 0 { 0.55 } else { 0.3 }, text_color),
+            );
+            if offset == 0 {
+                let fill = ((view.lyric_position - w.start) / (w.end - w.start).max(0.04))
+                    .clamp(0.0, 1.0) as f32;
+                let first = canvas.out.len();
+                canvas.system_text(text, px, py, em, weight, argb(alpha, color(i)));
+                clip_right(canvas, first, px + width * fill);
+                if view.options.extras[11] != 0 {
+                    canvas.rect(
+                        px - 4.0,
+                        py + em * 0.45,
+                        px - 2.0,
+                        py + em * 0.55,
+                        argb(alpha, color(i)),
+                    );
+                }
+            }
+        }
+        return true;
+    }
+    let width = canvas.system_width(&view.current, size, weight);
+    let line_width = width.min(300.0);
+    let origin = if preset == 5 {
+        x + (line_width - width).max(0.0) / 2.0
+    } else {
+        x
+    };
+    if preset == 4 {
+        // Notification arrival uses one shared damped spring, separate from
+        // word fill. The backing is the supplied value-box paper sprite.
+        let enter = if reduced { 1.0 } else { spring(view.age) };
+        if let Some(previous) = view.previous.as_ref() {
+            let previous = super::fit(canvas, previous, size * 0.65, Weight::Regular, line_width);
+            let width = canvas.system_width(&previous, size * 0.65, Weight::Regular);
+            canvas.art(
+                crate::art::Image::Poster(8, [360, 252, 144, 64]),
+                [x - 1.0, y - 1.0, x + width + 4.0, y + size * 0.7],
+                alpha * 0.35,
+            );
+            canvas.system_text(
+                &previous,
+                x + 1.0,
+                y,
+                size * 0.65,
+                Weight::Regular,
+                argb(alpha * 0.4, 0x1E1E1A),
+            );
+        }
+        let by = y + size * 0.9 + (1.0 - enter) * size * 1.2;
+        canvas.art(
+            crate::art::Image::Poster(8, [360, 252, 144, 64]),
+            [
+                x - 3.0,
+                by - 3.0,
+                x + line_width + 6.0,
+                by + (width / 300.0).ceil().max(1.0) * (size + 2.0) + 3.0,
+            ],
+            alpha * 0.9,
+        );
+    }
+    let mut cx = origin;
+    let mut cy = y;
+    let mut previous: Option<(f32, f32)> = None;
+    for (i, w) in view.words.iter().enumerate() {
+        let advance = canvas.system_width(&w.text, size, weight);
+        if cx > x && cx + advance > x + 300.0 {
+            cx = x;
+            cy += size + 2.0;
+        }
+        let age = (view.lyric_position - w.start) as f32;
+        let fill =
+            ((view.lyric_position - w.start) / (w.end - w.start).max(0.04)).clamp(0.0, 1.0) as f32;
+        let entered = if reduced { 1.0 } else { spring(age) };
+        let mut wx = cx;
+        let mut wy = cy;
+        let mut scale = 1.0;
+        let lit = if age >= 0.0 { 1.0 } else { 0.38 };
+        match preset {
+            0 if !reduced => {
+                // Ship: depth arrival, plus perspective plane drift.
+                scale = 0.86 + 0.14 * entered;
+                wy += (1.0 - entered) * size * 0.75 + (view.seconds * 0.35).sin() * 1.2;
+                wx += (view.seconds * 0.28).sin() * 1.5;
+            }
+            4 => {
+                wy +=
+                    size * 0.9 + (1.0 - if reduced { 1.0 } else { spring(view.age) }) * size * 1.2;
+            }
+            5 if !reduced => {
+                scale = 0.7 + 0.3 * entered;
+                wy += (1.0 - entered) * size;
+            }
+            _ => {}
+        }
+        if preset == 3 {
+            // Constellation builds a phrase path, one lit node per word.
+            let nx = cx + advance * 0.5;
+            let ny = cy + size + 3.0 + (i as f32 * 1.7).sin() * 2.0;
+            if let Some((px, py)) = previous {
+                let steps = ((nx - px).abs() / 2.0).ceil() as u32;
+                for j in 0..steps {
+                    let t = j as f32 / steps.max(1) as f32;
+                    if age < 0.0 || t > entered.clamp(0.0, 1.0) {
+                        continue;
+                    }
+                    let ax = px + (nx - px) * t;
+                    let ay = py + (ny - py) * t;
+                    canvas.rect(ax, ay, ax + 1.0, ay + 0.5, argb(alpha * 0.45, color(i)));
+                }
+            }
+            canvas.rect(
+                nx - 0.8,
+                ny - 0.8,
+                nx + 0.8,
+                ny + 0.8,
+                argb(alpha * lit, color(i)),
+            );
+            previous = Some((nx, ny));
+        }
+        let first = canvas.out.len();
+        canvas.system_text(
+            &w.text,
+            wx,
+            wy,
+            size * scale,
+            weight,
+            argb(
+                alpha * if preset == 4 { 0.38 } else { lit * 0.65 },
+                text_color,
+            ),
+        );
+        if preset == 0 && !reduced {
+            project(canvas, first, wy, view.seconds);
+        }
+        if view.options.karaoke && fill > 0.0 {
+            let first = canvas.out.len();
+            canvas.system_text(&w.text, wx, wy, size * scale, weight, argb(alpha, color(i)));
+            clip_right(canvas, first, wx + advance * scale * fill);
+            if preset == 0 && !reduced {
+                project(canvas, first, wy, view.seconds);
+            }
+        }
+        if preset == 5 && view.options.extras[11] != 0 && i == active {
+            canvas.rect(
+                wx - 2.0,
+                wy + size * 0.45,
+                wx - 1.0,
+                wy + size * 0.55,
+                argb(alpha, color(i)),
+            );
+        }
+        cx += advance;
+    }
+    true
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    #[test]
+    fn spring_has_no_prearrival_jump_and_settles() {
+        assert_eq!(spring(-0.2), 0.0);
+        assert_eq!(spring(0.0), 0.0);
+        assert!((spring(1.0) - 1.0).abs() < 0.00001);
+        assert!(spring(0.15) > 0.9);
+    }
+}

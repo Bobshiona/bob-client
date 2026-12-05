@@ -182,6 +182,7 @@ struct App {
     smoke_mod_settings: bool,
     smoke_video_bottom: bool,
     smoke_hud_editor: bool,
+    smoke_armor_hud: bool,
     smoke_settings: bool,
     smoke_sounds: bool,
     smoke_skin: bool,
@@ -960,7 +961,9 @@ impl App {
                     {
                         self.save_settings();
                     } else {
-                        self.menu.press(mouse, &self.hud_rects);
+                        if !self.menu.press_art(layout, mouse, &self.settings) {
+                            self.menu.press(mouse, &self.hud_rects);
+                        }
                     }
                 } else {
                     let video = self.settings.video;
@@ -1752,7 +1755,18 @@ impl ApplicationHandler for App {
                         visuals: std::mem::take(&mut s.visuals),
                         breaks: std::mem::take(&mut s.breaks),
                         sounds: std::mem::take(&mut s.sounds),
-                        armor: s.armor.clone(),
+                        armor: if self.smoke_armor_hud {
+                            [310, 311, 312, 313].map(|id| {
+                                Some(horizon_protocol_47::nbt::Item {
+                                    id,
+                                    count: 1,
+                                    damage: 0,
+                                    nbt: None,
+                                })
+                            })
+                        } else {
+                            s.armor.clone()
+                        },
                         potions: s.potions.clone(),
                         current: s.current,
                         aiming_entity: s.aiming_entity,
@@ -1860,13 +1874,17 @@ impl ApplicationHandler for App {
                     let t = &self.settings.toggles;
                     // Lyrics: the Mac's Now Playing song while a style is on;
                     // a hit landed or taken dims them for a few seconds.
-                    let options = self.settings.lyrics;
+                    let mut options = self.settings.lyrics;
+                    let preview = options.extras[10] != 0 && self.menu.active();
+                    if preview && options.style == 0 {
+                        options.style = 1;
+                    }
                     if options.style == 0 {
                         self.music = None;
                         self.lyric_view = None;
                     } else {
                         let at = std::time::Instant::now();
-                        if self.music.is_none() && self.smoke_lyrics.is_none() {
+                        if self.music.is_none() && self.smoke_lyrics.is_none() && !preview {
                             self.music = Some(now_playing::Player::start());
                         }
                         let (_, combo, health) = self.fight;
@@ -1880,13 +1898,25 @@ impl ApplicationHandler for App {
                             Some(start) => Some(lyrics::sample(
                                 5.0 + at.duration_since(start).as_secs_f64() % 16.0,
                             )),
-                            None => self.music.as_ref().and_then(now_playing::Player::now),
+                            None if preview => Some(lyrics::sample(lyrics::preview_time())),
+                            None => self
+                                .music
+                                .as_ref()
+                                .and_then(now_playing::Player::now)
+                                .or_else(|| Some(lyrics::idle())),
                         };
                         let yaw = pose.as_ref().map_or(0.0, |(look, ..)| look.yaw);
                         // Hypixel's lobbies run in Adventure mode; games don't.
                         let in_game = options.lobbies_only && snapshot.game_mode != 2;
                         self.lyric_display.set_hidden(self.lyrics_hidden || in_game);
                         self.lyric_view = song.and_then(|song| {
+                            if song.track.app == "Idle" {
+                                options.toast = false;
+                            }
+                            if self.lyric_display.track_changed(&song.track) {
+                                self.settings.lyrics.offset = 0;
+                                options.offset = 0;
+                            }
                             self.lyric_display.view(&song, options, yaw, fight, at)
                         });
                     }
@@ -3074,6 +3104,7 @@ fn refresh_period(window: &Window) -> Duration {
 }
 
 fn main() -> Result<(), Box<dyn Error>> {
+    lyrics::prewarm();
     if !cfg!(all(target_os = "macos", target_arch = "aarch64")) {
         return Err("This client targets macOS Apple Silicon".into());
     }
@@ -3211,6 +3242,7 @@ fn main() -> Result<(), Box<dyn Error>> {
         smoke_mod_settings: options.smoke_mod_settings,
         smoke_video_bottom: options.smoke_video_bottom,
         smoke_hud_editor: options.smoke_hud_editor,
+        smoke_armor_hud: options.smoke_armor_hud,
         smoke_settings: options.smoke_settings,
         smoke_sounds: options.smoke_sounds,
         smoke_skin: options.smoke_skin,
@@ -3266,6 +3298,11 @@ fn main() -> Result<(), Box<dyn Error>> {
                     .then(settings::default_path)
                     .flatten(),
             );
+            if options.smoke_armor_hud {
+                for kind in settings::HudKind::ALL {
+                    settings.hud_mut(kind).enabled = kind == settings::HudKind::Armor;
+                }
+            }
             if options.smoke_bob {
                 settings.menu_preset = settings::MenuPreset::Bob;
             }
@@ -3317,6 +3354,12 @@ fn main() -> Result<(), Box<dyn Error>> {
             }
             if let Some(style) = options.smoke_lyrics {
                 settings.lyrics.style = style;
+            }
+            if let Some(preset) = options.smoke_lyrics_preset {
+                settings.lyrics.extras[0] = preset;
+            }
+            if let Some(placement) = options.smoke_lyrics_art {
+                settings.lyrics.extras[3] = placement;
             }
             if options.low_fire {
                 settings.toggles.low_fire = true;

@@ -46,7 +46,7 @@ pub enum Weight {
     Display,
     /// The settings sheet's title (Barlow Semi Condensed Black Italic).
     Heading,
-    /// The sheet's row labels (Barlow Semi Condensed Bold).
+    /// The sheet's row labels (Barlow Semi Condensed ExtraBold).
     Label,
     /// The sheet's buttons and values (Barlow Semi Condensed SemiBold).
     Body,
@@ -56,7 +56,7 @@ pub enum Weight {
 
 const POSTER_FACE: &[u8] = include_bytes!("../fonts/BarlowCondensed-BlackItalic.ttf");
 const HEADING_FACE: &[u8] = include_bytes!("../fonts/BarlowSemiCondensed-BlackItalic.ttf");
-const LABEL_FACE: &[u8] = include_bytes!("../fonts/BarlowSemiCondensed-Bold.ttf");
+const LABEL_FACE: &[u8] = include_bytes!("../fonts/BarlowSemiCondensed-ExtraBold.ttf");
 const BODY_FACE: &[u8] = include_bytes!("../fonts/BarlowSemiCondensed-SemiBold.ttf");
 const MONO_FACE: &[u8] = include_bytes!("../fonts/IBMPlexMono-SemiBold.ttf");
 

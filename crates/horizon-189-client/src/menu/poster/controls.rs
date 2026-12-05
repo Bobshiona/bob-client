@@ -1,0 +1,24 @@
+//! Lossless slices of sheet_17_controls_2x.png. See tools/pack_bob_poster_assets.py.
+pub(super) const DOTTED_DIVIDER: [u32; 4] = [0, 344, 948, 4];
+pub(super) const PLUS_BOX: [u32; 4] = [832, 0, 92, 80];
+pub(super) const POSITION_BUTTON: [u32; 4] = [0, 104, 540, 72];
+pub(super) const RESET_BUTTON: [u32; 4] = [544, 104, 220, 72];
+pub(super) const SEGMENT_LEFT_OFF: [u32; 4] = [768, 104, 180, 68];
+pub(super) const SEGMENT_LEFT_ON: [u32; 4] = [368, 180, 180, 68];
+pub(super) const SEGMENT_MIDDLE_OFF: [u32; 4] = [0, 180, 180, 68];
+pub(super) const SEGMENT_MIDDLE_ON: [u32; 4] = [552, 180, 180, 68];
+pub(super) const SEGMENT_RIGHT_OFF: [u32; 4] = [184, 180, 180, 68];
+pub(super) const SEGMENT_RIGHT_ON: [u32; 4] = [736, 180, 180, 68];
+pub(super) const SLIDER_FILL: [u32; 4] = [476, 324, 272, 16];
+pub(super) const SLIDER_KNOB: [u32; 4] = [728, 252, 52, 52];
+pub(super) const SLIDER_TRACK: [u32; 4] = [0, 324, 472, 16];
+pub(super) const SUBTAB_NORMAL: [u32; 4] = [104, 0, 316, 84];
+pub(super) const SUBTAB_SELECTED: [u32; 4] = [424, 0, 316, 84];
+pub(super) const SWATCH_NORMAL: [u32; 4] = [744, 0, 84, 84];
+pub(super) const SWATCH_SELECTED_FRAME: [u32; 4] = [0, 0, 100, 100];
+pub(super) const TOGGLE_KNOB: [u32; 4] = [784, 252, 48, 48];
+pub(super) const TOGGLE_OFF: [u32; 4] = [618, 252, 106, 54];
+pub(super) const TOGGLE_ON: [u32; 4] = [508, 252, 106, 54];
+pub(super) const TOPBAR_PILL_OFF: [u32; 4] = [0, 252, 176, 68];
+pub(super) const TOPBAR_PILL_ON: [u32; 4] = [180, 252, 176, 68];
+pub(super) const VALUE_BOX: [u32; 4] = [360, 252, 144, 64];

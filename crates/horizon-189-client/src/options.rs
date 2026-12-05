@@ -81,6 +81,9 @@ pub struct Options {
     pub smoke_bridge: bool,
     /// Validation only: lyrics in this style (1 to 4) from a sample song.
     pub smoke_lyrics: Option<u8>,
+    pub smoke_lyrics_preset: Option<u8>,
+    pub smoke_lyrics_art: Option<u8>,
+    pub smoke_armor_hud: bool,
     /// Validation only: the launcher page to open, 0 to 4.
     pub smoke_page: usize,
     /// Validation only: the launcher scene (`LAUNCHER_SCENES` index).
@@ -348,6 +351,13 @@ impl Options {
                 "--low-fire" => options.low_fire = true,
                 "--tnt-timer" => options.tnt_timer = true,
                 "--smoke-bridge" => options.smoke_bridge = true,
+                "--smoke-lyrics-preset" => {
+                    options.smoke_lyrics_preset = Some(value()?.parse::<u8>()?.min(5))
+                }
+                "--smoke-lyrics-art" => {
+                    options.smoke_lyrics_art = Some(value()?.parse::<u8>()?.min(7))
+                }
+                "--smoke-armor-hud" => options.smoke_armor_hud = true,
                 "--smoke-lyrics" => {
                     let style = value()?
                         .parse::<u8>()

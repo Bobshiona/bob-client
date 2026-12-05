@@ -3,6 +3,7 @@
 //! the sky like the sun, and Clouds drifts it along the cloud layer, both
 //! behind the world, so terrain and players cover them. Fights dim or hide
 //! them; nothing here reads the world or other players.
+mod kinetic;
 use std::time::Instant;
 
 use serde_json::{Value, json};
@@ -30,6 +31,70 @@ pub const COLORS: [(&str, [u32; 2]); 7] = [
 ];
 pub const OPACITIES: [(&str, f32); 4] = [("40%", 0.4), ("60%", 0.6), ("80%", 0.8), ("100%", 1.0)];
 pub const MOTIONS: [&str; 4] = ["Fade", "Rise", "Type", "None"];
+/// Every value is exposed in the tabbed Lyrics sleeve, including offline preview.
+pub const EXTRA_OPTIONS: [(&str, &str, &[&str]); 13] = [
+    (
+        "lyrics_preset",
+        "Animation",
+        &[
+            "Ship · 3D Drift",
+            "Fisheye",
+            "Codestyle",
+            "Constellation",
+            "Native Bubbles",
+            "Kinetic Stack",
+        ],
+    ),
+    (
+        "lyrics_art_grid",
+        "Cover pixels",
+        &["Original Crisp", "16 px", "24 px", "32 px", "48 px"],
+    ),
+    (
+        "lyrics_art_palette",
+        "Cover palette",
+        &["Full colour", "Quantized", "Dithered"],
+    ),
+    (
+        "lyrics_art_location",
+        "Cover location",
+        &[
+            "Left",
+            "Right",
+            "Above",
+            "Below",
+            "Corner Badge",
+            "Detached",
+            "Ambient",
+            "Hidden",
+        ],
+    ),
+    (
+        "lyrics_art_size",
+        "Cover size",
+        &["Small", "Medium", "Large", "Extra large", "Huge"],
+    ),
+    (
+        "lyrics_art_gap",
+        "Cover gap",
+        &["0 px", "4 px", "8 px", "12 px", "16 px"],
+    ),
+    (
+        "lyrics_art_opacity",
+        "Cover opacity",
+        &["20%", "40%", "60%", "80%", "100%"],
+    ),
+    (
+        "lyrics_art_corners",
+        "Cover corners",
+        &["Pixel", "Soft", "Square"],
+    ),
+    ("lyrics_art_frame", "Card frame", &["Off", "On"]),
+    ("lyrics_album_colors", "Match cover", &["Off", "On"]),
+    ("lyrics_preview", "Floating Stone preview", &["Off", "On"]),
+    ("lyrics_micro_icons", "Micro accents", &["Off", "On"]),
+    ("lyrics_reduced_motion", "Reduce motion", &["Off", "On"]),
+];
 /// While you fight (a hit landed or taken in the last few seconds).
 pub const COMBAT: [&str; 3] = ["Dim", "Hide", "Keep"];
 /// Sync nudges, in quarter seconds.
@@ -40,6 +105,8 @@ pub const FIGHT_SECONDS: f32 = 4.0;
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Options {
     pub style: u8,
+    pub extras: [u8; 13],
+    pub art_anchor: [f32; 2],
     pub size: u8,
     pub color: u8,
     pub opacity: u8,
@@ -64,6 +131,8 @@ impl Default for Options {
     fn default() -> Self {
         Self {
             style: 0,
+            extras: [0, 3, 0, 0, 1, 2, 4, 0, 0, 0, 0, 0, 0],
+            art_anchor: [0.75, 0.25],
             size: 1,
             color: 0,
             opacity: 2,
@@ -95,6 +164,20 @@ impl Options {
             |key: &str, fallback: bool| o.get(key).and_then(Value::as_bool).unwrap_or(fallback);
         Self {
             style: index("style", STYLES.len(), d.style),
+            extras: std::array::from_fn(|i| {
+                o.get(EXTRA_OPTIONS[i].0)
+                    .and_then(Value::as_u64)
+                    .filter(|&v| v < EXTRA_OPTIONS[i].2.len() as u64)
+                    .map_or(d.extras[i], |v| v as u8)
+            }),
+            art_anchor: std::array::from_fn(|i| {
+                o.get("art_anchor")
+                    .and_then(Value::as_array)
+                    .and_then(|v| v.get(i))
+                    .and_then(Value::as_f64)
+                    .filter(|v| v.is_finite())
+                    .map_or(d.art_anchor[i], |v| v.clamp(0.0, 1.0) as f32)
+            }),
             size: index("size", SIZES.len(), d.size),
             color: index("color", COLORS.len(), d.color),
             opacity: index("opacity", OPACITIES.len(), d.opacity),
@@ -114,7 +197,8 @@ impl Options {
     }
 
     pub fn to_json(self) -> Value {
-        json!({
+        let mut value = json!({
+            "art_anchor": self.art_anchor,
             "style": self.style,
             "size": self.size,
             "color": self.color,
@@ -127,7 +211,11 @@ impl Options {
             "romanize": self.romanize,
             "lobbies_only": self.lobbies_only,
             "offset": self.offset,
-        })
+        });
+        for (i, (key, _, _)) in EXTRA_OPTIONS.iter().enumerate() {
+            value[*key] = json!(self.extras[i]);
+        }
+        value
     }
 
     pub fn offset_label(self) -> String {
@@ -144,11 +232,18 @@ impl Options {
 
 /// The Mods menu's step for the option with this id.
 pub fn cycle(options: &mut Options, id: &str) {
+    if let Some(i) = EXTRA_OPTIONS.iter().position(|(key, _, _)| *key == id) {
+        options.extras[i] = (options.extras[i] + 1) % EXTRA_OPTIONS[i].2.len() as u8;
+        return;
+    }
     let next = |value: u8, len: usize| (value + 1) % len as u8;
     match id {
         "lyrics" => options.style = next(options.style, STYLES.len()),
         "lyrics_size" => options.size = next(options.size, SIZES.len()),
-        "lyrics_color" => options.color = next(options.color, COLORS.len()),
+        "lyrics_color" => {
+            options.color = next(options.color, COLORS.len());
+            options.extras[9] = 0;
+        }
         "lyrics_opacity" => options.opacity = next(options.opacity, OPACITIES.len()),
         "lyrics_motion" => options.motion = next(options.motion, MOTIONS.len()),
         "lyrics_fights" => options.combat = next(options.combat, COMBAT.len()),
@@ -189,6 +284,9 @@ pub struct View {
     pub title: String,
     pub artist: String,
     pub current: String,
+    pub previous: Option<String>,
+    pub words: Vec<crate::now_playing::timing::Word>,
+    pub lyric_position: f64,
     pub next: Option<String>,
     /// The romanized row: `Some` while the song has readings and they're
     /// wanted (empty on a line without one, so the layout holds still).
@@ -225,9 +323,15 @@ pub struct Display {
     hidden: bool,
     hide_t: f32,
     last: Option<Instant>,
+    track_offset: i8,
+    offset_setting: i8,
 }
 
 impl Display {
+    pub fn track_changed(&self, track: &crate::now_playing::Track) -> bool {
+        self.song != track.key()
+    }
+
     /// Hide (the Hide Lyrics key, or a game under Lobbies Only) or show;
     /// either way the lyric fades over a quarter second.
     pub fn set_hidden(&mut self, hidden: bool) {
@@ -248,15 +352,21 @@ impl Display {
             return None;
         }
         let started = *self.started.get_or_insert(at);
-        let key = format!("{}\u{1}{}", now.track.artist, now.track.title);
+        let key = now.track.key();
         if key != self.song {
             self.song = key;
+            self.track_offset = 0;
+            self.offset_setting = options.offset;
             self.song_at = Some(at);
             self.line = None;
             // Sky lines hang where you were looking when the song began.
             self.anchor = yaw;
         }
-        let position = now.position + f64::from(options.offset) / 4.0;
+        if self.offset_setting != options.offset {
+            self.track_offset = options.offset;
+            self.offset_setting = options.offset;
+        }
+        let position = now.position - f64::from(self.track_offset) / 4.0;
         let (current, next, progress, index) = match &now.lyrics {
             Lyrics::Ready(lines) => match line_at(lines, position) {
                 Some(i) => {
@@ -357,7 +467,22 @@ impl Display {
                 alpha: alpha * fade,
             }
         });
+        let words = match (&now.lyrics, index) {
+            (Lyrics::Ready(lines), Some(i)) => crate::now_playing::timing::estimated(
+                &lines[i],
+                lines.get(i + 1).map_or(lines[i].start + 4.0, |l| l.start),
+            ),
+            _ => Vec::new(),
+        };
         Some(View {
+            words,
+            lyric_position: position,
+            previous: match (&now.lyrics, index) {
+                (Lyrics::Ready(lines), Some(i)) if i > 0 => {
+                    Some(lines[i - 1].text.clone()).filter(|s| !s.is_empty())
+                }
+                _ => None,
+            },
             options,
             title: now.track.title.clone(),
             artist: now.track.artist.clone(),
@@ -365,7 +490,7 @@ impl Display {
             next,
             romanized,
             span,
-            art: now.art.clone(),
+            art: Some(now.art.clone().unwrap_or_else(sample_cover)),
             accent: now.art.as_ref().map_or_else(
                 || word_color(options.color, 0, 1, seconds),
                 |art| art.accent,
@@ -474,6 +599,9 @@ fn line(
     weight: Weight,
     alpha: f32,
 ) {
+    if kinetic::draw(canvas, view, x, y, size, weight, alpha) {
+        return;
+    }
     let words: Vec<&str> = text.split(' ').collect();
     let total = text.chars().count().max(1) as f32;
     let sung = if view.options.karaoke {
@@ -517,9 +645,6 @@ fn line_width(canvas: &Canvas<'_>, text: &str, size: f32, weight: Weight) -> f32
 
 const LINE: f32 = 8.0;
 
-/// The cover's side on the card.
-const COVER: f32 = 22.0;
-
 fn clock(seconds: f32) -> String {
     let s = seconds.max(0.0) as u32;
     format!("{}:{:02}", s / 60, s % 60)
@@ -554,30 +679,87 @@ fn fit(canvas: &Canvas<'_>, text: &str, size: f32, weight: Weight, max: f32) -> 
 
 /// The Lyrics card's content size at scale 1 (its HUD card scale applies
 /// on top): the song with its cover and seek bar, then the lines.
-pub fn card_size(canvas: &Canvas<'_>, view: Option<&View>) -> (f32, f32) {
-    let Some(view) = view else {
-        return (150.0, 3.0 * LINE + 6.0);
-    };
+fn content_size(canvas: &Canvas<'_>, view: &View) -> (f32, f32) {
     let size = LINE * 1.25 * view.options.scale();
-    let head = COVER + 5.0;
     let w = [
-        head + line_width(canvas, &view.title, LINE, Weight::Semibold),
-        head + line_width(canvas, &view.artist, LINE, Weight::Regular)
-            + 8.0
-            + line_width(canvas, &times(view), LINE, Weight::Regular),
+        line_width(canvas, &view.title, LINE, Weight::Semibold),
         line_width(canvas, &view.current, size, Weight::Semibold),
         view.next
             .as_deref()
-            .map_or(0.0, |n| line_width(canvas, n, LINE, Weight::Regular)),
-        view.romanized
-            .as_deref()
-            .map_or(0.0, |r| line_width(canvas, r, LINE, Weight::Regular)),
+            .map_or(0.0, |s| line_width(canvas, s, LINE, Weight::Regular)),
     ]
     .into_iter()
-    .fold(140.0f32, f32::max);
-    let row = |shown: bool| if shown { LINE + 2.0 } else { 0.0 };
-    let rows = COVER + 8.0 + size + row(view.options.next_line) + row(view.romanized.is_some());
-    (w.min(320.0).ceil(), rows)
+    .fold(140.0f32, f32::max)
+    .min(300.0)
+    .ceil();
+    let wraps = (line_width(canvas, &view.current, size, Weight::Semibold) / 300.0)
+        .ceil()
+        .max(1.0);
+    let h = 24.0
+        + kinetic::height(view, size)
+        + (wraps - 1.0) * (size + 2.0)
+        + if view.options.next_line {
+            LINE + 2.0
+        } else {
+            0.0
+        }
+        + if view.romanized.is_some() {
+            LINE + 2.0
+        } else {
+            0.0
+        };
+    (w, h)
+}
+fn cover_side(options: Options) -> f32 {
+    [16.0, 24.0, 32.0, 48.0, 64.0][options.extras[4] as usize]
+}
+fn cover_gap(options: Options) -> f32 {
+    f32::from(options.extras[5]) * 4.0
+}
+pub fn card_size(canvas: &Canvas<'_>, view: Option<&View>) -> (f32, f32) {
+    let Some(view) = view else {
+        return (140.0, 42.0);
+    };
+    let (w, h) = content_size(canvas, view);
+    let side = cover_side(view.options);
+    let gap = cover_gap(view.options);
+    match view.options.extras[3] {
+        0 | 1 => (w + side + gap, h.max(side)),
+        2 | 3 => (w.max(side), h + side + gap),
+        _ => (w, h),
+    }
+}
+
+/// Independent anchor stays in screen coordinates while the lyrics card moves.
+pub fn detached_bounds(options: Options, layout: crate::ui::Layout) -> [f32; 4] {
+    let side = cover_side(options);
+    let x = (options.art_anchor[0] * layout.width).min((layout.width - side).max(0.0));
+    let y = (options.art_anchor[1] * layout.height).min((layout.height - side).max(0.0));
+    [x, y, x + side, y + side]
+}
+
+fn draw_cover(canvas: &mut Canvas<'_>, view: &View, rect: [f32; 4]) {
+    let Some(art) = view.art.as_ref() else { return };
+    let a = view.alpha * f32::from(view.options.extras[6] + 1) / 5.0;
+    if view.options.extras[8] != 0 {
+        canvas.art(
+            crate::art::Image::Poster(8, [744, 0, 84, 84]),
+            [rect[0] - 1.5, rect[1] - 1.5, rect[2] + 1.5, rect[3] + 1.5],
+            a,
+        );
+    }
+    let (key, png) = crate::now_playing::covers::select(
+        art,
+        view.options.extras[1],
+        view.options.extras[2],
+        view.options.extras[7],
+    );
+    canvas.icon_faded(
+        key,
+        png,
+        [rect[0], rect[1], rect[2] - rect[0], rect[3] - rect[1]],
+        a,
+    );
 }
 
 fn song_line(view: &View) -> String {
@@ -593,122 +775,149 @@ fn song_line(view: &View) -> String {
 /// next line.
 pub fn draw_card(canvas: &mut Canvas<'_>, view: Option<&View>, x: f32, y: f32, muted: u32) {
     let Some(view) = view else {
-        canvas.system_text("♪ Lyrics", x, y, LINE, Weight::Semibold, muted);
+        let art = sample_cover();
+        canvas.icon(art.key, &art.png, [x, y, 24.0, 24.0]);
         canvas.system_text(
-            "Play a song on your Mac",
-            x,
-            y + LINE + 2.0,
-            LINE,
-            Weight::Regular,
-            muted,
-        );
-        return;
-    };
-    let a = view.alpha;
-    let (w, _) = card_size(canvas, Some(view));
-    let cover = [x, y, COVER, COVER];
-    let drawn = view
-        .art
-        .as_ref()
-        .is_some_and(|art| canvas.icon_faded(art.key, &art.png, cover, a));
-    if !drawn {
-        // A plate with a note until the cover arrives.
-        canvas.rect(
-            x,
+            "Nothing playing",
+            x + 30.0,
             y,
-            x + COVER,
-            y + COVER,
-            argb(a * 0.6, mix(view.accent, 0, 0.7)),
-        );
-        let nw = canvas.system_width("♪", LINE, Weight::Semibold);
-        canvas.system_text(
-            "♪",
-            x + (COVER - nw) / 2.0,
-            y + (COVER - LINE) / 2.0,
             LINE,
             Weight::Semibold,
-            argb(a, view.accent),
+            muted,
+        );
+        canvas.system_text("Preview", x + 30.0, y + 12.0, LINE, Weight::Regular, muted);
+        return;
+    };
+    let (w, h) = content_size(canvas, view);
+    let side = cover_side(view.options);
+    let gap = cover_gap(view.options);
+    let placement = view.options.extras[3];
+    let (tx, ty) = match placement {
+        0 => (x + side + gap, y),
+        2 => (x, y + side + gap),
+        _ => (x, y),
+    };
+    let cover = match placement {
+        0 => Some([x, y, x + side, y + side]),
+        1 => Some([x + w + gap, y, x + w + gap + side, y + side]),
+        2 => Some([x + (w - side) / 2.0, y, x + (w + side) / 2.0, y + side]),
+        3 => Some([
+            x + (w - side) / 2.0,
+            y + h + gap,
+            x + (w + side) / 2.0,
+            y + h + gap + side,
+        ]),
+        4 => Some([x + w - side, y, x + w, y + side]),
+        _ => None,
+    };
+    if placement == 6
+        && let Some(art) = view.art.as_ref()
+    {
+        canvas.icon_faded(
+            art.key.wrapping_add(0xA11B_0000),
+            &art.variants.ambient,
+            [x, y, w, h],
+            view.alpha * 0.16 * f32::from(view.options.extras[6] + 1) / 5.0,
         );
     }
-    let tx = x + COVER + 5.0;
-    let time = times(view);
-    let tw = canvas.system_width(&time, LINE, Weight::Regular);
-    let title = fit(canvas, &view.title, LINE, Weight::Semibold, x + w - tx);
-    canvas.system_text(
-        &title,
-        tx,
-        y + 1.0,
-        LINE,
-        Weight::Semibold,
-        argb(a, 0xFFFFFF),
-    );
+    if let Some(rect) = cover {
+        draw_cover(canvas, view, rect);
+    }
+    if placement == 5 {
+        let (scale, shift, warp) = (canvas.scale, canvas.shift, canvas.warp);
+        canvas.scale = 1.0;
+        canvas.shift = [0.0; 2];
+        canvas.warp = None;
+        draw_cover(canvas, view, detached_bounds(view.options, canvas.layout));
+        canvas.scale = scale;
+        canvas.shift = shift;
+        canvas.warp = warp;
+    }
+    let a = view.alpha;
+    let title_room = if placement == 4 { w - side - gap } else { w };
+    let title = fit(canvas, &view.title, LINE, Weight::Semibold, title_room);
     let artist = fit(
         canvas,
         &view.artist,
         LINE,
         Weight::Regular,
-        x + w - tx - tw - 8.0,
+        title_room * 0.65,
     );
-    let ay = y + LINE + 4.0;
+    canvas.system_text(&title, tx, ty, LINE, Weight::Semibold, argb(a, 0xF4E9D6));
     canvas.system_text(
         &artist,
         tx,
-        ay,
+        ty + 10.0,
         LINE,
         Weight::Regular,
-        argb(a * 0.6, 0xFFFFFF),
+        argb(a * 0.65, 0xF4E9D6),
     );
-    canvas.system_text(
-        &time,
-        x + w - tw,
-        ay,
-        LINE,
-        Weight::Regular,
-        argb(a * 0.6, 0xFFFFFF),
-    );
-    // The seek bar.
-    let by = y + COVER + 3.0;
-    canvas.rect(x, by, x + w, by + 2.0, argb(a * 0.18, 0xFFFFFF));
-    if view.duration > 0.0 {
-        let t = (view.position / view.duration).clamp(0.0, 1.0);
-        canvas.rect(x, by, x + w * t, by + 2.0, argb(a, view.accent));
+    let time = times(view);
+    let tw = canvas.system_width(&time, LINE, Weight::Mono);
+    if placement != 4 {
+        canvas.system_text(
+            &time,
+            tx + w - tw,
+            ty + 10.0,
+            LINE,
+            Weight::Mono,
+            argb(a * 0.6, 0xF4E9D6),
+        );
     }
-    let ly = y + COVER + 8.0;
     let size = LINE * 1.25 * view.options.scale();
-    let rise = spring_rise(view.options.motion, view.age, 4.0);
-    let fade = motion_alpha(view.options.motion, view.age);
+    let ly = ty + 24.0;
     let text = if view.current.is_empty() {
-        "…".to_owned()
+        "…"
     } else {
-        shown(view.options.motion, &view.current, view.age)
+        &view.current
     };
-    line(
-        canvas,
-        view,
-        &text,
-        x,
-        ly + rise,
-        size,
-        Weight::Semibold,
-        a * fade,
-    );
-    let mut ny = ly + size + 2.0;
-    if let Some(reading) = &view.romanized {
-        let color = word_color(view.options.color, 0, 1, view.seconds);
+    line(canvas, view, text, tx, ly, size, Weight::Semibold, a);
+    let mut ny = ly + kinetic::height(view, size);
+    let wraps = (line_width(canvas, &view.current, size, Weight::Semibold) / 300.0)
+        .ceil()
+        .max(1.0);
+    ny += (wraps - 1.0) * (size + 2.0);
+    if let Some(reading) = view.romanized.as_deref().filter(|s| !s.is_empty()) {
         canvas.system_text(
             reading,
-            x,
+            tx,
             ny,
             LINE,
             Weight::Regular,
-            argb(a * fade * 0.75, color),
+            argb(a * 0.65, view.accent),
         );
         ny += LINE + 2.0;
     }
     if view.options.next_line
-        && let Some(next) = &view.next
+        && let Some(next) = view.next.as_ref()
     {
-        canvas.system_text(next, x, ny, LINE, Weight::Regular, argb(a * 0.45, 0xFFFFFF));
+        let next = fit(canvas, next, LINE, Weight::Regular, w);
+        canvas.system_text(
+            &next,
+            tx,
+            ny,
+            LINE,
+            Weight::Regular,
+            argb(a * 0.4, 0xF4E9D6),
+        );
+    }
+}
+
+/// No live track is invented: this only keeps the configured cover layout
+/// available while the system reports no media.
+pub fn idle() -> Now {
+    Now {
+        track: crate::now_playing::Track {
+            title: "Nothing playing".into(),
+            artist: String::new(),
+            album: String::new(),
+            duration: 0.0,
+            app: "Idle".into(),
+        },
+        position: 0.0,
+        playing: false,
+        lyrics: Lyrics::Missing,
+        art: Some(sample_cover()),
     }
 }
 
@@ -797,37 +1006,37 @@ pub fn draw_overlay(canvas: &mut Canvas<'_>, view: &View) {
     }
 }
 
-/// The sample song's cover: a cobalt-to-red screen-print gradient, made
-/// once.
-fn sample_cover() -> std::sync::Arc<Art> {
-    static COVER: std::sync::OnceLock<std::sync::Arc<Art>> = std::sync::OnceLock::new();
-    COVER
-        .get_or_init(|| {
-            let mut rgb = Vec::with_capacity(32 * 32 * 3);
-            for y in 0..32u32 {
-                for x in 0..32u32 {
-                    let t = (x + y) as f32 / 62.0;
-                    let c = mix(0x2E4BD8, 0xE8452C, t);
-                    rgb.extend([(c >> 16) as u8, (c >> 8) as u8, c as u8]);
-                }
+/// The sample song's cover (the owner's art), loaded once.
+static SAMPLE: std::sync::OnceLock<std::sync::Arc<Art>> = std::sync::OnceLock::new();
+pub fn prewarm() {
+    let _ = std::thread::Builder::new()
+        .name("sample-cover".into())
+        .spawn(|| {
+            if let Some(art) = crate::now_playing::covers::prepare(
+                include_bytes!("../art/sample-cover.png"),
+                "Floating Stone",
+            ) {
+                let _ = SAMPLE.set(std::sync::Arc::new(art));
             }
-            let mut png_bytes = Vec::new();
-            {
-                let mut encoder = png::Encoder::new(&mut png_bytes, 32, 32);
-                encoder.set_color(png::ColorType::Rgb);
-                encoder.set_depth(png::BitDepth::Eight);
-                if let Ok(mut writer) = encoder.write_header() {
-                    let _ = writer.write_image_data(&rgb);
-                }
-            }
-            let accent = crate::now_playing::accent(&png_bytes).unwrap_or(0xE8452C);
+        });
+}
+pub fn sample_cover() -> std::sync::Arc<Art> {
+    SAMPLE.get().cloned().unwrap_or_else(|| {
+        static RAW: std::sync::OnceLock<std::sync::Arc<Art>> = std::sync::OnceLock::new();
+        RAW.get_or_init(|| {
             std::sync::Arc::new(Art {
                 key: 0xB0B5_C0FE,
-                png: png_bytes,
-                accent,
+                png: include_bytes!("../art/sample-cover.png").to_vec(),
+                accent: 0x5478FF,
+                variants: Default::default(),
             })
         })
         .clone()
+    })
+}
+pub fn preview_time() -> f64 {
+    static START: std::sync::OnceLock<Instant> = std::sync::OnceLock::new();
+    START.get_or_init(Instant::now).elapsed().as_secs_f64() % 16.0
 }
 
 /// A sample song for captures and the HUD editor.
@@ -858,6 +1067,15 @@ pub fn sample(seconds: f64) -> Now {
                     start: i as f64 * 4.0,
                     text: (*t).to_owned(),
                     romanized: String::new(),
+                    words: {
+                        let line = Line {
+                            start: i as f64 * 4.0,
+                            text: (*t).to_owned(),
+                            romanized: String::new(),
+                            words: Vec::new(),
+                        };
+                        crate::now_playing::timing::estimated(&line, (i + 1) as f64 * 4.0)
+                    },
                 })
                 .collect(),
         )),
@@ -868,6 +1086,35 @@ pub fn sample(seconds: f64) -> Now {
 mod tests {
     use super::*;
     use std::time::Duration;
+
+    #[test]
+    fn timing_nudge_is_track_scoped_and_positive_means_later() {
+        let at = Instant::now();
+        let song = sample(1.0);
+        let mut display = Display::default();
+        let mut options = Options {
+            style: 1,
+            ..Options::default()
+        };
+        display.view(&song, options, 0.0, None, at).unwrap();
+        options.offset = 2;
+        assert_eq!(
+            display
+                .view(&song, options, 0.0, None, at)
+                .unwrap()
+                .lyric_position,
+            0.5
+        );
+        let mut next = song.clone();
+        next.track.title = "A different track".into();
+        assert_eq!(
+            display
+                .view(&next, options, 0.0, None, at)
+                .unwrap()
+                .lyric_position,
+            1.0
+        );
+    }
 
     #[test]
     fn options_round_trip_and_reject_bad_values() {
@@ -884,6 +1131,7 @@ mod tests {
             romanize: false,
             lobbies_only: true,
             offset: -3,
+            ..Options::default()
         };
         assert_eq!(Options::parse(Some(&options.to_json())), options);
         let bad = json!({"style": 9, "offset": 40, "size": "big"});

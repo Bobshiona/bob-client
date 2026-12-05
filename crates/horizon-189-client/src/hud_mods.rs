@@ -191,6 +191,12 @@ fn content(kind: HudKind, frame: &ModFrame<'_>, canvas: &Canvas<'_>, editing: bo
             (20.0 + width(&name).max(width(&detail)).ceil(), 16.0)
         }
         HudKind::Keystrokes => (3.0 * KEY + 2.0 * GAP, 4.0 * KEY + 3.0 * GAP - 8.0),
+        // The poster set's pieces, each with what's left in percent.
+        HudKind::Armor if frame.settings.hud(HudKind::Armor).style == 0 => {
+            let rows = armor_rows(frame, editing).len().max(1) as f32;
+            let w = canvas.system_width("100%", ARMOR_TEXT, Weight::Mono);
+            (ARMOR_ROW + 3.0 + w.ceil(), rows * ARMOR_ROW - 2.0)
+        }
         HudKind::Armor if frame.settings.toggles.armor_durability => {
             // The widest durability shown (or a placeholder in the editor).
             let w = frame
@@ -476,6 +482,38 @@ fn skinned(canvas: &Canvas<'_>, theme: Option<Theme>) -> Option<Theme> {
     theme.filter(|&t| canvas.art_loaded(Image::Skin(t, Skin::Plate).place().0))
 }
 
+/// The Armor card's poster pieces (helmet, chestplate, leggings, boots) in
+/// the poster chrome layer, a row each, and its percentage's size.
+const ARMOR_ICONS: [[u32; 4]; 4] = [
+    [533, 13, 90, 94],
+    [653, 13, 106, 102],
+    [793, 13, 82, 106],
+    [905, 13, 110, 106],
+];
+const ARMOR_ROW: f32 = 17.0;
+const ARMOR_TEXT: f32 = 16.5;
+
+/// The worn pieces with what's left of them in percent (100 for pieces
+/// that don't wear); in the editor, every piece at 100.
+fn armor_rows(frame: &ModFrame<'_>, editing: bool) -> Vec<(usize, u32)> {
+    let worn: Vec<_> = frame
+        .armor
+        .iter()
+        .enumerate()
+        .filter_map(|(i, item)| {
+            let item = item.as_ref()?;
+            let percent = durability(item).map_or(100, |(left, max)| {
+                u32::from(left) * 100 / u32::from(max.max(1))
+            });
+            Some((i, percent))
+        })
+        .collect();
+    if worn.is_empty() && editing {
+        return (0..4).map(|i| (i, 100)).collect();
+    }
+    worn
+}
+
 /// Text colours a card can take (the Appearance tab's swatches, then the
 /// ones `+` steps through), 0xRRGGBB.
 pub const TEXT_COLORS: [u32; 8] = [
@@ -527,7 +565,12 @@ fn card(canvas: &mut Canvas<'_>, theme: Option<Theme>, rect: [f32; 4], mark: Mar
 
 /// A rectangle with corners rounded `radius` GUI pixels, built from one
 /// strip per physical pixel row near the corners.
-fn rounded(canvas: &mut Canvas<'_>, [x0, y0, x1, y1]: [f32; 4], radius: f32, color: u32) {
+pub(crate) fn rounded(
+    canvas: &mut Canvas<'_>,
+    [x0, y0, x1, y1]: [f32; 4],
+    radius: f32,
+    color: u32,
+) {
     let r = radius.min((x1 - x0) / 2.0).min((y1 - y0) / 2.0).max(0.0);
     let t = style::hairline(canvas).max(0.25);
     canvas.rect(x0, y0 + r, x1, y1 - r, color);
@@ -721,7 +764,12 @@ pub fn draw(
         }
         // The Lyrics card follows the Card style, and shows with a song.
         let lyrics = kind == HudKind::Lyrics;
-        if lyrics && (frame.settings.lyrics.style != 1 || frame.lyrics.is_none() && !editing) {
+        if lyrics
+            && frame
+                .lyrics
+                .map_or(frame.settings.lyrics.style, |v| v.options.style)
+                != 1
+        {
             continue;
         }
         let enabled = hud.enabled || bridge || lyrics;
@@ -772,6 +820,47 @@ pub fn draw(
         };
         match kind {
             HudKind::Keystrokes => keystrokes(canvas, frame, theme, x, y, mark),
+            HudKind::Armor if hud.style == 0 => {
+                if hud.fill == 0 && hud.corners == 0 {
+                    if hud.background {
+                        canvas.art(
+                            Image::Poster(2, [523, 149, 108, 87]),
+                            rect,
+                            mark.opacity() * f32::from(hud.opacity) / 100.0,
+                        );
+                    }
+                    mark.brackets(canvas, rect);
+                } else {
+                    card(canvas, theme, rect, mark, look);
+                }
+                for (i, (slot, percent)) in armor_rows(frame, editing).into_iter().enumerate() {
+                    let ly = y + PAD + i as f32 * ARMOR_ROW;
+                    let [u, v, w, h] = ARMOR_ICONS[slot];
+                    // The four icons have different silhouettes in the reference;
+                    // fit each to its own display box, with one shared centre.
+                    let (iw, ih, dy) = [
+                        (11.5, 11.5, -0.5),
+                        (17.0, 15.0, -2.0),
+                        (12.7, 13.5, -1.5),
+                        (16.1, 11.5, -1.5),
+                    ][slot];
+                    let ix = x + PAD + 7.5 - iw / 2.0;
+                    canvas.art(
+                        crate::art::Image::Poster(2, [u, v, w, h]),
+                        [ix, ly + dy, ix + iw, ly + dy + ih],
+                        mark.opacity(),
+                    );
+                    let text = format!("{percent}%");
+                    canvas.system_text(
+                        &text,
+                        x + PAD + 20.5,
+                        ly - 4.0,
+                        ARMOR_TEXT,
+                        Weight::Mono,
+                        look.text,
+                    );
+                }
+            }
             HudKind::Armor => {
                 card(canvas, theme, rect, mark, look);
                 for (i, item) in frame.armor.iter().enumerate() {

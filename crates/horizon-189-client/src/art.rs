@@ -10,7 +10,11 @@ pub const SIZE: u32 = 1024;
 /// 3 expansion 2's module icons (5x5 cells), 4 expansion 3's module icons and
 /// game-mode badges (7x7 cells), 5-7 the Stone, Obsidian and Glass HUD skins
 /// (4x6 cells). Only the selected HUD theme's layer is ever decoded.
-pub const LAYERS: u32 = 15;
+pub const LAYERS: u32 = 20;
+/// The last layers are poster pages, composed at run time from the posters
+/// in view (`PosterBook`), so the full set never sits in the GPU.
+pub const POSTER_PAGES: u32 = 3;
+pub const FIRST_PAGE: u32 = LAYERS - POSTER_PAGES;
 /// Mip levels of a layer, down to one texel.
 pub const MIPS: u32 = SIZE.ilog2() + 1;
 /// A vertex's layer flag for art; the low bits hold the art layer.
@@ -375,7 +379,7 @@ impl Image {
             Image::Launcher(icon) => cell(13 + icon as u32 - 6),
             Image::Mark => cell(12),
             Image::Hero => (1, [0, 0, SIZE, SIZE]),
-            Image::Poster(sheet, rect) => (8 + sheet.min(6), rect),
+            Image::Poster(sheet, rect) => (8 + sheet.min(8), rect),
             Image::Control(control) => {
                 let i = control as u32;
                 let side = CONTROL_CELL;
@@ -408,7 +412,7 @@ const CONTROLS: &[u8] = include_bytes!("../art/controls.png");
 const MODULE_ICONS_3: &[u8] = include_bytes!("../art/module-icons-3.png");
 const MODES_SHEET: &[u8] = include_bytes!("../art/modes.png");
 /// The poster interface, packed by `pack_poster_ui.py` into ready layers.
-const POSTER_SHEETS: [&[u8]; 7] = [
+const POSTER_SHEETS: [&[u8]; 9] = [
     include_bytes!("../art/poster-cards.png"),
     include_bytes!("../art/poster-icons.png"),
     include_bytes!("../art/poster-chrome.png"),
@@ -416,6 +420,8 @@ const POSTER_SHEETS: [&[u8]; 7] = [
     include_bytes!("../art/poster-tray.png"),
     include_bytes!("../art/poster-front.png"),
     include_bytes!("../art/poster-wear.png"),
+    include_bytes!("../art/poster-sheet.png"),
+    include_bytes!("../art/poster-controls.png"),
 ];
 const HUD_SHEETS: [&[u8]; 3] = [
     include_bytes!("../art/hud-stone.png"),
@@ -632,7 +638,7 @@ fn layer(index: u32) -> Result<Vec<f32>, String> {
                 blit(&mut layer, &cell, i % 4 * SKIN_CELL, i / 4 * SKIN_CELL);
             }
         }
-        8..=14 => {
+        8..=16 => {
             let sheet = decode(POSTER_SHEETS[(index - 8) as usize])?;
             let (w, h) = (sheet.width.min(SIZE), sheet.height.min(SIZE));
             let image = resample(&sheet, [0, 0, w, h], w, h);
@@ -646,7 +652,151 @@ fn layer(index: u32) -> Result<Vec<f32>, String> {
 /// Layer `index` as bytes for each mip level, full size first: a box filter
 /// in premultiplied alpha, so edges never darken or fringe.
 pub fn mips(index: u32) -> Result<Vec<Vec<u8>>, String> {
-    let mut level = layer(index)?;
+    Ok(mip_chain(layer(index)?))
+}
+
+/// A poster page's cells: the first page's two large ones (the poster in
+/// front), then two pages of six, all in the posters' 720 x 1040 shape and
+/// a few texels apart so mips don't bleed.
+pub fn page_cells(page: u32) -> &'static [[u32; 4]] {
+    const LARGE: [[u32; 4]; 2] = [[0, 0, 504, 728], [512, 0, 504, 728]];
+    const SMALL: [[u32; 4]; 6] = [
+        [0, 0, 336, 486],
+        [344, 0, 336, 486],
+        [688, 0, 336, 486],
+        [0, 496, 336, 486],
+        [344, 496, 336, 486],
+        [688, 496, 336, 486],
+    ];
+    if page == 0 { &LARGE } else { &SMALL }
+}
+
+/// Poster page `page` with these posters (PNG) in its cells, as mip levels.
+pub fn poster_page(page: u32, cells: &[Option<&[u8]>]) -> Result<Vec<Vec<u8>>, String> {
+    let mut layer = vec![0.0f32; (SIZE * SIZE * 4) as usize];
+    for (cell, art) in page_cells(page).iter().zip(cells) {
+        let Some(art) = art else { continue };
+        let sheet = decode(art)?;
+        let [x, y, w, h] = *cell;
+        let image = resample(&sheet, [0, 0, sheet.width, sheet.height], w, h);
+        blit(&mut layer, &image, x, y);
+    }
+    Ok(mip_chain(layer))
+}
+
+/// Which posters sit in which poster-page cells. Each frame the menu asks
+/// for the posters it draws (`want`); `plan` keeps the cells that still
+/// hold one, fills cells holding posters no longer in view, and names the
+/// pages to rebuild; a page shows its new posters once built (`built`).
+#[derive(Default)]
+pub struct PosterBook {
+    /// This frame's posters: key, PNG bytes, and whether large.
+    wanted: Vec<(u64, &'static [u8], bool)>,
+    pages: [Page; POSTER_PAGES as usize],
+}
+
+#[derive(Clone, Default)]
+struct Page {
+    want: Vec<Option<(u64, &'static [u8])>>,
+    shown: Vec<Option<u64>>,
+    building: bool,
+}
+
+impl PosterBook {
+    /// Captures must include every requested poster, including pages whose
+    /// PNG decoding has not finished yet.
+    pub fn ready(&self) -> bool {
+        self.wanted
+            .iter()
+            .all(|(key, _, large)| self.find(*key, *large).is_some())
+            && self.pages.iter().all(|p| {
+                !p.building
+                    && p.want
+                        .iter()
+                        .map(|c| c.map(|(k, _)| k))
+                        .eq(p.shown.iter().copied())
+            })
+    }
+
+    pub fn want(&mut self, key: u64, art: &'static [u8], large: bool) {
+        match self.wanted.iter_mut().find(|w| w.0 == key) {
+            Some(w) => w.2 |= large,
+            None => self.wanted.push((key, art, large)),
+        }
+    }
+
+    /// Where `key` shows now (art layer, texel rectangle): a large cell
+    /// first when `large`.
+    pub fn find(&self, key: u64, large: bool) -> Option<(u32, [u32; 4])> {
+        let order: [usize; 3] = if large { [0, 1, 2] } else { [1, 2, 0] };
+        order.into_iter().find_map(|p| {
+            let i = self.pages[p].shown.iter().position(|c| *c == Some(key))?;
+            Some((FIRST_PAGE + p as u32, page_cells(p as u32)[i]))
+        })
+    }
+
+    /// Place this frame's posters; the pages to build now, with their cells.
+    pub fn plan(&mut self) -> Vec<(u32, Vec<Option<(u64, &'static [u8])>>)> {
+        let wanted = std::mem::take(&mut self.wanted);
+        for (p, page) in self.pages.iter_mut().enumerate() {
+            let n = page_cells(p as u32).len();
+            if page.want.len() != n {
+                page.want = vec![None; n];
+                page.shown = vec![None; n];
+            }
+        }
+        if !wanted.is_empty() {
+            let large: Vec<_> = wanted.iter().filter(|w| w.2).map(|w| (w.0, w.1)).collect();
+            let all: Vec<_> = wanted.iter().map(|w| (w.0, w.1)).collect();
+            Self::place(&mut [&mut self.pages[0]], &large);
+            let [_, one, two] = &mut self.pages;
+            Self::place(&mut [one, two], &all);
+        }
+        let mut builds = Vec::new();
+        for (p, page) in self.pages.iter_mut().enumerate() {
+            let keys: Vec<Option<u64>> = page.want.iter().map(|c| c.map(|(k, _)| k)).collect();
+            if !page.building && keys != page.shown {
+                page.building = true;
+                builds.push((p as u32, page.want.clone()));
+            }
+        }
+        builds
+    }
+
+    /// Keep posters already placed; put new ones in cells whose poster is
+    /// out of view.
+    fn place(pages: &mut [&mut Page], keys: &[(u64, &'static [u8])]) {
+        let placed = |pages: &[&mut Page], key: u64| {
+            pages
+                .iter()
+                .any(|p| p.want.iter().any(|c| c.is_some_and(|(k, _)| k == key)))
+        };
+        for &(key, art) in keys {
+            if placed(pages, key) {
+                continue;
+            }
+            let free = pages.iter_mut().find_map(|p| {
+                p.want
+                    .iter_mut()
+                    .find(|c| c.is_none_or(|(k, _)| !keys.iter().any(|(x, _)| *x == k)))
+            });
+            if let Some(cell) = free {
+                *cell = Some((key, art));
+            }
+        }
+    }
+
+    /// Page `page` was built with `cells`: they show from now on.
+    pub fn built(&mut self, page: u32, cells: &[Option<u64>]) {
+        let page = &mut self.pages[page as usize];
+        page.shown = cells.to_vec();
+        page.building = false;
+    }
+}
+
+/// Mip levels of a full layer, full size first.
+fn mip_chain(layer: Vec<f32>) -> Vec<Vec<u8>> {
+    let mut level = layer;
     let mut side = SIZE;
     let mut out = Vec::with_capacity(MIPS as usize);
     loop {
@@ -676,12 +826,60 @@ pub fn mips(index: u32) -> Result<Vec<Vec<u8>>, String> {
         level = next;
         side = half;
     }
-    Ok(out)
+    out
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn the_poster_book_places_posters_in_view_and_shows_them_once_built() {
+        static A: [u8; 1] = [1];
+        let mut book = PosterBook::default();
+        // Nothing shows before its page is built.
+        book.want(1, &A, true);
+        book.want(2, &A, false);
+        assert_eq!(book.find(1, true), None);
+        let builds = book.plan();
+        let pages: Vec<u32> = builds.iter().map(|b| b.0).collect();
+        assert_eq!(pages, [0, 1], "the large page and the first small one");
+        // A page still building isn't asked for again.
+        book.want(1, &A, true);
+        book.want(2, &A, false);
+        assert!(book.plan().is_empty());
+        for (page, cells) in &builds {
+            let keys: Vec<Option<u64>> = cells.iter().map(|c| c.map(|(k, _)| k)).collect();
+            book.built(*page, &keys);
+        }
+        assert_eq!(book.find(1, true), Some((FIRST_PAGE, page_cells(0)[0])));
+        assert_eq!(
+            book.find(2, false),
+            Some((FIRST_PAGE + 1, page_cells(1)[1]))
+        );
+        // Posters already placed stay put; a new one takes a free cell.
+        book.want(2, &A, false);
+        book.want(3, &A, false);
+        let builds = book.plan();
+        assert_eq!(builds.len(), 1);
+        let cells = &builds[0].1;
+        assert_eq!(cells[1].map(|c| c.0), Some(2));
+        assert!(cells.iter().any(|c| c.is_some_and(|(k, _)| k == 3)));
+        // Cells line up inside their layer without touching.
+        for page in 0..POSTER_PAGES {
+            let cells = page_cells(page);
+            for (i, a) in cells.iter().enumerate() {
+                assert!(a[0] + a[2] <= SIZE && a[1] + a[3] <= SIZE);
+                for b in &cells[i + 1..] {
+                    let apart = a[0] + a[2] < b[0]
+                        || b[0] + b[2] < a[0]
+                        || a[1] + a[3] < b[1]
+                        || b[1] + b[3] < a[1];
+                    assert!(apart, "{a:?} {b:?}");
+                }
+            }
+        }
+    }
 
     #[test]
     fn placements_stay_inside_their_layers_and_never_overlap() {

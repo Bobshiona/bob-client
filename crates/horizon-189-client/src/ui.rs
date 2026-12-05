@@ -45,10 +45,10 @@ const EMPTY_LAYER: u32 = FIXED_LAYERS - 1;
 const PAGE_LAYERS: u32 = 64;
 /// Layers for system-font glyphs (`sysfont`), after the unicode pages.
 const SYSTEM_LAYERS: u32 = 8;
-/// Layers for pack icons (`Canvas::icon`), 16 cells of 64 pixels each.
-const ICON_LAYERS: u32 = 4;
+/// Layers for covers and pack icons: 64 cells of 128 pixels each.
+const ICON_LAYERS: u32 = 16;
 const ICON_BASE: u32 = FIXED_LAYERS + PAGE_LAYERS + SYSTEM_LAYERS;
-const ICON_CELL: u32 = 64;
+const ICON_CELL: u32 = 128;
 const ICON_CELLS: u32 = (ATLAS / ICON_CELL) * (ATLAS / ICON_CELL);
 pub const LAYERS: u32 = FIXED_LAYERS + PAGE_LAYERS + SYSTEM_LAYERS + ICON_LAYERS;
 /// Vertex `layer` flag: coverage-alpha text, exempt from the alpha test.
@@ -353,6 +353,15 @@ pub struct Layout {
 }
 
 impl Layout {
+    /// Reference artwork uses physical dimensions without vanilla's logical
+    /// size rounding, avoiding a one-pixel stretch on odd window sizes.
+    pub fn precise_size(&self) -> (f32, f32) {
+        (
+            self.physical.0 as f32 / self.factor as f32,
+            self.physical.1 as f32 / self.factor as f32,
+        )
+    }
+
     pub fn new(physical: (u32, u32), backing: f64, gui_scale: u32) -> Self {
         let backing = if backing.is_finite() && backing > 0.0 {
             backing
@@ -394,6 +403,9 @@ impl Layout {
     }
 }
 
+/// A finished poster page: page, the posters in its cells, its mip levels.
+type PageBuild = (u32, Vec<Option<u64>>, Result<Vec<Vec<u8>>, String>);
+
 /// Unicode font pages resident in atlas layers, and the system font's
 /// glyph cache in the layers after them.
 pub struct Pages {
@@ -405,6 +417,8 @@ pub struct Pages {
     art: std::cell::Cell<[bool; crate::art::LAYERS as usize]>,
     /// Art layers uploaded so far.
     art_resident: std::cell::Cell<[bool; crate::art::LAYERS as usize]>,
+    /// The posters in view and the poster pages that hold them.
+    pub posters: std::cell::RefCell<crate::art::PosterBook>,
 }
 
 /// Pack icons resident in the icon layers, least recently drawn replaced.
@@ -478,6 +492,7 @@ impl Default for Pages {
             }),
             art: std::cell::Cell::new([false; crate::art::LAYERS as usize]),
             art_resident: std::cell::Cell::new([false; crate::art::LAYERS as usize]),
+            posters: std::cell::RefCell::default(),
         }
     }
 }
@@ -837,6 +852,34 @@ impl<'a> Canvas<'a> {
                 (y + h) as f32 / s,
             ],
             opacity,
+        );
+    }
+
+    /// A finished poster (`key` names it, `art` is its PNG) where it shows
+    /// now: art layer and texel rectangle, or `None` while its page builds.
+    /// `large` asks for the front poster's bigger cell.
+    pub fn poster(&self, key: u64, art: &'static [u8], large: bool) -> Option<(u32, [u32; 4])> {
+        let mut book = self.pages.posters.borrow_mut();
+        book.want(key, art, large);
+        book.find(key, large)
+    }
+
+    /// Texels of art layer `layer` drawn into four corners.
+    pub fn layer_corners(
+        &mut self,
+        layer: u32,
+        [x, y, w, h]: [u32; 4],
+        corners: [[f32; 2]; 4],
+        opacity: f32,
+    ) {
+        let s = crate::art::SIZE as f32;
+        let [u0, v0, u1, v1] = [x, y, x + w, y + h].map(|t| t as f32 / s);
+        self.quad(
+            false,
+            corners,
+            [[u0, v0], [u1, v0], [u1, v1], [u0, v1]],
+            crate::art::FLAG | layer,
+            [1.0, 1.0, 1.0, opacity.clamp(0.0, 1.0)],
         );
     }
 
@@ -1405,6 +1448,11 @@ pub struct Pass {
     ),
     art_resident: [bool; crate::art::LAYERS as usize],
     art_requested: [bool; crate::art::LAYERS as usize],
+    /// Poster pages building off the main thread: page, its posters, levels.
+    poster_loading: (
+        std::sync::mpsc::Sender<PageBuild>,
+        std::sync::mpsc::Receiver<PageBuild>,
+    ),
     uniform: wgpu::Buffer,
     vertices: wgpu::Buffer,
     capacity: u64,
@@ -1558,6 +1606,7 @@ impl Pass {
             art_loading: std::sync::mpsc::channel(),
             art_resident: [false; crate::art::LAYERS as usize],
             art_requested: [false; crate::art::LAYERS as usize],
+            poster_loading: std::sync::mpsc::channel(),
             uniform,
             vertices,
             capacity,
@@ -1611,36 +1660,39 @@ impl Pass {
                     });
             }
         }
+        // Poster pages: build the ones whose posters changed, show the built.
+        let builds = self.pages.posters.borrow_mut().plan();
+        if !builds.is_empty() && self.art.width() == 1 {
+            self.art = Self::art_texture(device, crate::art::SIZE);
+            self.rebind(device);
+        }
+        for (page, cells) in builds {
+            let send = self.poster_loading.0.clone();
+            let _ = std::thread::Builder::new()
+                .name("Poster pages".into())
+                .spawn(move || {
+                    crate::scheduling::apply("poster-pages", crate::scheduling::Class::Utility);
+                    let keys: Vec<Option<u64>> = cells.iter().map(|c| c.map(|(k, _)| k)).collect();
+                    let art: Vec<Option<&[u8]>> = cells.iter().map(|c| c.map(|(_, a)| a)).collect();
+                    let _ = send.send((page, keys, crate::art::poster_page(page, &art)));
+                });
+        }
+        while let Ok((page, keys, result)) = self.poster_loading.1.try_recv() {
+            match result {
+                Ok(levels) => {
+                    Self::write_levels(queue, &self.art, crate::art::FIRST_PAGE + page, &levels);
+                    self.pages.posters.borrow_mut().built(page, &keys);
+                }
+                Err(error) => {
+                    eprintln!("POSTER_PAGE_FAILED page={page} {error}");
+                    self.pages.posters.borrow_mut().built(page, &keys);
+                }
+            }
+        }
         while let Ok((layer, result)) = self.art_loading.1.try_recv() {
             match result {
                 Ok(levels) => {
-                    let mut side = crate::art::SIZE;
-                    for (mip, bytes) in levels.iter().enumerate() {
-                        queue.write_texture(
-                            wgpu::TexelCopyTextureInfo {
-                                texture: &self.art,
-                                mip_level: mip as u32,
-                                origin: wgpu::Origin3d {
-                                    x: 0,
-                                    y: 0,
-                                    z: layer,
-                                },
-                                aspect: wgpu::TextureAspect::All,
-                            },
-                            bytes,
-                            wgpu::TexelCopyBufferLayout {
-                                offset: 0,
-                                bytes_per_row: Some(side * 4),
-                                rows_per_image: Some(side),
-                            },
-                            wgpu::Extent3d {
-                                width: side,
-                                height: side,
-                                depth_or_array_layers: 1,
-                            },
-                        );
-                        side = (side / 2).max(1);
-                    }
+                    Self::write_levels(queue, &self.art, layer, &levels);
                     self.art_resident[layer as usize] = true;
                     let mut resident = self.pages.art_resident.get();
                     resident[layer as usize] = true;
@@ -1652,10 +1704,41 @@ impl Pass {
         }
     }
 
+    fn write_levels(queue: &wgpu::Queue, art: &wgpu::Texture, layer: u32, levels: &[Vec<u8>]) {
+        let mut side = crate::art::SIZE;
+        for (mip, bytes) in levels.iter().enumerate() {
+            queue.write_texture(
+                wgpu::TexelCopyTextureInfo {
+                    texture: art,
+                    mip_level: mip as u32,
+                    origin: wgpu::Origin3d {
+                        x: 0,
+                        y: 0,
+                        z: layer,
+                    },
+                    aspect: wgpu::TextureAspect::All,
+                },
+                bytes,
+                wgpu::TexelCopyBufferLayout {
+                    offset: 0,
+                    bytes_per_row: Some(side * 4),
+                    rows_per_image: Some(side),
+                },
+                wgpu::Extent3d {
+                    width: side,
+                    height: side,
+                    depth_or_array_layers: 1,
+                },
+            );
+            side = (side / 2).max(1);
+        }
+    }
+
     /// Whether every art layer drawn from so far is uploaded.
     pub fn art_ready(&self) -> bool {
         let wanted = self.pages.art.get();
         (0..crate::art::LAYERS as usize).all(|l| !wanted[l] || self.art_resident[l])
+            && self.pages.posters.borrow().ready()
     }
 
     fn rebind(&mut self, device: &wgpu::Device) {
@@ -1950,15 +2033,15 @@ mod tests {
     fn pack_icons_fit_a_cell_and_cells_tile_the_icon_layers() {
         let size = |w, h| icon_image(&png(w, h)).map(|image| (image.width, image.height));
         assert_eq!(size(16, 16), Some((16, 16)));
-        assert_eq!(size(128, 128), Some((64, 64)));
-        assert_eq!(size(512, 256), Some((64, 32)));
-        assert_eq!(size(100, 100), Some((50, 50)));
-        assert_eq!(size(129, 129), Some((64, 64)));
+        assert_eq!(size(128, 128), Some((128, 128)));
+        assert_eq!(size(512, 256), Some((128, 64)));
+        assert_eq!(size(100, 100), Some((100, 100)));
+        assert_eq!(size(129, 129), Some((128, 128)));
         assert!(icon_image(b"not a png").is_none());
         assert_eq!(icon_cell(0), (ICON_BASE, [0, 0]));
-        assert_eq!(icon_cell(5), (ICON_BASE, [64, 64]));
+        assert_eq!(icon_cell(5), (ICON_BASE + 1, [128, 0]));
         let last = (ICON_LAYERS * ICON_CELLS) as usize - 1;
-        assert_eq!(icon_cell(last), (ICON_BASE + ICON_LAYERS - 1, [192, 192]));
+        assert_eq!(icon_cell(last), (ICON_BASE + ICON_LAYERS - 1, [128, 128]));
         const { assert!(ICON_BASE + ICON_LAYERS <= LAYERS) };
     }
 

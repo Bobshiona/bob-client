@@ -4880,3 +4880,40 @@ flyover frame p50 median -1.66%, CPU p99 median -12.40%. BENCH_REGRESSION=0 on t
 Not yet matching the mockup: the in-game Armor HUD's own look (sheet 9 icons), bespoke art
 per poster (the mockup's Keystrokes shows W ASD, Sprint its stripes), and the parchment's
 deeper tears and curl.
+
+## 151 — Original poster assets and automatic word-timed lyrics (local candidate)
+
+Continued the owner's uncommitted handoff 150 work. The 53 original poster PNGs
+(including the six title corrections) and Floating Stone cover are packaged
+without lossy conversion. The supplied parchment and 23 control sprites are wired;
+poster captures wait for every requested page. HUD record ordering matches the
+reference, Armor uses the supplied cream icons with corrected percentage geometry
+and backing crop, and odd-size windows no longer stretch the reference layout.
+Closed menus no longer rebuild and step their control list during gameplay.
+
+Lyrics now has a bundled, pinned BSD MediaRemote artwork stream, worker-side cover
+variants and color extraction, automatic LRCLIB native word timing / LyricsPlus
+mirror / existing line-and-NetEase fallback, bounded response handling and caching,
+six kinetic styles, cover placement/corners/pixel controls, independent cover drag,
+per-track nudge reset, manual color overrides and offline Floating Stone preview.
+See `docs/bob-poster-lyrics.md` for the implementation and asset packing contract.
+
+Final checks: rustfmt; strict all-target client Clippy; 298 client tests and two
+login CLI tests; public-tree and layer checks. The native reference gate passed
+during implementation. The final release passed WATCHDOG_PASS (234 packets, two
+windows). The Now Playing bridge returned a valid empty stream on this Mac; no
+active Spotify/Apple Music artwork session was available for an end-to-end check.
+Live LRCLIB native Lyricsfile and LyricsPlus word-timing responses were checked.
+
+Three alternating full-trace release pairs against b912d3d895, 960x600 scale 1,
+with Bobtrench paused and resumed afterward: paired median lobby frame time
+-13.56%, lobby CPU p99 +6.58%; flyover frame time -1.74%, flyover CPU p99 -2.44%.
+BENCH_REGRESSION=0 under the repository's +5% frame / +25% CPU-tail limits. This
+is not a claim of zero change in every performance metric. Earlier evidence is
+retained separately, including a discarded short-trace attempt without flyover.
+
+The supplied asset pixels are verified against their originals. The mockup raster
+and supplied art are not pixel-identical: print textures, paper, icon silhouettes
+and glyphs still differ. Side-by-side and overlay evidence exists privately; do
+not claim a pixel-perfect match. The push is held under the owner's requirement
+that exact visual parity be established before publishing to main.

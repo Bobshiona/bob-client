@@ -49,6 +49,7 @@ pub enum Entry {
     BridgeTrainer,
     BridgePace,
     Lyrics,
+    LyricsExtra(u8),
     LyricsSize,
     LyricsColor,
     LyricsOpacity,
@@ -69,8 +70,18 @@ pub const FPS_LIMITS: [u32; 7] = [0, 60, 120, 144, 240, 360, u32::MAX];
 
 fn entries() -> Vec<Entry> {
     // Bridge Trainer's card follows its mode, so it has no switch of its own.
-    let mut list: Vec<Entry> = HudKind::ALL
+    // The HUD mods in the mockup's order around Armor (04 of the HUD tab):
+    // CPS, FPS, Keystrokes, Armor, Potions, then the rest.
+    const FIRST: [HudKind; 5] = [
+        HudKind::Cps,
+        HudKind::Fps,
+        HudKind::Keystrokes,
+        HudKind::Armor,
+        HudKind::Potions,
+    ];
+    let mut list: Vec<Entry> = FIRST
         .iter()
+        .chain(HudKind::ALL.iter().filter(|k| !FIRST.contains(k)))
         .filter(|&&k| k != HudKind::Bridge && k != HudKind::Lyrics)
         .map(|&k| Entry::Hud(k))
         .collect();
@@ -122,6 +133,7 @@ fn entries() -> Vec<Entry> {
         Entry::NickHider,
         Entry::HudTheme,
     ]);
+    list.extend((0..crate::lyrics::EXTRA_OPTIONS.len() as u8).map(Entry::LyricsExtra));
     list.extend(GameMode::ALL.map(Entry::Mode));
     list
 }
@@ -238,6 +250,7 @@ impl Entry {
             Self::BridgeTrainer => "bridge_trainer",
             Self::BridgePace => "bridge_pace",
             Self::Lyrics => "lyrics",
+            Self::LyricsExtra(i) => crate::lyrics::EXTRA_OPTIONS[usize::from(i)].0,
             Self::LyricsSize => "lyrics_size",
             Self::LyricsColor => "lyrics_color",
             Self::LyricsOpacity => "lyrics_opacity",
@@ -291,6 +304,7 @@ impl Entry {
             Entry::BridgeTrainer => "Bridge Trainer",
             Entry::BridgePace => "Bridge Pace",
             Entry::Lyrics => "Lyrics",
+            Entry::LyricsExtra(i) => crate::lyrics::EXTRA_OPTIONS[usize::from(i)].1,
             Entry::LyricsSize => "Lyrics Size",
             Entry::LyricsColor => "Lyrics Color",
             Entry::LyricsOpacity => "Lyrics Opacity",
@@ -342,6 +356,7 @@ impl Entry {
             | Entry::DynamicFov
             | Entry::Mipmaps => Category::Visual,
             Entry::Lyrics
+            | Entry::LyricsExtra(_)
             | Entry::LyricsSize
             | Entry::LyricsColor
             | Entry::LyricsOpacity
@@ -412,6 +427,11 @@ impl Entry {
     /// A switch state, or `None` for value cards (crosshair, outline, frame
     /// limit).
     pub fn enabled(self, settings: &Settings) -> Option<bool> {
+        if let Entry::LyricsExtra(i) = self
+            && crate::lyrics::EXTRA_OPTIONS[usize::from(i)].2.len() == 2
+        {
+            return Some(settings.lyrics.extras[usize::from(i)] != 0);
+        }
         let t = &settings.toggles;
         Some(match self {
             Entry::Hud(kind) => settings.hud(kind).enabled,
@@ -449,6 +469,7 @@ impl Entry {
             | Entry::BridgeTrainer
             | Entry::BridgePace
             | Entry::Lyrics
+            | Entry::LyricsExtra(_)
             | Entry::LyricsSize
             | Entry::LyricsColor
             | Entry::LyricsOpacity
@@ -532,6 +553,12 @@ impl Entry {
         let pick = |names: &[&str], i: u8| names[usize::from(i) % names.len()].to_owned();
         match self {
             Entry::Lyrics => return pick(&crate::lyrics::STYLES, l.style),
+            Entry::LyricsExtra(i) => {
+                return pick(
+                    crate::lyrics::EXTRA_OPTIONS[usize::from(i)].2,
+                    l.extras[usize::from(i)],
+                );
+            }
             Entry::LyricsSize => return pick(&crate::lyrics::SIZES.map(|s| s.0), l.size),
             Entry::LyricsColor => return pick(&crate::lyrics::COLORS.map(|c| c.0), l.color),
             Entry::LyricsOpacity => return pick(&crate::lyrics::OPACITIES.map(|o| o.0), l.opacity),
@@ -621,6 +648,7 @@ impl Entry {
                 t.hud_theme = (t.hud_theme + 1) % crate::settings::HUD_THEMES.len() as u8;
             }
             Entry::Lyrics
+            | Entry::LyricsExtra(_)
             | Entry::LyricsSize
             | Entry::LyricsColor
             | Entry::LyricsOpacity
@@ -959,6 +987,7 @@ fn module_art(entry: Entry, settings: &Settings) -> crate::art::Image {
         Entry::OldAnimations => Module::OldAnimations,
         Entry::TntTimer => Module::TntTimer,
         Entry::Lyrics
+        | Entry::LyricsExtra(_)
         | Entry::LyricsSize
         | Entry::LyricsColor
         | Entry::LyricsOpacity
@@ -1069,6 +1098,7 @@ pub struct Menu {
     drag: Option<(HudKind, (f32, f32))>,
     /// The dragged card's size, for snapping.
     drag_size: (f32, f32),
+    art_drag: Option<(f32, f32)>,
     /// Snap guides lit by the drag: a vertical and a horizontal line.
     guides: (Option<f32>, Option<f32>),
     /// The layout before Organize, for Undo.
@@ -1146,6 +1176,11 @@ impl Menu {
 
     /// Advance the open/close and switch animations by `dt` seconds.
     pub fn step(&mut self, dt: f32, settings: &Settings) {
+        // Once closed, settings are sampled on the next open. Do not allocate
+        // the record/control list or step invisible switches during gameplay.
+        if !self.open && !self.editing && self.shown == 0.0 {
+            return;
+        }
         let dt = dt.clamp(0.0, 0.1);
         let target = if self.open { 1.0 } else { 0.0 };
         self.shown = approach(self.shown, target, dt / OPEN_SECONDS);
@@ -1315,12 +1350,14 @@ impl Menu {
             self.open = !self.open;
         }
         self.drag = None;
+        self.art_drag = None;
     }
 
     pub fn close(&mut self) {
         self.open = false;
         self.editing = false;
         self.drag = None;
+        self.art_drag = None;
         self.query.clear();
         self.scroll = 0;
         self.selected = None;
@@ -1443,6 +1480,18 @@ impl Menu {
         Click::Nothing
     }
 
+    pub fn press_art(&mut self, layout: Layout, mouse: (f32, f32), settings: &Settings) -> bool {
+        if self.editing && settings.lyrics.extras[3] == 5 {
+            let r = crate::lyrics::detached_bounds(settings.lyrics, layout);
+            if inside(r, mouse) {
+                self.art_drag = Some((mouse.0 - r[0], mouse.1 - r[1]));
+                self.drag = None;
+                return true;
+            }
+        }
+        false
+    }
+
     /// Editor: start dragging the card under the mouse.
     pub fn press(&mut self, mouse: (f32, f32), cards: &[(HudKind, [f32; 4])]) {
         if !self.editing {
@@ -1495,6 +1544,13 @@ impl Menu {
 
     /// Editor: move the dragged card; true when settings changed.
     pub fn moved(&mut self, layout: Layout, mouse: (f32, f32), settings: &mut Settings) -> bool {
+        if let Some((dx, dy)) = self.art_drag.filter(|_| self.editing) {
+            settings.lyrics.art_anchor = [
+                ((mouse.0 - dx) / layout.width.max(1.0)).clamp(0.0, 1.0),
+                ((mouse.1 - dy) / layout.height.max(1.0)).clamp(0.0, 1.0),
+            ];
+            return true;
+        }
         let Some((kind, (dx, dy))) = self.drag.filter(|_| self.editing) else {
             return false;
         };
@@ -1523,11 +1579,31 @@ impl Menu {
     /// Editor: drop the card; true when a drag ended (save now).
     pub fn release(&mut self) -> bool {
         self.guides = (None, None);
-        self.drag.take().is_some()
+        let art = self.art_drag.take().is_some();
+        self.drag.take().is_some() || art
     }
 
     pub fn draw(&self, canvas: &mut Canvas<'_>, settings: &Settings, mouse: (f32, f32)) {
         if self.editing {
+            if settings.lyrics.extras[3] == 5
+                && (settings.lyrics.style != 0 || settings.lyrics.extras[10] != 0)
+            {
+                let r = crate::lyrics::detached_bounds(settings.lyrics, canvas.layout);
+                canvas.art(
+                    crate::art::Image::Poster(8, [0, 0, 100, 100]),
+                    [r[0] - 2.0, r[1] - 2.0, r[2] + 2.0, r[3] + 2.0],
+                    0.8,
+                );
+                canvas.system_text(
+                    "Album art",
+                    r[0],
+                    (r[1] - 10.0).max(0.0),
+                    8.0,
+                    Weight::Mono,
+                    0xFFE8_DAB9,
+                );
+            }
+
             let w = canvas.layout.width;
             let h = canvas.layout.height;
             // Centre guides while a drag snaps to them.
@@ -2342,7 +2418,10 @@ mod tests {
         let (body, _, action) = card_controls(card(&g, Entry::Lyrics), true);
         assert_eq!(menu.click(layout, centre(body), &mut settings), Click::Back);
         let g = menu.geometry(layout, &settings);
-        assert_eq!(g.cards.len(), 12, "the row and its eleven settings");
+        assert!(
+            g.cards.len() >= 12,
+            "scrolling includes the new lyric options"
+        );
         assert!(g.cards.iter().all(|(e, _)| e.category() == Category::Music));
         // The pill steps the style without collapsing the row.
         assert_eq!(

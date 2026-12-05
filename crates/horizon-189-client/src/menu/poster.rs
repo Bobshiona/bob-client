@@ -21,36 +21,30 @@ const MUTED: u32 = 0xFFB9_AD94;
 const BLUE: u32 = 0xFF26_45D9;
 
 /// Packed layers: 0 cards, 1 icons, 2 chrome, 3 motion, 4 the tray, 5 its
-/// lip and the control icons in white, 6 poster wear.
+/// lip and the control icons in white, 6 poster wear, 7 the parchment, 8
+/// the sheet's and bar's controls.
 const CARDS: u32 = 0;
-const ICONS: u32 = 1;
 const CHROME: u32 = 2;
 const TRAY: u32 = 4;
 const LIP: u32 = 5;
-const WEAR: u32 = 6;
+const SHEET: u32 = 7;
+const CONTROLS: u32 = 8;
+
+mod controls;
+use controls::*;
+
+/// The segmented control's pieces: left, middle, right.
+const SEGMENTS_OFF: [[u32; 4]; 3] = [SEGMENT_LEFT_OFF, SEGMENT_MIDDLE_OFF, SEGMENT_RIGHT_OFF];
+const SEGMENTS_ON: [[u32; 4]; 3] = [SEGMENT_LEFT_ON, SEGMENT_MIDDLE_ON, SEGMENT_RIGHT_ON];
+
+fn controls(rect: [u32; 4]) -> Image {
+    Image::Poster(CONTROLS, rect)
+}
 
 /// Texel rectangles in the chrome layer (see `pack_poster_ui.py`).
 const BAR: [u32; 4] = [22, 20, 212, 56];
 const WORDMARK: [u32; 4] = [318, 37, 130, 20];
-const PILL: [u32; 4] = [31, 118, 194, 52];
-const PILL_ON: [u32; 4] = [287, 118, 194, 52];
 const STRIP: [u32; 4] = [22, 313, 212, 46];
-const PARCHMENT: [u32; 4] = [18, 397, 156, 102];
-const DIVIDER: [u32; 4] = [216, 447, 143, 2];
-const TAB: [u32; 4] = [593, 426, 158, 44];
-const TAB_ON: [u32; 4] = [401, 426, 158, 44];
-const TRACK_OFF: [u32; 4] = [39, 557, 114, 38];
-const TRACK_ON: [u32; 4] = [231, 557, 114, 38];
-const KNOB: [u32; 4] = [461, 557, 38, 38];
-const SLIDE: [u32; 4] = [593, 573, 56, 6];
-const SLIDE_FILL: [u32; 4] = [657, 573, 55, 6];
-const HANDLE: [u32; 4] = [729, 566, 20, 20];
-const SEGMENT: [[u32; 4]; 3] = [[17, 685, 49, 38], [71, 685, 50, 38], [125, 685, 50, 38]];
-const SEGMENT_ON: [[u32; 4]; 3] = [[209, 685, 49, 38], [263, 685, 50, 38], [317, 685, 50, 38]];
-const VALUE_BOX: [u32; 4] = [423, 682, 114, 44];
-const SWATCH: [u32; 4] = [618, 680, 39, 45];
-const DARK_BUTTON: [u32; 4] = [17, 810, 158, 44];
-const LIGHT_BUTTON: [u32; 4] = [209, 810, 158, 44];
 const SEARCH: [u32; 4] = [402, 827, 10, 11];
 const CLOSE: [u32; 4] = [421, 828, 9, 9];
 const MONITOR: [u32; 4] = [455, 827, 12, 10];
@@ -225,109 +219,12 @@ fn card(i: u32) -> Image {
     Image::Poster(CARDS, [i % 5 * 192 + 17, i / 5 * 256 + 22, 159, 212])
 }
 
-fn icon(i: u32) -> Image {
-    Image::Poster(ICONS, [i % 10 * 96, i / 10 * 96, 96, 96])
-}
-
-/// Each mod's place in the icon layer (the sheets' order).
-fn icon_index(entry: Entry) -> u32 {
-    match entry {
-        Entry::Zoom => 0,
-        Entry::SmoothZoom => 1,
-        Entry::ToggleSprint => 2,
-        Entry::RawInput => 3,
-        Entry::NoHurtCam => 4,
-        Entry::OldAnimations => 5,
-        Entry::HitColor => 6,
-        Entry::TntTimer => 7,
-        Entry::BridgeTrainer => 8,
-        Entry::BridgePace => 9,
-        Entry::Crosshair => 10,
-        Entry::BlockOutline => 11,
-        Entry::Hud(kind) => match kind {
-            HudKind::Keystrokes => 12,
-            HudKind::Cps => 13,
-            HudKind::Fps => 14,
-            HudKind::Armor => 15,
-            HudKind::Potions => 16,
-            HudKind::Coordinates => 17,
-            HudKind::Ping => 18,
-            HudKind::Clock => 19,
-            HudKind::Direction => 20,
-            HudKind::Items => 21,
-            HudKind::Resources => 22,
-            HudKind::Saturation => 23,
-            HudKind::Held => 24,
-            HudKind::Server => 25,
-            HudKind::Pack => 26,
-            HudKind::Memory => 27,
-            HudKind::Day => 28,
-            HudKind::Combo => 29,
-            HudKind::Bridge => 8,
-            HudKind::Lyrics => 48,
-        },
-        Entry::ArmorDurability => 30,
-        Entry::HudTheme => 31,
-        Entry::ScoreboardNumbers => 32,
-        Entry::ChatTimestamps => 33,
-        Entry::CompactChat => 34,
-        Entry::NickHider => 35,
-        Entry::Fullbright => 36,
-        Entry::Brightness => 37,
-        Entry::Clouds => 38,
-        Entry::TimeChanger => 39,
-        Entry::ClearWeather => 40,
-        Entry::GlintColor => 41,
-        Entry::ParticleMultiplier => 42,
-        Entry::Particles => 43,
-        Entry::OwnNametag => 44,
-        Entry::LowFire => 45,
-        Entry::DynamicFov => 46,
-        Entry::Mipmaps => 47,
-        Entry::Lyrics => 48,
-        Entry::LyricsSize => 49,
-        Entry::LyricsColor => 50,
-        Entry::LyricsOpacity => 51,
-        Entry::LyricsMotion => 52,
-        Entry::LyricsFights => 53,
-        Entry::LyricsSync => 54,
-        Entry::LyricsNext => 55,
-        Entry::LyricsKaraoke => 56,
-        Entry::SongNote => 57,
-        Entry::LyricsRomanize => 50,
-        Entry::LyricsLobbies => 48,
-        Entry::FpsLimit => 58,
-        Entry::MaxFps => 59,
-        Entry::MetalHud => 60,
-        Entry::KeepChunks => 61,
-        Entry::Mode(mode) => 62 + GameMode::ALL.iter().position(|&m| m == mode).unwrap_or(0) as u32,
-    }
-}
+mod finished;
+use finished::finished;
 
 /// Sheet 8's control icons in white, to tint (only the icon row, y 827+).
 fn white(r: [u32; 4]) -> Image {
     Image::Poster(LIP, [r[0] * 2 - 768, r[1] * 2 - 1280, r[2] * 2, r[3] * 2])
-}
-
-/// A wear mask over a poster: halftone (0-3), scuffs (4-7), creases (8-11),
-/// grime (12-15).
-fn wear(i: u32) -> Image {
-    let i = i % 16;
-    Image::Poster(WEAR, [i % 4 * 256 + 50, i / 4 * 256 + 24, 156, 208])
-}
-
-/// A poster's card and whether its ink is dark: the mockup's own colours
-/// for the mods it shows, the rest in turn.
-fn colour(entry: Entry) -> (u32, bool) {
-    let card = match entry {
-        Entry::Hud(HudKind::Armor) => 0,
-        Entry::Hud(HudKind::Keystrokes) => 1,
-        Entry::Hud(HudKind::Potions) => 2,
-        Entry::Crosshair => 3,
-        Entry::ToggleSprint | Entry::Zoom => 4,
-        other => [0, 1, 2, 3, 4, 5][icon_index(other) as usize % 6],
-    };
-    (card, matches!(card, 1 | 2 | 4))
 }
 
 /// The tabs, as the mockup has them.
@@ -361,10 +258,40 @@ impl SheetTab {
 /// The posters in the tray: every mod but lyric settings (they live on the
 /// Lyrics poster's sheet) and the game modes (the profile picker).
 pub(super) fn posters(menu: &Menu, settings: &Settings) -> Vec<Entry> {
-    shown_with(menu.category, &menu.query, settings, false)
+    // The reference's HUD crate includes Sprint, Crosshair and Zoom. Global
+    // appearance preferences remain reachable in Gameplay and All.
+    let hud = |e: Entry| match e {
+        Entry::ToggleSprint | Entry::Crosshair | Entry::Zoom => true,
+        Entry::ArmorDurability | Entry::HudTheme | Entry::ScoreboardNumbers => false,
+        _ => e.category() == Category::Hud,
+    };
+    let category = if matches!(menu.category, Category::Hud | Category::Gameplay) {
+        Category::All
+    } else {
+        menu.category
+    };
+    let mut list: Vec<_> = shown_with(category, &menu.query, settings, false)
         .into_iter()
         .filter(|e| !e.lyric_child() && !matches!(e, Entry::Mode(_)))
-        .collect()
+        .filter(|&e| match menu.category {
+            Category::Hud => hud(e),
+            Category::Gameplay => !hud(e),
+            _ => true,
+        })
+        .collect();
+    if menu.query.is_empty() && settings.favorite_mods.is_empty() {
+        let first = [
+            Entry::Hud(HudKind::Cps),
+            Entry::ToggleSprint,
+            Entry::Hud(HudKind::Keystrokes),
+            Entry::Hud(HudKind::Armor),
+            Entry::Hud(HudKind::Potions),
+            Entry::Crosshair,
+            Entry::Zoom,
+        ];
+        list.sort_by_key(|e| first.iter().position(|p| p == e).unwrap_or(first.len()));
+    }
+    list
 }
 
 /// More settings a mod's sheet carries.
@@ -425,6 +352,8 @@ pub(super) struct Sheet {
     pub dividers: Vec<f32>,
     /// A line of help, left edge and middle.
     pub note: Option<(&'static str, [f32; 2])>,
+    /// Armor's icon style: the label's spot and Poster / Items.
+    pub style: Option<(HudKind, [f32; 2], [[f32; 4]; 2])>,
     pub edit: Option<[f32; 4]>,
     pub reset: [f32; 4],
 }
@@ -516,7 +445,8 @@ fn slot(d: f32) -> [[f32; 2]; 4] {
 }
 
 pub(super) fn scene(menu: &Menu, layout: Layout, settings: &Settings) -> Scene {
-    let m = Mock::new(layout.width, layout.height);
+    let (width, height) = layout.precise_size();
+    let m = Mock::new(width, height);
     let e = ease(menu.shown);
     // The bar drops in and the tray rises as the menu opens.
     let drop = -(1.0 - e) * 14.0;
@@ -696,6 +626,7 @@ fn sheet(entry: Entry, m: Mock, rise: f32, tab: SheetTab, settings: &Settings) -
     let mut size = None;
     let mut dividers = Vec::new();
     let mut note = None;
+    let mut style = None;
     let line = |y: f32| pt(0.0, y)[1];
     let rows_at = |entries: Vec<Entry>, first: f32, step: f32| -> (Vec<Row>, Vec<f32>) {
         let mut out = Vec::new();
@@ -741,6 +672,14 @@ fn sheet(entry: Entry, m: Mock, rise: f32, tab: SheetTab, settings: &Settings) -
                 }
                 SheetTab::Behavior => {
                     let more = related(entry);
+                    if kind == HudKind::Armor {
+                        let y = 393.0 + more.len() as f32 * 64.0;
+                        let segment = |i: f32| {
+                            let x = RIGHT_X - 318.0 + i * 159.0;
+                            at([x, y - 17.0, x + 157.0, y + 17.0])
+                        };
+                        style = Some((kind, pt(LEFT_X, y), [segment(0.0), segment(1.0)]));
+                    }
                     if more.is_empty() {
                         note = Some(("Nothing more to set for this one.", pt(LEFT_X, 393.0)));
                     } else {
@@ -749,16 +688,33 @@ fn sheet(entry: Entry, m: Mock, rise: f32, tab: SheetTab, settings: &Settings) -
                 }
             }
         }
-        // The Lyrics poster carries every lyric setting, in two columns.
+        // Keep the extension organised into the same three sleeve tabs.
         Entry::Lyrics => {
-            let music: Vec<Entry> = super::entries()
-                .into_iter()
-                .filter(|e| e.category() == Category::Music)
+            tabs = SheetTab::ALL
+                .iter()
+                .zip(SUBTABS_M)
+                .map(|(&t, r)| (t, at(r)))
                 .collect();
+            let extras: &[u8] = match tab {
+                SheetTab::Layout => &[3, 4, 5, 6],
+                SheetTab::Appearance => &[1, 2, 7, 8, 9],
+                SheetTab::Behavior => &[0, 10, 11, 12],
+            };
+            let mut music: Vec<Entry> = extras.iter().map(|&i| Entry::LyricsExtra(i)).collect();
+            music.extend(match tab {
+                SheetTab::Layout => vec![Entry::Lyrics, Entry::LyricsSize],
+                SheetTab::Appearance => vec![Entry::LyricsColor, Entry::LyricsOpacity],
+                SheetTab::Behavior => vec![
+                    Entry::LyricsSync,
+                    Entry::LyricsKaraoke,
+                    Entry::LyricsFights,
+                    Entry::LyricsNext,
+                ],
+            });
             let half = (RIGHT_X - LEFT_X - 24.0) / 2.0;
             for (i, e) in music.into_iter().enumerate() {
                 let left = LEFT_X + (i % 2) as f32 * (half + 24.0);
-                let y = 318.0 + (i / 2) as f32 * 52.0;
+                let y = 393.0 + (i / 2) as f32 * 66.0;
                 rows.push(row(e, [left, left + half, y], true, settings, &at, &pt, m));
             }
         }
@@ -779,7 +735,7 @@ fn sheet(entry: Entry, m: Mock, rise: f32, tab: SheetTab, settings: &Settings) -
     Sheet {
         entry,
         rect: at(SHEET_M),
-        title: pt(765.0, 252.0),
+        title: pt(765.0, 242.0),
         header,
         tabs,
         rows,
@@ -787,7 +743,8 @@ fn sheet(entry: Entry, m: Mock, rise: f32, tab: SheetTab, settings: &Settings) -
         size,
         dividers,
         note,
-        edit: matches!(entry, Entry::Hud(_)).then(|| at(EDIT_M)),
+        style,
+        edit: matches!(entry, Entry::Hud(_) | Entry::Lyrics).then(|| at(EDIT_M)),
         reset: at(RESET_M),
     }
 }
@@ -836,24 +793,6 @@ fn centred(
     let x = ((r[0] + r[2] - tw) / 2.0).round();
     let y = ((r[1] + r[3] - size) / 2.0).round();
     canvas.system_text(text, x, y, size, weight, color);
-}
-
-/// Words broken into lines no wider than `width` where they can be.
-fn lines(canvas: &Canvas<'_>, text: &str, size: f32, width: f32) -> Vec<String> {
-    let mut out: Vec<String> = Vec::new();
-    for word in text.split_whitespace() {
-        match out.last_mut() {
-            Some(line)
-                if canvas.system_width(&format!("{line} {word}"), size, Weight::Display)
-                    <= width =>
-            {
-                line.push(' ');
-                line.push_str(word);
-            }
-            _ => out.push(word.to_owned()),
-        }
-    }
-    out
 }
 
 /// Text spread `track` GUI pixels apart, as the mockup's mono labels are.
@@ -1028,8 +967,8 @@ pub(super) fn draw(menu: &Menu, canvas: &mut Canvas<'_>, settings: &Settings, mo
         for (mode, r) in &s.modes {
             let on = settings.mode_active(*mode);
             if on || hover(*r) {
-                let src = if on { PILL_ON } else { PILL };
-                nine(canvas, CHROME, src, 16, *r, m.s(10.0), e);
+                let src = if on { TOPBAR_PILL_ON } else { TOPBAR_PILL_OFF };
+                nine(canvas, CONTROLS, src, 16, *r, m.s(10.0), e);
             }
             let ink = if on { INK } else { CREAM };
             let label = mode.title().to_uppercase();
@@ -1067,14 +1006,14 @@ pub(super) fn draw(menu: &Menu, canvas: &mut Canvas<'_>, settings: &Settings, mo
     if menu.query.is_empty() {
         for (_, r) in &s.tabs {
             let o = if hover(*r) { 1.0 } else { 0.85 };
-            nine(canvas, CHROME, PILL, 16, *r, m.s(10.0), e * o);
+            nine(canvas, CONTROLS, TOPBAR_PILL_OFF, 16, *r, m.s(10.0), e * o);
         }
         // The cream pill slides from the last tab to this one.
         if let Some(to) = tab(menu.category) {
             let from = tab(menu.tab_from).unwrap_or(to);
             let t = ease(menu.tab_t);
             let r: [f32; 4] = std::array::from_fn(|i| from[i] + (to[i] - from[i]) * t);
-            nine(canvas, CHROME, PILL_ON, 16, r, m.s(10.0), e);
+            nine(canvas, CONTROLS, TOPBAR_PILL_ON, 16, r, m.s(10.0), e);
         }
         for (category, r) in &s.tabs {
             let label = TABS
@@ -1099,7 +1038,7 @@ pub(super) fn draw(menu: &Menu, canvas: &mut Canvas<'_>, settings: &Settings, mo
         }
     } else if let (Some(first), Some(last)) = (s.tabs.first(), s.tabs.last()) {
         let r = [first.1[0], first.1[1], last.1[2], first.1[3]];
-        nine(canvas, CHROME, PILL_ON, 16, r, m.s(10.0), e);
+        nine(canvas, CONTROLS, TOPBAR_PILL_ON, 16, r, m.s(10.0), e);
         let text = format!("SEARCH  {}|", menu.query.to_uppercase());
         let mid = (r[1] + r[3]) / 2.0;
         spaced(
@@ -1123,24 +1062,6 @@ pub(super) fn draw(menu: &Menu, canvas: &mut Canvas<'_>, settings: &Settings, mo
             canvas.art_tinted(white(image), q, fade(CREAM, e * o));
         }
     }
-}
-
-/// A poster's three mono lines: its name, its kind, "MODULE".
-fn subtitle(entry: Entry) -> [String; 3] {
-    let name = short(entry)
-        .split_whitespace()
-        .next()
-        .unwrap_or("")
-        .to_uppercase();
-    let kind = match entry.category() {
-        Category::Hud => "DISPLAY",
-        Category::Combat => "COMBAT",
-        Category::Visual => "VISUAL",
-        Category::Music => "AUDIO",
-        Category::Performance => "SYSTEM",
-        _ => "GAME",
-    };
-    [name, kind.to_owned(), "MODULE".to_owned()]
 }
 
 fn draw_poster(
@@ -1177,117 +1098,56 @@ fn draw_poster(
         }
     }
     let a = p.alpha;
-    let (colour, dark) = colour(p.entry);
-    canvas.art_corners(card(colour), to, a);
-    // Everything else is drawn on the poster's own frame and bent onto it.
-    let u = |x: f32| m.s(x);
-    let local = [0.0, 0.0, u(POSTER_W), u(POSTER_H)];
-    canvas.warp = Some(Warp { from: local, to });
-    let i = icon_index(p.entry);
-    canvas.art(wear(i % 4), local, a * 0.5);
-    canvas.art(wear(4 + i % 8), local, a * 0.45);
-    let ink = if dark { INK } else { CREAM };
-    // The masthead: BOB CLIENT and a rule.
-    canvas.system_text(
-        "BOB CLIENT",
-        u(46.0),
-        u(18.0),
-        m.bar(20.0),
-        Weight::Heading,
-        fade(ink, a),
-    );
-    canvas.rect(u(180.0), u(36.0), u(300.0), u(37.5), fade(ink, a * 0.8));
-    // The name, two lines at most, as big as fits.
-    let words = short(p.entry).to_uppercase();
-    let width = u(310.0);
-    let fits = |text: &[String], size: f32| {
-        let stretch = if text.len() > 1 { 1.05 } else { 1.22 };
-        text.len() <= 2
-            && size * 0.86 * text.len() as f32 * stretch <= u(170.0)
-            && text
-                .iter()
-                .all(|l| canvas.system_width(l, size, Weight::Display) <= width)
-    };
-    let mut size = u(150.0);
-    let mut text = lines(canvas, &words, size, width);
-    while !fits(&text, size) && size > u(30.0) {
-        size *= 0.92;
-        text = lines(canvas, &words, size, width);
-    }
-    // Printed taller than the face and tilted up a little, as on the
-    // mockup: the name's box is bent through the poster's own warp.
-    let rows = text.len().min(2) as f32;
-    let box_h = size * 0.86 * rows;
-    let title_box = [u(20.0), u(44.0), u(20.0) + width, u(44.0) + box_h];
-    let stretch = if rows > 1.0 { 1.05 } else { 1.22 };
-    let tilt = u(10.0);
-    let bent = [
-        [title_box[0], title_box[1] + tilt],
-        [title_box[2], title_box[1]],
-        [title_box[2], title_box[1] + box_h * stretch],
-        [title_box[0], title_box[1] + box_h * stretch + tilt],
-    ];
-    let poster = canvas.warp;
-    if let Some(w) = poster {
-        canvas.warp = Some(Warp {
-            from: title_box,
-            to: bent.map(|c| w.map(c)),
-        });
-    }
-    let mut y = title_box[1] - size * 0.08;
-    for line in text.iter().take(2) {
-        canvas.system_text(line, title_box[0], y, size, Weight::Display, fade(ink, a));
-        y += size * 0.86;
-    }
-    canvas.warp = poster;
-    let mut sy = u(222.0);
-    for line in subtitle(p.entry) {
-        canvas.system_text(
-            &line,
-            u(24.0),
-            sy,
-            m.mono(17.0),
-            Weight::Mono,
-            fade(ink, a * 0.95),
-        );
-        sy += u(23.5);
-    }
-    // A dash and the little V of squares, as on the mockup's poster.
-    canvas.rect(u(28.0), u(318.0), u(58.0), u(320.5), fade(ink, a));
-    for (cx, cy) in [(0.0, 0.0), (2.0, 0.0), (1.0, 1.0)] {
-        let (x, y) = (u(28.0 + cx * 13.0), u(334.0 + cy * 13.0));
-        canvas.rect(x, y, x + u(12.0), y + u(12.0), fade(ink, a));
-    }
-    let side = [u(78.0), u(196.0), u(358.0), u(476.0)];
-    canvas.art(icon(i), side, a);
-    // Switched on: an ink stamp blooms over the icon, with a few scraps.
-    if let Some((entry, age)) = menu.stamp
-        && entry == p.entry
-        && age < 8.0 * FRAME
+    // The owner's finished poster for this mod, once its page is built.
+    if let Some(art) = finished(p.entry)
+        && let Some((layer, cell)) = canvas.poster(key(p.entry), art, front)
     {
-        let frame = (age / FRAME) as u32;
-        let (cx, cy) = ((side[0] + side[2]) / 2.0, (side[1] + side[3]) / 2.0);
-        let r = (side[2] - side[0]) * 0.7;
-        canvas.art(motion(1, frame), [cx - r, cy - r, cx + r, cy + r], a);
-        for k in 0..3u32 {
-            let drift = age * u(160.0);
-            let (dx, dy) = [(-1.0, -0.6), (0.8, -0.9), (0.2, 1.0)][k as usize];
-            let (px, py) = (cx + dx * (r * 0.6 + drift), cy + dy * (r * 0.6 + drift));
-            let fade_out = 1.0 - age / (8.0 * FRAME);
-            let q = u(14.0);
-            canvas.art(
-                motion(2, k * 2 + 1),
-                [px - q, py - q, px + q, py + q],
-                a * fade_out,
-            );
-        }
+        canvas.layer_corners(layer, cell, to, a);
+        let local = [0.0, 0.0, m.s(POSTER_W), m.s(POSTER_H)];
+        let warp = Warp { from: local, to };
+        let c = warp.map([m.s(POSTER_W * 0.6), m.s(POSTER_H * 0.65)]);
+        let r = (to[1][0] - to[0][0]).abs() * 0.45;
+        stamp(canvas, menu, p.entry, c, r, a);
+        marks(canvas, p, to, settings, menu, a);
     }
-    canvas.warp = None;
-    // Switched off: the dimmed silhouette over it.
-    if p.entry.enabled(settings) == Some(false) {
-        canvas.art_corners(card(8), to, a * 0.45);
+    // The source PNG may still be decoding. Never flash a template poster.
+}
+
+/// Switched on: an ink stamp blooms at `c`, `r` across, with a few scraps.
+fn stamp(canvas: &mut Canvas<'_>, menu: &Menu, entry: Entry, c: [f32; 2], r: f32, a: f32) {
+    let Some((stamped, age)) = menu.stamp else {
+        return;
+    };
+    if stamped != entry || age >= 8.0 * FRAME {
+        return;
     }
-    // A sheen sweeps once across the poster under the mouse.
+    let frame = (age / FRAME) as u32;
+    let [cx, cy] = c;
+    canvas.art(motion(1, frame), [cx - r, cy - r, cx + r, cy + r], a);
+    for k in 0..3u32 {
+        let drift = age * r * 1.5;
+        let (dx, dy) = [(-1.0, -0.6), (0.8, -0.9), (0.2, 1.0)][k as usize];
+        let (px, py) = (cx + dx * (r * 0.6 + drift), cy + dy * (r * 0.6 + drift));
+        let fade_out = 1.0 - age / (8.0 * FRAME);
+        let q = r * 0.12;
+        canvas.art(
+            motion(2, k * 2 + 1),
+            [px - q, py - q, px + q, py + q],
+            a * fade_out,
+        );
+    }
+}
+
+/// A sheen once across a poster under the mouse. Switch state lives in the
+/// sleeve; it must not recolour the owner's finished printed artwork.
+fn marks(
+    canvas: &mut Canvas<'_>,
+    p: &Poster,
+    to: [[f32; 2]; 4],
+    _settings: &Settings,
+    menu: &Menu,
+    a: f32,
+) {
     if let Some((index, t)) = menu.hovered.get()
         && index == p.index
         && t < 8.0 * FRAME
@@ -1295,6 +1155,13 @@ fn draw_poster(
         let frame = (t / FRAME) as u32;
         canvas.art_corners(motion(3, frame), to, a * 0.9);
     }
+}
+
+/// A poster's key in the poster pages.
+fn key(entry: Entry) -> u64 {
+    entry.id().bytes().fold(0xcbf2_9ce4_8422_2325, |h, b| {
+        (h ^ u64::from(b)).wrapping_mul(0x100_0000_01b3)
+    })
 }
 
 fn knob(menu: &Menu, entry: Entry, on: bool) -> f32 {
@@ -1311,77 +1178,73 @@ fn knob(menu: &Menu, entry: Entry, on: bool) -> f32 {
     if on { spring(k) } else { 1.0 - spring(1.0 - k) }
 }
 
-/// The mockup's dark ink outline around a light control.
-fn outline(canvas: &mut Canvas<'_>, q: [f32; 4], a: f32, m: Mock) {
-    let t = m.s(1.6);
-    let ink = fade(0xC03A_2A1A, a);
-    let r = m.s(5.0);
-    canvas.rect(q[0] + r, q[1], q[2] - r, q[1] + t, ink);
-    canvas.rect(q[0] + r, q[3] - t, q[2] - r, q[3], ink);
-    canvas.rect(q[0], q[1] + r, q[0] + t, q[3] - r, ink);
-    canvas.rect(q[2] - t, q[1] + r, q[2], q[3] - r, ink);
-    // The corners, cut on the diagonal.
-    for (cx, cy, sx, sy) in [
-        (q[0], q[1], 1.0, 1.0),
-        (q[2], q[1], -1.0, 1.0),
-        (q[0], q[3], 1.0, -1.0),
-        (q[2], q[3], -1.0, -1.0),
-    ] {
-        let steps = 4;
-        for i in 0..steps {
-            let f = (i as f32 + 0.5) / steps as f32;
-            let (dx, dy) = (
-                r * (1.0 - (f * std::f32::consts::FRAC_PI_2).sin()),
-                r * (1.0 - (f * std::f32::consts::FRAC_PI_2).cos()),
-            );
-            let (x, y) = (cx + sx * dx, cy + sy * dy);
-            canvas.rect(x - t / 2.0, y - t / 2.0, x + t / 2.0, y + t / 2.0, ink);
-        }
-    }
-}
-
 /// A switch at `k` of the way on.
 fn switch(canvas: &mut Canvas<'_>, q: [f32; 4], k: f32, a: f32, m: Mock) {
     let edge = (q[3] - q[1]) / 2.0;
     nine(
         canvas,
-        CHROME,
-        TRACK_OFF,
-        18,
+        CONTROLS,
+        TOGGLE_OFF,
+        26,
         q,
         edge,
         a * (1.0 - k).clamp(0.0, 1.0),
     );
-    nine(canvas, CHROME, TRACK_ON, 18, q, edge, a * k.clamp(0.0, 1.0));
+    nine(
+        canvas,
+        CONTROLS,
+        TOGGLE_ON,
+        26,
+        q,
+        edge,
+        a * k.clamp(0.0, 1.0),
+    );
     let pad = m.s(3.0);
     let d = (q[3] - q[1]) - 2.0 * pad;
     let kx = q[0] + pad + (q[2] - q[0] - d - 2.0 * pad) * k;
-    canvas.art(chrome(KNOB), [kx, q[1] + pad, kx + d, q[1] + pad + d], a);
+    canvas.art(
+        controls(TOGGLE_KNOB),
+        [kx, q[1] + pad, kx + d, q[1] + pad + d],
+        a,
+    );
 }
 
 /// A slider across `q` at `f` of the way.
 fn slider(canvas: &mut Canvas<'_>, q: [f32; 4], f: f32, a: f32, m: Mock) {
     let cy = (q[1] + q[3]) / 2.0;
     let t = m.s(4.0);
-    nine(canvas, CHROME, SLIDE, 3, [q[0], cy - t, q[2], cy + t], t, a);
+    nine(
+        canvas,
+        CONTROLS,
+        SLIDER_TRACK,
+        8,
+        [q[0], cy - t, q[2], cy + t],
+        t,
+        a,
+    );
     let hx = q[0] + (q[2] - q[0]) * f.clamp(0.0, 1.0);
     nine(
         canvas,
-        CHROME,
-        SLIDE_FILL,
-        3,
+        CONTROLS,
+        SLIDER_FILL,
+        8,
         [q[0], cy - t, hx, cy + t],
         t,
         a,
     );
     let r = m.s(13.0);
-    canvas.art(chrome(HANDLE), [hx - r, cy - r, hx + r, cy + r], a);
+    canvas.art(controls(SLIDER_KNOB), [hx - r, cy - r, hx + r, cy + r], a);
 }
 
 fn value_box(canvas: &mut Canvas<'_>, q: [f32; 4], text: &str, a: f32, m: Mock) {
-    nine(canvas, CHROME, VALUE_BOX, 12, q, m.s(8.0), a);
-    outline(canvas, q, a * 0.7, m);
-    centred(canvas, text, q, m.bar(20.0), Weight::Body, fade(INK, a));
+    nine(canvas, CONTROLS, VALUE_BOX, 12, q, m.s(8.0), a);
+    let mut size = m.bar(20.0);
+    while size > m.bar(12.0)
+        && canvas.system_width(text, size, Weight::Body) > q[2] - q[0] - m.s(20.0)
+    {
+        size *= 0.92;
+    }
+    centred(canvas, text, q, size, Weight::Body, fade(INK, a));
 }
 
 fn segments(
@@ -1402,38 +1265,33 @@ fn segments(
         };
         let on = chosen == Some(i);
         let src = if on {
-            SEGMENT_ON[piece]
+            SEGMENTS_ON[piece]
         } else {
-            SEGMENT[piece]
+            SEGMENTS_OFF[piece]
         };
-        nine(canvas, CHROME, src, 12, *q, m.s(8.0), a);
-        if !on {
-            outline(canvas, *q, a * 0.45, m);
-        }
+        nine(canvas, CONTROLS, src, 12, *q, m.s(8.0), a);
         let ink = if on { CREAM } else { INK };
         centred(canvas, label, *q, m.bar(21.0), Weight::Body, fade(ink, a));
     }
 }
 
-/// A colour square; the chosen one in the blue frame.
+/// A colour square; the chosen one in the owner's thick blue frame.
 fn swatch(canvas: &mut Canvas<'_>, q: [f32; 4], colour: u32, chosen: bool, a: f32, m: Mock) {
-    let inset = m.s(if chosen { 6.0 } else { 3.0 });
-    canvas.rect(
-        q[0] + inset,
-        q[1] + inset,
-        q[2] - inset,
-        q[3] - inset,
-        fade(0xFF00_0000 | colour, a),
-    );
-    if chosen {
-        let t = m.s(3.0);
-        let blue = fade(BLUE, a);
-        canvas.rect(q[0], q[1], q[2], q[1] + t, blue);
-        canvas.rect(q[0], q[3] - t, q[2], q[3], blue);
-        canvas.rect(q[0], q[1] + t, q[0] + t, q[3] - t, blue);
-        canvas.rect(q[2] - t, q[1] + t, q[2], q[3] - t, blue);
+    let inset = m.s(if chosen { 5.0 } else { 1.0 });
+    let fill = [q[0] + inset, q[1] + inset, q[2] - inset, q[3] - inset];
+    if colour == TEXT_COLORS[1] || colour == FILL_COLORS[0] {
+        // The owner's swatch is the black one, shading and all.
+        canvas.art(controls(SWATCH_NORMAL), fill, a);
     } else {
-        nine(canvas, CHROME, SWATCH, 10, q, m.s(6.0), a * 0.35);
+        crate::hud_mods::rounded(canvas, fill, m.s(6.0), fade(0xFF00_0000 | colour, a));
+    }
+    if chosen {
+        let g = m.s(1.0);
+        canvas.art(
+            controls(SWATCH_SELECTED_FRAME),
+            [q[0] - g, q[1] - g, q[2] + g, q[3] + g],
+            a,
+        );
     }
 }
 
@@ -1461,9 +1319,8 @@ fn draw_sheet(
     }
     let shift = canvas.shift;
     canvas.shift[0] += (1.0 - t) * m.s(16.0);
-    nine(canvas, CHROME, PARCHMENT, 20, r, m.s(26.0), e * t.max(0.15));
-    canvas.art(wear(5), r, a * 0.22);
-    canvas.art(wear(12), r, a * 0.35);
+    // The owner's parchment, twice the mockup's sheet in size.
+    canvas.art(Image::Poster(SHEET, [0, 0, 1024, 995]), r, e * t.max(0.15));
     text_mid(
         canvas,
         short(sheet.entry),
@@ -1484,8 +1341,8 @@ fn draw_sheet(
     let rule = |canvas: &mut Canvas<'_>, y: f32| {
         nine(
             canvas,
-            CHROME,
-            DIVIDER,
+            CONTROLS,
+            DOTTED_DIVIDER,
             0,
             [left, y, right, y + m.s(2.0)],
             0.0,
@@ -1498,14 +1355,13 @@ fn draw_sheet(
         let o = if on || hover(*q) { 1.0 } else { 0.9 };
         nine(
             canvas,
-            CHROME,
-            if on { TAB_ON } else { TAB },
-            14,
+            CONTROLS,
+            if on { SUBTAB_SELECTED } else { SUBTAB_NORMAL },
+            16,
             *q,
             m.s(10.0),
             a * o,
         );
-        outline(canvas, *q, a * 0.35, m);
         let ink = if on { BLUE } else { INK };
         centred(
             canvas,
@@ -1535,8 +1391,7 @@ fn draw_sheet(
             let colour = TEXT_COLORS[usize::from(hud.text) % TEXT_COLORS.len()];
             swatch(canvas, l.plus, colour, true, a, m);
         } else {
-            nine(canvas, CHROME, VALUE_BOX, 12, l.plus, m.s(8.0), a);
-            outline(canvas, l.plus, a, m);
+            nine(canvas, CONTROLS, PLUS_BOX, 12, l.plus, m.s(8.0), a);
             let c = [(l.plus[0] + l.plus[2]) / 2.0, (l.plus[1] + l.plus[3]) / 2.0];
             let q = m.s(9.0);
             canvas.art_tinted(
@@ -1616,7 +1471,7 @@ fn draw_sheet(
             Control::Stepper(back, value, forward) => {
                 nine(
                     canvas,
-                    CHROME,
+                    CONTROLS,
                     VALUE_BOX,
                     12,
                     [back[0], back[1], forward[2], forward[3]],
@@ -1645,6 +1500,23 @@ fn draw_sheet(
             }
         }
     }
+    if let Some((kind, at, pieces)) = sheet.style {
+        text_mid(
+            canvas,
+            "Icons",
+            at,
+            m.bar(24.0),
+            Weight::Label,
+            fade(INK, a),
+        );
+        let list: Vec<(String, [f32; 4])> = ["Poster", "Items"]
+            .iter()
+            .zip(pieces)
+            .map(|(s, q)| ((*s).to_owned(), q))
+            .collect();
+        let chosen = usize::from(settings.hud(kind).style.min(1));
+        segments(canvas, &list, Some(chosen), a, m);
+    }
     if let Some((note, at)) = sheet.note {
         text_mid(
             canvas,
@@ -1657,7 +1529,7 @@ fn draw_sheet(
     }
     if let Some(q) = sheet.edit {
         let o = if hover(q) { 1.0 } else { 0.94 };
-        nine(canvas, CHROME, DARK_BUTTON, 14, q, m.s(8.0), a * o);
+        nine(canvas, CONTROLS, POSITION_BUTTON, 16, q, m.s(8.0), a * o);
         let mid = (q[1] + q[3]) / 2.0;
         let x = q[0] + m.s(38.0);
         canvas.art_tinted(
@@ -1677,8 +1549,7 @@ fn draw_sheet(
     }
     let q = sheet.reset;
     let o = if hover(q) { 1.0 } else { 0.94 };
-    nine(canvas, CHROME, LIGHT_BUTTON, 14, q, m.s(8.0), a * o);
-    outline(canvas, q, a, m);
+    nine(canvas, CONTROLS, RESET_BUTTON, 16, q, m.s(8.0), a * o);
     let mid = (q[1] + q[3]) / 2.0;
     let x = q[0] + m.s(16.0);
     canvas.art_tinted(
@@ -1701,6 +1572,10 @@ fn draw_sheet(
 /// other settings stepped until they read as the default does.
 pub(super) fn reset(entry: Entry, settings: &mut Settings) {
     let defaults = Settings::default();
+    if entry == Entry::Lyrics {
+        settings.lyrics = defaults.lyrics;
+        return;
+    }
     if let Entry::Hud(kind) = entry {
         *settings.hud_mut(kind) = defaults.hud(kind);
         return;
@@ -1831,6 +1706,12 @@ pub(super) fn click(
                 return Click::Changed;
             }
         }
+        if let Some((kind, _, pieces)) = sheet.style
+            && let Some(i) = pieces.iter().position(|q| inside(*q, mouse))
+        {
+            settings.hud_mut(kind).style = i as u8;
+            return Click::Changed;
+        }
         for row in &sheet.rows {
             match &row.control {
                 Control::Switch(q) if inside(*q, mouse) => {
@@ -1926,6 +1807,31 @@ mod tests {
         menu.toggle();
         menu.step(1.0, settings);
         menu
+    }
+
+    #[test]
+    fn every_mod_has_its_original_poster_and_reference_neighbours() {
+        let settings = Settings::default();
+        let mut menu = Menu::default();
+        let all = posters(&menu, &settings);
+        assert_eq!(all.len(), 53);
+        assert!(all.iter().all(|e| finished(*e).is_some()));
+        let ids: std::collections::HashSet<_> = all.iter().map(|e| e.id()).collect();
+        assert_eq!(ids.len(), 53);
+        menu.category = Category::Hud;
+        let hud = posters(&menu, &settings);
+        assert_eq!(hud.len(), 24);
+        assert_eq!(
+            &hud[1..7],
+            &[
+                Entry::ToggleSprint,
+                Entry::Hud(HudKind::Keystrokes),
+                Entry::Hud(HudKind::Armor),
+                Entry::Hud(HudKind::Potions),
+                Entry::Crosshair,
+                Entry::Zoom
+            ]
+        );
     }
 
     #[test]
@@ -2122,7 +2028,10 @@ mod tests {
             (Category::Gameplay, Category::All, 0.0)
         );
         let list = posters(&menu, &settings);
-        assert!(list.iter().all(|e| e.category() != Category::Hud));
+        assert!(list.iter().all(|e| !matches!(
+            e,
+            Entry::Hud(_) | Entry::ToggleSprint | Entry::Crosshair | Entry::Zoom
+        )));
         let lyrics = list
             .iter()
             .position(|e| *e == Entry::Lyrics)
@@ -2130,9 +2039,18 @@ mod tests {
         menu.refocus(lyrics);
         let s = scene(&menu, layout, &settings);
         let sheet = s.sheet.expect("its sheet");
-        assert_eq!(sheet.rows.len(), 12);
+        assert_eq!(sheet.rows.len(), 7);
+        assert!(sheet.rows.iter().any(|r| r.entry == Entry::LyricsExtra(9)));
+        menu.sheet_tab = SheetTab::Layout;
+        let sheet = scene(&menu, layout, &settings).sheet.unwrap();
         // Its style steps forward from Off.
-        let Control::Stepper(_, _, forward) = sheet.rows[0].control else {
+        let Control::Stepper(_, _, forward) = sheet
+            .rows
+            .iter()
+            .find(|r| r.entry == Entry::Lyrics)
+            .unwrap()
+            .control
+        else {
             panic!("a stepper for the style");
         };
         assert_eq!(

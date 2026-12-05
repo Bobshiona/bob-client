@@ -116,12 +116,12 @@ impl HudKind {
     fn default_hud(self) -> Hud {
         let (enabled, x, y) = match self {
             HudKind::Keystrokes => (true, 0.01, 0.30),
-            HudKind::Cps => (false, 0.01, 0.15),
-            HudKind::Fps => (true, 0.01, 0.02),
-            HudKind::Armor => (true, 0.86, 0.70),
+            HudKind::Cps => (false, 1.0, 0.80),
+            HudKind::Fps => (true, 1.0, 0.70),
+            HudKind::Armor => (true, 0.005, 0.0085),
             HudKind::Potions => (true, 0.01, 0.62),
             HudKind::Coordinates => (false, 1.0, 0.02),
-            HudKind::Ping => (true, 0.01, 0.085),
+            HudKind::Ping => (true, 1.0, 0.90),
             HudKind::Clock => (false, 1.0, 0.20),
             HudKind::Direction => (false, 0.40, 0.10),
             HudKind::Items => (false, 0.27, 0.45),
@@ -141,6 +141,8 @@ impl HudKind {
             x,
             y,
             scale: 1.0,
+            // The mockup's Armor card: black at 40%.
+            opacity: if self == HudKind::Armor { 40 } else { 66 },
             ..Hud::LOOK
         }
     }
@@ -171,6 +173,9 @@ pub struct Hud {
     pub background: bool,
     pub opacity: u8,
     pub corners: u8,
+    /// Armor's icons: 0 the poster set's pixel pieces with a percentage
+    /// (the mockup), 1 the worn items themselves.
+    pub style: u8,
 }
 
 impl Hud {
@@ -185,6 +190,7 @@ impl Hud {
         background: true,
         opacity: 66,
         corners: 0,
+        style: 0,
     };
 }
 
@@ -765,6 +771,7 @@ impl Settings {
                         .unwrap_or(default.background),
                     opacity: small(entry.get("opacity"), 101, default.opacity),
                     corners: small(entry.get("corners"), 3, default.corners),
+                    style: small(entry.get("style"), 2, default.style),
                 };
             }
         }
@@ -976,7 +983,7 @@ impl Settings {
                 kind.key().into(),
                 json!({"enabled": h.enabled, "x": h.x, "y": h.y, "scale": h.scale,
                     "text": h.text, "fill": h.fill, "background": h.background,
-                    "opacity": h.opacity, "corners": h.corners}),
+                    "opacity": h.opacity, "corners": h.corners, "style": h.style}),
             );
         }
         let t = self.toggles;
@@ -1178,7 +1185,7 @@ mod tests {
         let armor = odd.hud(HudKind::Armor);
         assert_eq!(
             (armor.text, armor.fill, armor.opacity, armor.corners),
-            (0, 0, 66, 0)
+            (0, 0, 40, 0)
         );
     }
 
@@ -1363,7 +1370,7 @@ mod tests {
         );
         let odd = Settings::parse(r#"{"hud":{"fps":{"x":7,"y":"no","scale":100}}}"#);
         let fps = odd.hud(HudKind::Fps);
-        assert_eq!((fps.x, fps.y, fps.scale), (1.0, 0.02, 3.0));
+        assert_eq!((fps.x, fps.y, fps.scale), (1.0, 0.70, 3.0));
         let style = Settings::parse(r#"{"toggles":{"crosshair":9,"outline":4}}"#);
         assert_eq!((style.toggles.crosshair, style.toggles.outline), (0, 0));
         assert!(style.toggles.scoreboard_numbers);

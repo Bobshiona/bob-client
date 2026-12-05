@@ -7,6 +7,10 @@
 //! reports, so the game never waits on it. Lyrics come from LRCLIB, then
 //! NetEase, and the cover from the iTunes Search API, once per song, on
 //! their own thread.
+mod bridge;
+pub mod covers;
+pub mod timing;
+
 use std::collections::HashMap;
 use std::io::{BufRead, BufReader, Read};
 use std::process::{Child, Command, Stdio};
@@ -24,6 +28,8 @@ function run() {
   const R = $.NSClassFromString('MRNowPlayingRequest');
   const out = $.NSFileHandle.fileHandleWithStandardOutput;
   const clean = (s) => String(s).replace(/[\t\n\r]/g, ' ');
+  let previousArt = "";
+  let previousTrack = "";
   while (true) {
     let line = 'NONE';
     try {
@@ -33,10 +39,16 @@ function run() {
         const v = (k) => { const x = info.valueForKey(k); return (x && !x.isNil()) ? clean(x.js) : ''; };
         let app = '';
         try { app = clean(R.localNowPlayingPlayerPath.client.displayName.js); } catch (e) {}
+        let art = '';
+        try { const d = info.valueForKey('kMRMediaRemoteNowPlayingInfoArtworkData'); if (d && !d.isNil()) art = String(d.base64EncodedStringWithOptions(0).js); } catch (e) {}
+        const track = v('kMRMediaRemoteNowPlayingInfoTitle') + v('kMRMediaRemoteNowPlayingInfoAlbum');
+        const changedArt = art !== previousArt || track !== previousTrack ? art : '';
+        previousTrack = track;
+        previousArt = art;
         line = [v('kMRMediaRemoteNowPlayingInfoTitle'), v('kMRMediaRemoteNowPlayingInfoArtist'),
           v('kMRMediaRemoteNowPlayingInfoAlbum'), v('kMRMediaRemoteNowPlayingInfoDuration'),
           item.metadata.calculatedPlaybackPosition, v('kMRMediaRemoteNowPlayingInfoPlaybackRate'),
-          app].join('\t');
+          app, changedArt].join('\t');
       }
     } catch (e) { line = 'NONE'; }
     out.writeData($(line + '\n').dataUsingEncoding($.NSUTF8StringEncoding));
@@ -57,22 +69,26 @@ pub struct Track {
 }
 
 impl Track {
-    fn key(&self) -> String {
+    pub fn key(&self) -> String {
         format!(
-            "{}\u{1}{}",
+            "{}\u{1}{}\u{1}{}\u{1}{}",
             self.artist.to_lowercase(),
-            self.title.to_lowercase()
+            self.title.to_lowercase(),
+            self.album.to_lowercase(),
+            self.duration.round()
         )
     }
 }
 
 /// One timed lyric line; an empty `text` is an instrumental gap.
-#[derive(Clone, Debug, PartialEq)]
+#[derive(Clone, Debug, PartialEq, serde::Serialize, serde::Deserialize)]
 pub struct Line {
     pub start: f64,
     pub text: String,
     /// The line in Latin letters (NetEase's romanization), or empty.
     pub romanized: String,
+    /// Absolute song timestamps; empty means line timing only.
+    pub words: Vec<timing::Word>,
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -91,6 +107,7 @@ pub struct Art {
     pub png: Vec<u8>,
     /// 0xRRGGBB, bright enough to read on a dark card.
     pub accent: u32,
+    pub variants: covers::Variants,
 }
 
 /// The song now, with its position carried forward to this instant.
@@ -110,6 +127,7 @@ struct State {
     at: Option<Instant>,
     playing: bool,
     cache: HashMap<String, Lyrics>,
+    fetched: HashMap<String, Instant>,
     covers: HashMap<String, Arc<Art>>,
 }
 
@@ -196,9 +214,18 @@ impl Drop for Player {
 }
 
 fn watch(state: &Arc<Mutex<State>>, child: &Mutex<Option<Child>>, stop: &AtomicBool) {
+    let bridge = bridge::Bridge::prepare();
+    let mut last_art: Option<(String, u64)> = None;
     while !stop.load(Ordering::Relaxed) {
-        let spawned = Command::new("/usr/bin/osascript")
-            .args(["-l", "JavaScript", "-e", SCRIPT])
+        let mut command = bridge.as_ref().map_or_else(
+            || {
+                let mut c = Command::new("/usr/bin/osascript");
+                c.args(["-l", "JavaScript", "-e", SCRIPT]);
+                c
+            },
+            bridge::Bridge::command,
+        );
+        let spawned = command
             .stdin(Stdio::null())
             .stdout(Stdio::piped())
             .stderr(Stdio::null())
@@ -216,7 +243,42 @@ fn watch(state: &Arc<Mutex<State>>, child: &Mutex<Option<Child>>, stop: &AtomicB
             if stop.load(Ordering::Relaxed) {
                 return;
             }
-            report(state, parse_report(&line));
+            let (parsed, artwork) = if bridge.is_some() {
+                match bridge::report(&line) {
+                    Some((t, p, playing, art)) => (Some((t, p, playing)), art),
+                    None => (None, None),
+                }
+            } else {
+                (
+                    parse_report(&line),
+                    line.split('\t').nth(7).map(str::to_owned),
+                )
+            };
+            let cover_key = parsed.as_ref().map(|(t, _, _)| t.key());
+            report(state, parsed);
+            if let (Some(key), Some(data)) = (cover_key, artwork.as_deref())
+                && !data.trim().is_empty()
+                && data.len() < 12_000_000
+            {
+                use base64::Engine;
+                use std::hash::{Hash, Hasher};
+                let mut hash = std::collections::hash_map::DefaultHasher::new();
+                data.hash(&mut hash);
+                let fingerprint = (key.clone(), hash.finish());
+                if last_art.as_ref() == Some(&fingerprint) {
+                    continue;
+                }
+                last_art = Some(fingerprint);
+                if let Ok(bytes) = base64::engine::general_purpose::STANDARD.decode(data.trim())
+                    && let Some(art) = covers::prepare(&bytes, &key)
+                {
+                    let mut s = lock(state);
+                    if s.covers.len() >= 32 {
+                        s.covers.clear();
+                    }
+                    s.covers.insert(key, Arc::new(art));
+                }
+            }
         }
         if let Some(mut process) = lock(child).take() {
             let _ = process.kill();
@@ -250,58 +312,33 @@ fn report(state: &Arc<Mutex<State>>, report: Option<(Track, f64, bool)>) {
         s.at = Some(Instant::now());
     }
     s.playing = playing;
-    if !s.cache.contains_key(&key) {
+    let retry = matches!(s.cache.get(&key), Some(Lyrics::Missing))
+        && s.fetched
+            .get(&key)
+            .is_some_and(|t| t.elapsed().as_secs() > 600);
+    if !s.cache.contains_key(&key) || retry {
+        if s.cache.len() > 64 {
+            s.cache.clear();
+            s.fetched.clear();
+        }
+        s.fetched.insert(key.clone(), Instant::now());
         s.cache.insert(key.clone(), Lyrics::Loading);
         let state = state.clone();
         let wanted = track.clone();
         let _ = std::thread::Builder::new()
             .name("lyrics".into())
             .spawn(move || {
-                let found = fetch(&wanted).map_or(Lyrics::Missing, |l| Lyrics::Ready(Arc::new(l)));
+                let found =
+                    timing::fetch(&wanted).map_or(Lyrics::Missing, |l| Lyrics::Ready(Arc::new(l)));
                 lock(&state).cache.insert(key.clone(), found);
-                if let Some(art) = cover(&wanted, &key) {
-                    lock(&state).covers.insert(key, Arc::new(art));
-                }
             });
     }
     s.track = Some(track);
 }
 
-/// The cover from the iTunes Search API, as a 64-pixel PNG.
-fn cover(track: &Track, key: &str) -> Option<Art> {
-    use std::hash::{Hash, Hasher};
-    let agent = agent();
-    let (title, artist) = search_terms(track);
-    if title.is_empty() {
-        return None;
-    }
-    let search = agent
-        .get("https://itunes.apple.com/search")
-        .query("term", &format!("{artist} {title}"))
-        .query("entity", "song")
-        .query("limit", "5");
-    let url = pick_cover(&get_json(search)?, &title, track.duration)?;
-    let mut png = Vec::new();
-    agent
-        .get(&url)
-        .call()
-        .ok()?
-        .into_reader()
-        .take(1 << 20)
-        .read_to_end(&mut png)
-        .ok()?;
-    let accent = accent(&png)?;
-    let mut hasher = std::collections::hash_map::DefaultHasher::new();
-    key.hash(&mut hasher);
-    Some(Art {
-        key: hasher.finish(),
-        png,
-        accent,
-    })
-}
-
 /// The best match's cover URL at 64 pixels as PNG: the same title first,
 /// among results near the song's length.
+#[cfg(test)]
 pub fn pick_cover(found: &serde_json::Value, title: &str, duration: f64) -> Option<String> {
     let results = found.get("results")?.as_array()?;
     let near: Vec<&serde_json::Value> = results
@@ -460,6 +497,7 @@ pub fn parse_lrc(text: &str) -> Vec<Line> {
                 start,
                 text: text.clone(),
                 romanized: String::new(),
+                words: Vec::new(),
             });
         }
     }
@@ -485,7 +523,29 @@ fn agent() -> ureq::Agent {
 }
 
 fn get_json(request: ureq::Request) -> Option<serde_json::Value> {
-    let response = request.call().ok()?;
+    static BACKOFF: std::sync::OnceLock<Mutex<HashMap<String, Instant>>> =
+        std::sync::OnceLock::new();
+    let backoff = BACKOFF.get_or_init(Mutex::default);
+    let host = request.url().split('/').nth(2)?.to_owned();
+    if lock(backoff)
+        .get(&host)
+        .is_some_and(|until| *until > Instant::now())
+    {
+        return None;
+    }
+    let response = match request.call() {
+        Ok(response) => response,
+        Err(ureq::Error::Status(429 | 503, response)) => {
+            let seconds = response
+                .header("Retry-After")
+                .and_then(|s| s.parse::<u64>().ok())
+                .unwrap_or(60)
+                .clamp(1, 3600);
+            lock(backoff).insert(host, Instant::now() + Duration::from_secs(seconds));
+            return None;
+        }
+        Err(_) => return None,
+    };
     let mut body = String::new();
     response
         .into_reader()
@@ -496,7 +556,7 @@ fn get_json(request: ureq::Request) -> Option<serde_json::Value> {
 }
 
 /// LRCLIB's exact match, then its search, then NetEase.
-fn fetch(track: &Track) -> Option<Vec<Line>> {
+fn fetch_lines(track: &Track) -> Option<Vec<Line>> {
     let agent = agent();
     let (title, artist) = search_terms(track);
     if title.is_empty() {
@@ -631,13 +691,20 @@ fn netease(
         let Some(id) = song.get("id").and_then(serde_json::Value::as_i64) else {
             continue;
         };
-        let url = format!("https://music.163.com/api/song/lyric?id={id}&lv=1&rv=-1");
+        let url = format!("https://music.163.com/api/song/lyric?id={id}&lv=1&rv=-1&yv=1");
         let lyric = get_json(agent.get(&url).set("Referer", "https://music.163.com/"));
         let part = |key: &str| {
             lyric
                 .as_ref()
                 .and_then(|v| v.get(key)?.get("lyric")?.as_str().map(parse_lrc))
         };
+        if let Some(lines) = lyric
+            .as_ref()
+            .and_then(|v| v.get("yrc")?.get("lyric")?.as_str())
+            .and_then(timing::yrc)
+        {
+            return Some((lines, part("romalrc").unwrap_or_default()));
+        }
         if let Some(lines) = part("lrc").filter(|l| l.len() > 3) {
             return Some((lines, part("romalrc").unwrap_or_default()));
         }
