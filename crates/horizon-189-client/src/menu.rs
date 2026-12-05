@@ -126,33 +126,45 @@ pub enum Category {
     #[default]
     All,
     Favorites,
+    Combat,
     Hud,
-    Gameplay,
     Visual,
-    General,
+    Music,
+    Performance,
     /// The game-mode setups, behind the icon column's badge, not a tab.
     Modes,
 }
 
 impl Category {
     /// The tabs, in order.
-    pub const ALL: [Category; 6] = [
+    pub const ALL: [Category; 7] = [
         Category::All,
         Category::Favorites,
+        Category::Combat,
         Category::Hud,
-        Category::Gameplay,
         Category::Visual,
-        Category::General,
+        Category::Music,
+        Category::Performance,
     ];
+
+    /// Narrow screens' tab labels.
+    fn short(self) -> &'static str {
+        match self {
+            Category::Favorites => "★",
+            Category::Performance => "Perf",
+            other => other.title(),
+        }
+    }
 
     fn title(self) -> &'static str {
         match self {
             Category::All => "All",
             Category::Favorites => "Favorites",
+            Category::Combat => "Combat",
             Category::Hud => "HUD",
-            Category::Gameplay => "Gameplay",
             Category::Visual => "Visual",
-            Category::General => "General",
+            Category::Music => "Music",
+            Category::Performance => "Performance",
             Category::Modes => "Modes",
         }
     }
@@ -285,36 +297,37 @@ impl Entry {
 
     pub fn category(self) -> Category {
         match self {
-            Entry::Hud(_) => Category::Hud,
-            Entry::Zoom | Entry::SmoothZoom | Entry::ToggleSprint | Entry::RawInput => {
-                Category::Gameplay
-            }
-            Entry::Fullbright
-            | Entry::KeepChunks
-            | Entry::DynamicFov
-            | Entry::Particles
-            | Entry::Brightness
-            | Entry::Mipmaps
-            | Entry::Clouds
-            | Entry::ScoreboardNumbers
+            Entry::Zoom
+            | Entry::SmoothZoom
+            | Entry::ToggleSprint
+            | Entry::RawInput
+            | Entry::NoHurtCam
+            | Entry::OldAnimations
+            | Entry::HitColor
+            | Entry::TntTimer
+            | Entry::BridgeTrainer
+            | Entry::BridgePace
             | Entry::Crosshair
-            | Entry::BlockOutline
-            | Entry::TimeChanger
-            | Entry::ClearWeather => Category::Visual,
-            Entry::FpsLimit
-            | Entry::MaxFps
-            | Entry::MetalHud
+            | Entry::BlockOutline => Category::Combat,
+            Entry::Hud(_)
+            | Entry::ArmorDurability
             | Entry::HudTheme
+            | Entry::ScoreboardNumbers
             | Entry::ChatTimestamps
             | Entry::CompactChat
-            | Entry::NickHider => Category::General,
-            Entry::NoHurtCam | Entry::BridgeTrainer | Entry::BridgePace => Category::Gameplay,
-            Entry::Mode(_) => Category::Modes,
-            Entry::ArmorDurability => Category::Hud,
-            Entry::OwnNametag | Entry::LowFire | Entry::OldAnimations | Entry::TntTimer => {
-                Category::Visual
-            }
-            Entry::HitColor | Entry::GlintColor | Entry::ParticleMultiplier => Category::Visual,
+            | Entry::NickHider => Category::Hud,
+            Entry::Fullbright
+            | Entry::Brightness
+            | Entry::Clouds
+            | Entry::TimeChanger
+            | Entry::ClearWeather
+            | Entry::GlintColor
+            | Entry::ParticleMultiplier
+            | Entry::Particles
+            | Entry::OwnNametag
+            | Entry::LowFire
+            | Entry::DynamicFov
+            | Entry::Mipmaps => Category::Visual,
             Entry::Lyrics
             | Entry::LyricsSize
             | Entry::LyricsColor
@@ -324,8 +337,17 @@ impl Entry {
             | Entry::LyricsSync
             | Entry::LyricsNext
             | Entry::LyricsKaraoke
-            | Entry::SongNote => Category::Visual,
+            | Entry::SongNote => Category::Music,
+            Entry::FpsLimit | Entry::MaxFps | Entry::MetalHud | Entry::KeepChunks => {
+                Category::Performance
+            }
+            Entry::Mode(_) => Category::Modes,
         }
+    }
+
+    /// The Lyrics row's own settings, shown when it is expanded.
+    pub fn lyric_child(self) -> bool {
+        self.category() == Category::Music && self != Entry::Lyrics
     }
 
     /// Shown under the title: what the card is part of.
@@ -611,7 +633,14 @@ impl Entry {
 }
 
 /// Favorites lead each category in the player's persisted order.
+#[cfg(test)]
 fn shown(category: Category, query: &str, settings: &Settings) -> Vec<Entry> {
+    shown_with(category, query, settings, false)
+}
+
+/// `shown`, with the Lyrics row's settings while it is `expanded`. A search
+/// matches titles, notes and group names, and always shows lyric settings.
+fn shown_with(category: Category, query: &str, settings: &Settings, expanded: bool) -> Vec<Entry> {
     let query = query.trim().to_lowercase();
     let mut list: Vec<_> = entries()
         .into_iter()
@@ -620,7 +649,13 @@ fn shown(category: Category, query: &str, settings: &Settings) -> Vec<Entry> {
             Category::Favorites => settings.is_favorite(e.id()),
             _ => e.category() == category,
         })
-        .filter(|e| query.is_empty() || e.title().to_lowercase().contains(&query))
+        .filter(|e| {
+            query.is_empty()
+                || e.title().to_lowercase().contains(&query)
+                || e.note().to_lowercase().contains(&query)
+                || e.category().title().to_lowercase().contains(&query)
+        })
+        .filter(|e| expanded || !query.is_empty() || !e.lyric_child())
         .collect();
     list.sort_by_key(|e| {
         settings
@@ -629,6 +664,11 @@ fn shown(category: Category, query: &str, settings: &Settings) -> Vec<Entry> {
             .position(|id| id == e.id())
             .unwrap_or(usize::MAX)
     });
+    // All groups by category, favorites first within each.
+    if category == Category::All && query.is_empty() {
+        let order = |c: Category| Category::ALL.iter().position(|&x| x == c).unwrap_or(9);
+        list.sort_by_key(|e| order(e.category()));
+    }
     list
 }
 
@@ -646,6 +686,8 @@ pub struct Geometry {
     pub rule: f32,
     pub content: [f32; 4],
     pub cards: Vec<(Entry, [f32; 4])>,
+    /// Group titles in All, each across the list.
+    pub headers: Vec<(Category, [f32; 4])>,
     pub rows: usize,
     pub visible: usize,
     pub edit: [f32; 4],
@@ -663,25 +705,61 @@ const GAP: f32 = 6.0;
 const TAB_H: f32 = 20.0;
 const TAB_GAP: f32 = 3.0;
 
+/// Tab widths for narrow screens, with the short labels.
+fn tab_width_short(category: Category) -> f32 {
+    match category {
+        Category::Favorites => 20.0,
+        Category::Performance => 30.0,
+        Category::All => 22.0,
+        Category::Combat => 38.0,
+        Category::Hud => 26.0,
+        Category::Visual => 34.0,
+        Category::Music => 32.0,
+        Category::Modes => 36.0,
+    }
+}
+
 /// Tab widths for their titles at `BODY` with room to breathe.
 fn tab_width(category: Category) -> f32 {
     match category {
         Category::All => 24.0,
         Category::Favorites => 50.0,
+        Category::Combat => 44.0,
         Category::Hud => 28.0,
-        Category::Gameplay => 50.0,
         Category::Visual => 38.0,
-        Category::General => 42.0,
+        Category::Music => 36.0,
+        Category::Performance => 64.0,
         Category::Modes => 40.0,
     }
 }
 
+#[cfg(test)]
 pub fn geometry(
     layout: Layout,
     category: Category,
     query: &str,
     scroll: usize,
     settings: &Settings,
+) -> Geometry {
+    geometry_with(layout, category, query, scroll, settings, false)
+}
+
+/// Rows: Bob shows each mod's note under its title, Competitive packs a
+/// single line.
+const ROW_BOB: f32 = 24.0;
+const ROW_COMPACT: f32 = 20.0;
+const HEADER_ROW: f32 = 11.0;
+/// Fixed widths of the row controls: a switch, or a value pill.
+const SWITCH_W: f32 = 28.0;
+const VALUE_W: f32 = 74.0;
+
+pub fn geometry_with(
+    layout: Layout,
+    category: Category,
+    query: &str,
+    scroll: usize,
+    settings: &Settings,
+    expanded: bool,
 ) -> Geometry {
     let bob = settings.menu_preset == MenuPreset::Bob;
     let width = (layout.width - 16.0).clamp(0.0, 640.0);
@@ -696,10 +774,17 @@ pub fn geometry(
     let modes = [x0 + 5.0, packs[3] + 6.0, x0 + NAV_W - 5.0, packs[3] + 26.0];
     let tabs_y = y0 + HEADER + 2.0;
     let mut x = left;
+    let full: f32 = Category::ALL.iter().map(|&c| tab_width(c) + TAB_GAP).sum();
+    let narrow = full > right - left;
     let rail: Vec<_> = Category::ALL
         .iter()
         .map(|&c| {
-            let r = [x, tabs_y, x + tab_width(c), tabs_y + TAB_H];
+            let w = if narrow {
+                tab_width_short(c)
+            } else {
+                tab_width(c)
+            };
+            let r = [x, tabs_y, x + w, tabs_y + TAB_H];
             x = r[2] + TAB_GAP;
             (c, r)
         })
@@ -714,28 +799,54 @@ pub fn geometry(
     let rule = tabs_y + TAB_H + 5.0;
     let content = [left, rule + 6.0, right, y1 - FOOTER - 4.0];
     let cw = content[2] - content[0];
-    // Illustrated cards give up some picture on short screens so two rows fit.
-    let tall = if content[3] - content[1] >= 200.0 {
-        64.0
-    } else {
-        54.0
-    };
-    let (min_w, card_h) = if bob { (100.0, tall) } else { (140.0, 30.0) };
-    let columns = (((cw + GAP) / (min_w + GAP)).floor() as usize).clamp(1, 3);
+    let row_h = if bob { ROW_BOB } else { ROW_COMPACT };
+    let step = row_h + GAP;
+    let columns = if cw >= 2.0 * 150.0 + GAP { 2 } else { 1 };
     let card_w = ((cw - GAP * (columns - 1) as f32) / columns as f32).floor();
-    let list = shown(category, query, settings);
-    let rows = list.len().div_ceil(columns);
-    let visible = (((content[3] - content[1] + GAP) / (card_h + GAP)).floor() as usize).max(1);
+    let list = shown_with(category, query, settings, expanded);
+    // Lay the list out in list space: a header before each group in All,
+    // then two columns of rows.
+    let grouped = category == Category::All && query.trim().is_empty();
+    let mut placed = Vec::with_capacity(list.len());
+    let mut titles = Vec::new();
+    let (mut y, mut column, mut group) = (0.0f32, 0usize, None);
+    for entry in list {
+        if grouped && group != Some(entry.category()) {
+            if column != 0 {
+                (y, column) = (y + step, 0);
+            }
+            group = Some(entry.category());
+            titles.push((entry.category(), y));
+            y += HEADER_ROW + 2.0;
+        }
+        placed.push((entry, column, y));
+        column += 1;
+        if column == columns {
+            (y, column) = (y + step, 0);
+        }
+    }
+    let total = y + if column != 0 { step } else { 0.0 };
+    let rows = (total / step).ceil() as usize;
+    let room = content[3] - content[1];
+    let visible = (((room + GAP) / step).floor() as usize).max(1);
     let scroll = scroll.min(rows.saturating_sub(visible));
-    let cards = list
+    let offset = scroll as f32 * step;
+    let within = |top: f32, height: f32| top >= offset - 0.5 && top + height - offset <= room + 0.5;
+    let cards = placed
         .into_iter()
-        .enumerate()
-        .filter_map(|(i, entry)| {
-            let (column, row) = (i % columns, i / columns);
-            let row = row.checked_sub(scroll).filter(|&r| r < visible)?;
+        .filter(|&(_, _, top)| within(top, row_h))
+        .map(|(entry, column, top)| {
             let x = content[0] + column as f32 * (card_w + GAP);
-            let y = content[1] + row as f32 * (card_h + GAP);
-            Some((entry, [x, y, x + card_w, y + card_h]))
+            let y = content[1] + top - offset;
+            (entry, [x, y, x + card_w, y + row_h])
+        })
+        .collect();
+    let headers = titles
+        .into_iter()
+        .filter(|&(_, top)| within(top, HEADER_ROW))
+        .map(|(c, top)| {
+            let y = content[1] + top - offset;
+            (c, [content[0], y, content[2], y + HEADER_ROW])
         })
         .collect();
     let by = y1 - FOOTER + 2.0;
@@ -754,6 +865,7 @@ pub fn geometry(
         rule,
         content,
         cards,
+        headers,
         rows,
         visible,
         edit,
@@ -763,18 +875,13 @@ pub fn geometry(
     }
 }
 
-/// Body, favorite and quick-action regions never overlap. Tall cards put
-/// the star in the top corner and the switch in the bottom one.
-fn card_controls(r: [f32; 4]) -> ([f32; 4], [f32; 4], [f32; 4]) {
-    if r[3] - r[1] >= 44.0 {
-        let favorite = [r[2] - 24.0, r[1], r[2], r[1] + 20.0];
-        let action = [r[2] - 34.0, r[3] - 20.0, r[2], r[3]];
-        ([r[0], r[1], r[2] - 34.0, r[3]], favorite, action)
-    } else {
-        let favorite = [r[2] - 58.0, r[1], r[2] - 34.0, r[3]];
-        let action = [r[2] - 34.0, r[1], r[2], r[3]];
-        ([r[0], r[1], favorite[0], r[3]], favorite, action)
-    }
+/// Body, favorite and quick-action regions never overlap: the control on
+/// the right (a switch, or a wider value pill), the star just left of it.
+fn card_controls(r: [f32; 4], value: bool) -> ([f32; 4], [f32; 4], [f32; 4]) {
+    let width = if value { VALUE_W } else { SWITCH_W };
+    let action = [r[2] - width, r[1], r[2], r[3]];
+    let favorite = [action[0] - 20.0, r[1], action[0], r[3]];
+    ([r[0], r[1], favorite[0], r[3]], favorite, action)
 }
 
 /// The module's illustration: the Cutstone kit's supplied art, never a
@@ -898,6 +1005,15 @@ pub enum Click {
 /// Seconds for the sheet to open or close, and for a switch to slide.
 const OPEN_SECONDS: f32 = 0.18;
 const SWITCH_SECONDS: f32 = 0.12;
+const EXPAND_SECONDS: f32 = 0.2;
+const TAB_SECONDS: f32 = 0.22;
+
+/// Ease-out with a little overshoot (`easeOutBack`): switches land with a
+/// spring.
+fn spring(t: f32) -> f32 {
+    let t = t.clamp(0.0, 1.0) - 1.0;
+    1.0 + 2.2 * t * t * t + 1.2 * t * t
+}
 /// HUD card sizes the editor's scroll wheel steps through.
 const SCALE_STEP: f32 = 0.1;
 const SCALE_RANGE: (f32, f32) = (0.5, 3.0);
@@ -943,6 +1059,13 @@ pub struct Menu {
     pub query: String,
     /// Rows scrolled past.
     scroll: usize,
+    /// The Lyrics row is expanded; its settings ease in and out (0 to 1).
+    lyrics_open: bool,
+    lyrics_t: f32,
+    /// The tab the highlight slides from, and the slide (0 to 1); the list
+    /// fades in with it.
+    tab_from: Category,
+    tab_t: f32,
 }
 
 impl Menu {
@@ -969,7 +1092,15 @@ impl Menu {
     }
 
     pub fn geometry(&self, layout: Layout, settings: &Settings) -> Geometry {
-        geometry(layout, self.category, &self.query, self.scroll, settings)
+        let expanded = self.lyrics_open || self.lyrics_t > 0.0;
+        geometry_with(
+            layout,
+            self.category,
+            &self.query,
+            self.scroll,
+            settings,
+            expanded,
+        )
     }
 
     /// Advance the open/close and switch animations by `dt` seconds.
@@ -977,6 +1108,9 @@ impl Menu {
         let dt = dt.clamp(0.0, 0.1);
         let target = if self.open { 1.0 } else { 0.0 };
         self.shown = approach(self.shown, target, dt / OPEN_SECONDS);
+        let lyrics = if self.lyrics_open { 1.0 } else { 0.0 };
+        self.lyrics_t = approach(self.lyrics_t, lyrics, dt / EXPAND_SECONDS);
+        self.tab_t = approach(self.tab_t, 1.0, dt / TAB_SECONDS);
         let list = entries();
         self.knobs.resize(list.len(), f32::NAN);
         for (knob, entry) in self.knobs.iter_mut().zip(list) {
@@ -1145,7 +1279,8 @@ impl Menu {
             }
         } else {
             for (entry, rect) in &g.cards {
-                let (body, favorite, action) = card_controls(*rect);
+                let value = entry.enabled(settings).is_none();
+                let (body, favorite, action) = card_controls(*rect, value);
                 if inside(favorite, mouse) {
                     return if settings.toggle_favorite(entry.id()) {
                         Click::Changed
@@ -1158,12 +1293,20 @@ impl Menu {
                     return Click::Changed;
                 }
                 if inside(body, mouse) {
+                    // The Lyrics row opens its settings in place.
+                    if *entry == Entry::Lyrics {
+                        self.lyrics_open = !self.lyrics_open;
+                        return Click::Back;
+                    }
                     self.selected = Some(*entry);
                     return Click::OpenSettings;
                 }
             }
         }
         if let Some((category, _)) = g.rail.iter().find(|(_, r)| inside(*r, mouse)) {
+            if self.category != *category {
+                (self.tab_from, self.tab_t) = (self.category, 0.0);
+            }
             self.category = *category;
             self.selected = None;
             self.scroll = 0;
@@ -1326,6 +1469,13 @@ impl Menu {
         let (layout_w, layout_h) = (canvas.layout.width, canvas.layout.height);
         // The world stays in view, dimmed behind the workbench.
         canvas.rect(0.0, 0.0, layout_w, layout_h, fade(0x7810_0C08, e));
+        // The sheet grows into place about its centre as it fades in.
+        let grow = 0.95 + 0.05 * e;
+        canvas.scale = grow;
+        canvas.shift = [
+            (x0 + x1) / 2.0 * (1.0 - grow),
+            (y0 + y1) / 2.0 * (1.0 - grow),
+        ];
         art::panel(canvas, g.sheet, art::PAPER, false, e);
         art::grass(canvas, [x0 + 2.0, y0 - 6.0, x0 + 28.0, y0 + 4.0], e);
         art::grass(canvas, [x1 - 30.0, y1 - 8.0, x1 - 4.0, y1 + 2.0], e);
@@ -1384,16 +1534,27 @@ impl Menu {
                 e,
             );
         }
+        // Tabs, and the lime highlight sliding from the last one.
+        for (_, rect) in &g.rail {
+            art::button(canvas, *rect, art::PAPER, hover(*rect), e);
+        }
+        let tab = |c: Category| g.rail.iter().find(|(x, _)| *x == c).map(|(_, r)| *r);
+        if self.selected.is_none()
+            && let Some(to) = tab(self.category)
+        {
+            let from = tab(self.tab_from).unwrap_or(to);
+            let t = ease(self.tab_t);
+            let r: [f32; 4] = std::array::from_fn(|i| (from[i] + (to[i] - from[i]) * t).round());
+            art::button(canvas, r, art::LIME, false, e);
+        }
         for (category, rect) in &g.rail {
-            let active = self.category == *category && self.selected.is_none();
-            art::button(
-                canvas,
-                *rect,
-                if active { art::LIME } else { art::PAPER },
-                hover(*rect),
-                e,
-            );
-            centered_text(canvas, category.title(), *rect, BODY, c(art::INK));
+            let short = rect[2] - rect[0] < tab_width(*category);
+            let label = if short {
+                category.short()
+            } else {
+                category.title()
+            };
+            centered_text(canvas, label, *rect, BODY, c(art::INK));
         }
         art::panel(canvas, g.search, art::LIGHT, !self.query.is_empty(), e);
         let typed = !self.query.is_empty() && self.selected.is_none();
@@ -1437,7 +1598,7 @@ impl Menu {
         if let Some(entry) = self.selected {
             self.draw_detail(canvas, settings, entry, &g, mouse, e);
         } else {
-            self.draw_cards(canvas, settings, &g, mouse, e);
+            self.draw_cards(canvas, settings, &g, mouse, e * ease(self.tab_t).max(0.15));
         }
         for (preset, rect) in g.presets {
             let chosen = settings.menu_preset == preset;
@@ -1459,6 +1620,8 @@ impl Menu {
         centered_text(canvas, "Done", g.done, BODY, c(art::INK));
         art::button(canvas, g.edit, art::LIME, hover(g.edit), e);
         centered_text(canvas, "Open HUD Editor", g.edit, BODY + 1.0, c(art::INK));
+        canvas.scale = 1.0;
+        canvas.shift = [0.0; 2];
     }
 
     fn draw_cards(
@@ -1471,83 +1634,121 @@ impl Menu {
     ) {
         let c = |color: u32| fade(color, e);
         let hover = |r| self.open && inside(r, mouse);
+        // Group titles in All: the name, and a rule to the edge.
+        for (category, r) in &g.headers {
+            let w = canvas.system_width(category.title(), SMALL, Weight::Semibold);
+            canvas.system_text(
+                category.title(),
+                r[0] + 2.0,
+                r[1] + 1.0,
+                SMALL,
+                Weight::Semibold,
+                c(art::PURPLE),
+            );
+            let mid = ((r[1] + r[3]) / 2.0).round();
+            canvas.rect(r[0] + w + 7.0, mid, r[2], mid + 1.0, c(art::SHADE));
+        }
+        let expand = ease(self.lyrics_t);
         for (entry, rect) in &g.cards {
-            let (body, favorite, action) = card_controls(*rect);
-            let tall = rect[3] - rect[1] >= 44.0;
+            let child = entry.lyric_child();
+            // Lyric settings slide down and fade in under their row, indented.
+            let (rect, e) = if child {
+                let drop = (1.0 - expand) * -5.0;
+                (
+                    [rect[0] + 8.0, rect[1] + drop, rect[2], rect[3] + drop],
+                    e * expand,
+                )
+            } else {
+                (*rect, e)
+            };
+            let c = |color: u32| fade(color, e);
+            let value = entry.enabled(settings).is_none();
+            let (body, favorite, action) = card_controls(rect, value);
             let favored = settings.is_favorite(entry.id());
+            // Hovered rows lift a pixel and lighten.
+            let lift = if hover(body) { 1.0 } else { 0.0 };
+            let row = [rect[0], rect[1] - lift, rect[2], rect[3] - lift];
             art::panel(
                 canvas,
-                *rect,
-                if hover(body) { art::LIGHT } else { art::PAPER },
+                row,
+                if lift > 0.0 { art::LIGHT } else { art::PAPER },
                 favored,
                 e,
             );
-            let detail = match entry.enabled(settings) {
-                Some(_) => entry.note().to_owned(),
-                None => entry.value(settings),
-            };
-            if tall {
-                let mid = ((rect[0] + rect[2]) / 2.0).floor();
-                let ih = (rect[3] - rect[1] - 32.0).max(12.0);
-                entry_icon(
-                    canvas,
-                    *entry,
-                    settings,
-                    [
-                        mid - ih / 2.0,
-                        rect[1] + 4.0,
-                        mid + ih / 2.0,
-                        rect[1] + 4.0 + ih,
-                    ],
-                    e,
+            if child {
+                canvas.rect(
+                    rect[0] - 5.0,
+                    rect[1] + 3.0,
+                    rect[0] - 3.0,
+                    rect[3] - 3.0,
+                    c(art::PURPLE),
                 );
-                let ty = rect[1] + ih + 5.0;
-                fit_text(
-                    canvas,
+            }
+            let tall = rect[3] - rect[1] >= ROW_BOB;
+            let icon = if tall { 16.0 } else { 12.0 };
+            let cy = ((row[1] + row[3]) / 2.0).floor();
+            entry_icon(
+                canvas,
+                *entry,
+                settings,
+                [
+                    row[0] + 4.0,
+                    cy - icon / 2.0,
+                    row[0] + 4.0 + icon,
+                    cy + icon / 2.0,
+                ],
+                e,
+            );
+            let tx = row[0] + icon + 9.0;
+            let title = if *entry == Entry::Lyrics {
+                format!(
+                    "{} {}",
                     entry.title(),
-                    [rect[0] + 6.0, ty, rect[2] - 6.0, ty + 11.0],
-                    BODY + 1.0,
-                    Weight::Semibold,
-                    c(art::INK),
-                );
-                fit_text(
-                    canvas,
-                    &detail,
-                    [rect[0] + 6.0, ty + 12.0, action[0] - 2.0, ty + 22.0],
-                    SMALL,
-                    Weight::Regular,
-                    c(art::MUTED),
-                );
+                    if self.lyrics_open { "▾" } else { "▸" }
+                )
             } else {
-                entry_icon(
-                    canvas,
-                    *entry,
-                    settings,
-                    [rect[0] + 5.0, rect[1] + 5.0, rect[0] + 25.0, rect[3] - 5.0],
-                    e,
-                );
+                entry.title().to_owned()
+            };
+            // A note that only repeats the group name says nothing here.
+            let note = entry.note();
+            if tall && note != entry.category().title() {
                 fit_text(
                     canvas,
-                    entry.title(),
-                    [body[0] + 29.0, body[1] + 4.0, body[2] - 2.0, body[1] + 15.0],
+                    &title,
+                    [tx, row[1] + 3.0, body[2] - 2.0, row[1] + 12.0],
                     BODY,
                     Weight::Semibold,
                     c(art::INK),
                 );
                 fit_text(
                     canvas,
-                    &detail,
-                    [body[0] + 29.0, body[1] + 16.0, body[2] - 2.0, body[3] - 3.0],
+                    note,
+                    [tx, row[1] + 13.0, body[2] - 2.0, row[3] - 2.0],
                     SMALL,
                     Weight::Regular,
                     c(art::MUTED),
                 );
+            } else {
+                fit_text(
+                    canvas,
+                    &title,
+                    [tx, row[1], body[2] - 2.0, row[3]],
+                    BODY,
+                    Weight::Semibold,
+                    c(art::INK),
+                );
             }
             if favored || hover(favorite) {
-                let (cx, cy) = centre_of(favorite);
-                art::star(canvas, [cx - 4.5, cy - 4.5, cx + 4.5, cy + 4.5], favored, e);
+                let (sx, sy) = centre_of(favorite);
+                art::star(
+                    canvas,
+                    [sx - 4.0, sy - 4.0 - lift, sx + 4.0, sy + 4.0 - lift],
+                    favored,
+                    e,
+                );
             }
-            let (cx, cy) = centre_of(action);
+            let (ax, ay) = centre_of(action);
+            let ay = ay - lift;
             if let Some(on) = entry.enabled(settings) {
                 let index = entries().iter().position(|x| x == entry).unwrap_or(0);
                 let knob = self
@@ -1556,11 +1757,43 @@ impl Menu {
                     .copied()
                     .filter(|k| !k.is_nan())
                     .unwrap_or(f32::from(u8::from(on)));
-                art::pill(canvas, cx - 10.0, cy - 5.0, ease(knob), e);
+                // Springs toward where it is going.
+                let t = if on {
+                    spring(knob)
+                } else {
+                    1.0 - spring(1.0 - knob)
+                };
+                art::pill(canvas, ax - 10.0, ay - 5.0, t, e);
             } else {
-                let r = [cx - 9.0, cy - 7.0, cx + 9.0, cy + 7.0];
-                art::button(canvas, r, art::PAPER, hover(action), e);
-                centered_text(canvas, "›", r, BODY + 1.0, c(art::INK));
+                // The value, inline, in a fixed-width pill; a click steps it.
+                let pill = [action[0] + 2.0, ay - 7.0, action[2] - 3.0, ay + 7.0];
+                art::button(
+                    canvas,
+                    pill,
+                    if hover(action) {
+                        art::LIGHT
+                    } else {
+                        art::PAPER
+                    },
+                    hover(action),
+                    e,
+                );
+                fit_text(
+                    canvas,
+                    &entry.value(settings),
+                    [pill[0] + 5.0, pill[1], pill[2] - 10.0, pill[3]],
+                    SMALL,
+                    Weight::Semibold,
+                    c(art::INK),
+                );
+                fit_text(
+                    canvas,
+                    "›",
+                    [pill[2] - 8.0, pill[1], pill[2] - 2.0, pill[3]],
+                    BODY,
+                    Weight::Semibold,
+                    c(art::MUTED),
+                );
             }
         }
         if g.cards.is_empty() {
@@ -1878,22 +2111,28 @@ mod tests {
                             // No room beside the tabs: search moves up by the title.
                             assert!(g.search[3] <= g.rail[0].1[1]);
                         }
-                        if preset == MenuPreset::Bob && width >= 600.0 && g.cards.len() >= 3 {
+                        if width >= 400.0 && g.cards.len() >= 4 {
                             let mut lefts: Vec<_> = g.cards.iter().map(|(_, r)| r[0]).collect();
-                            lefts.dedup();
                             lefts.sort_by(f32::total_cmp);
                             lefts.dedup();
-                            assert_eq!(lefts.len(), 3, "three illustrated columns");
+                            assert_eq!(lefts.len(), 2, "two columns of rows");
+                        }
+                        for (_, h) in &g.headers {
+                            assert!(contains(g.content, *h));
+                            for (_, r) in &g.cards {
+                                assert!(separate(*h, *r), "{h:?} overlaps {r:?}");
+                            }
                         }
                         let mut controls = vec![g.edit, g.packs, g.modes, g.done, g.search, g.home];
                         controls.extend(g.presets.iter().map(|(_, r)| *r));
                         controls.extend(g.rail.iter().map(|(_, r)| *r));
-                        for (_, r) in &g.cards {
+                        for (entry, r) in &g.cards {
                             assert!(contains(g.content, *r));
-                            let (body, favorite, action) = card_controls(*r);
+                            let value = entry.enabled(&settings).is_none();
+                            let (body, favorite, action) = card_controls(*r, value);
                             for rect in [body, favorite, action] {
                                 assert!(contains(*r, rect));
-                                assert!(rect[2] - rect[0] >= 24.0 && rect[3] - rect[1] >= 20.0);
+                                assert!(rect[2] - rect[0] >= 20.0 && rect[3] - rect[1] >= 20.0);
                                 controls.push(rect);
                             }
                         }
@@ -1924,10 +2163,10 @@ mod tests {
         let mut settings = Settings::default();
         let mut menu = Menu::default();
         menu.toggle();
-        menu.category = Category::Gameplay;
+        menu.category = Category::Combat;
         menu.query = "sprint".into();
         let g = menu.geometry(layout, &settings);
-        let (body, favorite, action) = card_controls(card(&g, Entry::ToggleSprint));
+        let (body, favorite, action) = card_controls(card(&g, Entry::ToggleSprint), false);
         let original = settings.clone();
         assert_eq!(
             menu.click(layout, centre(body), &mut settings),
@@ -1977,6 +2216,41 @@ mod tests {
     }
 
     #[test]
+    fn the_lyrics_row_expands_in_place_and_search_finds_its_settings() {
+        let layout = Layout::new((1440, 900), 1.0, 2);
+        let mut settings = Settings::default();
+        let mut menu = Menu::default();
+        menu.toggle();
+        menu.category = Category::Music;
+        let g = menu.geometry(layout, &settings);
+        assert_eq!(
+            g.cards.iter().map(|(e, _)| *e).collect::<Vec<_>>(),
+            [Entry::Lyrics]
+        );
+        let (body, _, action) = card_controls(card(&g, Entry::Lyrics), true);
+        assert_eq!(menu.click(layout, centre(body), &mut settings), Click::Back);
+        let g = menu.geometry(layout, &settings);
+        assert_eq!(g.cards.len(), 10, "the row and its nine settings");
+        assert!(g.cards.iter().all(|(e, _)| e.category() == Category::Music));
+        // The pill steps the style without collapsing the row.
+        assert_eq!(
+            menu.click(layout, centre(action), &mut settings),
+            Click::Changed
+        );
+        assert_eq!(settings.lyrics.style, 1);
+        // Collapsed, a search still reaches the settings.
+        menu.lyrics_open = false;
+        menu.step(1.0, &settings);
+        assert!(
+            shown_with(Category::All, "karaoke", &settings, false).contains(&Entry::LyricsKaraoke)
+        );
+        assert!(!shown_with(Category::All, "", &settings, false).contains(&Entry::LyricsKaraoke));
+        assert_eq!(spring(0.0), 0.0);
+        assert_eq!(spring(1.0), 1.0);
+        assert!(spring(0.8) > 1.0, "a little overshoot before landing");
+    }
+
+    #[test]
     fn favorites_lead_categories_and_keep_saved_order_through_search() {
         let mut settings = Settings::default();
         for id in ["toggle_sprint", "hud_fps", "crosshair", "future_mod"] {
@@ -1991,19 +2265,20 @@ mod tests {
                 Entry::Crosshair
             ]
         );
-        assert_eq!(
-            &shown(Category::All, "", &settings)[..3],
-            &[
-                Entry::ToggleSprint,
-                Entry::Hud(HudKind::Fps),
-                Entry::Crosshair
-            ]
-        );
+        // All groups by category; favorites lead each group.
+        let all = shown(Category::All, "", &settings);
+        assert_eq!(&all[..2], &[Entry::ToggleSprint, Entry::Crosshair]);
+        let hud = all.iter().position(|e| e.category() == Category::Hud);
+        assert_eq!(hud.map(|i| all[i]), Some(Entry::Hud(HudKind::Fps)));
         assert_eq!(
             shown(Category::Favorites, "FPS", &settings),
             [Entry::Hud(HudKind::Fps)]
         );
-        assert_eq!(shown(Category::Visual, "", &settings)[0], Entry::Crosshair);
+        assert_eq!(
+            shown(Category::Combat, "", &settings)[0],
+            Entry::ToggleSprint
+        );
+        assert_eq!(shown(Category::Combat, "", &settings)[1], Entry::Crosshair);
         assert_eq!(
             shown(Category::Hud, "", &settings)[0],
             Entry::Hud(HudKind::Fps)
@@ -2020,10 +2295,10 @@ mod tests {
         let mut settings = Settings::default();
         let mut menu = Menu::default();
         menu.toggle();
-        menu.category = Category::Visual;
+        menu.category = Category::Combat;
         menu.query = "crosshair".into();
         let g = menu.geometry(layout, &settings);
-        let (body, _, action) = card_controls(card(&g, Entry::Crosshair));
+        let (body, _, action) = card_controls(card(&g, Entry::Crosshair), true);
         assert_eq!(
             menu.click(layout, centre(action), &mut settings),
             Click::Changed
@@ -2043,7 +2318,7 @@ mod tests {
         menu.query = "fps".into();
         menu.category = Category::Hud;
         let g = menu.geometry(layout, &settings);
-        let (body, _, _) = card_controls(card(&g, Entry::Hud(HudKind::Fps)));
+        let (body, _, _) = card_controls(card(&g, Entry::Hud(HudKind::Fps)), false);
         menu.click(layout, centre(body), &mut settings);
         assert_eq!(menu.selected_hud(), Some(HudKind::Fps));
         let minimum = Layout::new((640, 480), 1.0, 2);
@@ -2156,9 +2431,10 @@ mod tests {
         // corners, clear of the body.
         settings.menu_preset = MenuPreset::Bob;
         let g = geometry(wide, Category::All, "", 0, &settings);
-        let (body, favorite, action) = card_controls(g.cards[0].1);
-        assert!(favorite[1] < action[1] && favorite[2] == action[2]);
-        assert!(body[2] <= action[0]);
+        let (body, favorite, action) = card_controls(g.cards[0].1, false);
+        assert!(body[2] <= favorite[0] && favorite[2] <= action[0]);
+        let (_, star, pill) = card_controls(g.cards[0].1, true);
+        assert!(star[2] <= pill[0] && pill[2] - pill[0] > action[2] - action[0]);
     }
 
     #[test]
@@ -2172,7 +2448,7 @@ mod tests {
         menu.key(KeyCode::KeyZ, Some("Zo"), none);
         assert_eq!(
             shown(Category::All, &menu.query, &settings),
-            [Entry::Zoom, Entry::SmoothZoom]
+            [Entry::Zoom, Entry::SmoothZoom, Entry::DynamicFov]
         );
         menu.key(KeyCode::Backspace, None, none);
         assert_eq!(menu.query, "Z");

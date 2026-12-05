@@ -489,6 +489,8 @@ pub struct Canvas<'a> {
     /// `FontRenderer.fontRandom` stand-in for obfuscated text, per tick.
     pub tick: u64,
     /// `GlStateManager.scale` for the next draws, such as the death title.
+    /// Added after `scale`, in GUI pixels: scaling about a point.
+    pub shift: [f32; 2],
     pub scale: f32,
     pub out: Vec<Vertex>,
     /// Drawn first with the inverting blend of the crosshair.
@@ -517,6 +519,7 @@ impl<'a> Canvas<'a> {
             layout,
             tick,
             scale: 1.0,
+            shift: [0.0; 2],
             out: Vec::with_capacity(16 * 1024),
             inverted: Vec::new(),
             glass: Default::default(),
@@ -534,7 +537,7 @@ impl<'a> Canvas<'a> {
         layer: u32,
         color: [f32; 4],
     ) {
-        let scale = self.scale;
+        let (scale, shift) = (self.scale, self.shift);
         let out = if inverted {
             &mut self.inverted
         } else {
@@ -542,7 +545,10 @@ impl<'a> Canvas<'a> {
         };
         for i in [0, 1, 2, 0, 2, 3] {
             out.push(Vertex {
-                position: corners[i].map(|v| v * scale),
+                position: [
+                    corners[i][0] * scale + shift[0],
+                    corners[i][1] * scale + shift[1],
+                ],
                 uv: uv[i],
                 layer,
                 color,
@@ -639,10 +645,10 @@ impl<'a> Canvas<'a> {
 
     /// A liquid-glass panel under what is drawn next in this layer.
     pub fn glass(&mut self, panel: crate::glass::Panel) {
-        let scale = self.scale;
+        let (scale, shift) = (self.scale, self.shift);
         let mut panel = panel;
-        for v in &mut panel.rect {
-            *v *= scale;
+        for (i, v) in panel.rect.iter_mut().enumerate() {
+            *v = *v * scale + shift[i % 2];
         }
         panel.radius *= scale;
         self.glass[usize::from(self.split.is_some())].push(panel);
@@ -672,7 +678,10 @@ impl<'a> Canvas<'a> {
         let colors = [t, t, b, b];
         for i in [0, 1, 2, 0, 2, 3] {
             self.out.push(Vertex {
-                position: corners[i].map(|v| v * self.scale),
+                position: [
+                    corners[i][0] * self.scale + self.shift[0],
+                    corners[i][1] * self.scale + self.shift[1],
+                ],
                 uv: [0.0; 2],
                 layer: UNTEXTURED,
                 color: colors[i],

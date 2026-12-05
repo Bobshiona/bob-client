@@ -4616,3 +4616,54 @@ Benchmarks: three alternating release pairs against 5c2ff2db1d: lobby frame p50 
 -10.68%, CPU p99 median +10.07%; flyover frame p50 median +4.39%, CPU p99 median +17.17%
 (pairs +17.17%, +34.38%, +3.92%; the editor is not on the bench path).
 BENCH_REGRESSION=0.
+
+## 145. Mod menu: two-column rows, new groups, Lyrics row, transitions
+
+Previous commit: 893066434c.
+
+- Groups (tabs): All, Favorites, Combat, HUD, Visual, Music, Performance.
+  - Combat: Zoom, Smooth Zoom, Toggle Sprint, Raw Input, No Hurt Cam, 1.7 Animations, Hit
+    Color, TNT Timer, Bridge Trainer, Bridge Pace, Crosshair, Block Outline.
+  - HUD: every HUD card, Armor Durability, HUD Theme, Scoreboard Numbers, Chat Timestamps,
+    Compact Chat, Nick Hider.
+  - Visual: Fullbright, Brightness, Clouds, Time Changer, Clear Weather, Glint Color,
+    Particle Multiplier, Particles, Own Nametag, Low Fire, Dynamic FOV, Mipmaps.
+  - Music: Lyrics. Performance: Frame Limit, Max FPS, Metal HUD, Keep Chunks.
+  - On narrow screens the tabs use short labels (★, Perf) so all seven fit beside the search,
+    or above it.
+- The list is two columns of rows: a small icon, the title, the note under it (Bob preset;
+  Competitive packs one line), then the control on the right. A switch, or the value inline
+  in a fixed-width pill (74 px) that steps it on click. A note that only repeats the group
+  name is hidden. All shows a purple group title with a rule before each group; favorites
+  lead each group.
+- Search filters as you type over titles, notes and group names, and always finds the lyric
+  settings.
+- The ten lyrics settings fold into one Lyrics row (style pill, ▸/▾ in the title). Clicking
+  the row opens its nine settings in place, indented with a purple bar. They slide down and
+  fade in over 0.2 s, and fade out when it closes.
+- Motion:
+  - The sheet grows from 95% about its centre as it fades in and out. Canvas now has a
+    `shift` applied after `scale`, so scaling about a point works for every quad, text and
+    glass.
+  - The lime tab highlight slides from the last tab over 0.22 s while the list fades in.
+  - Hovered rows lift a pixel and lighten.
+  - Switches land with a small spring overshoot (`easeOutBack`).
+- Tests: the existing menu tests are updated for groups, the row controls and search over
+  notes. New: the Lyrics row expands in place with its nine settings, its pill steps the
+  style without collapsing it, a collapsed search still finds a setting, and the spring
+  shape.
+- Capture, inspected: All and Combat at 1920x1200 in the Bob preset.
+
+Gate: 292 client tests with VANILLA_189_REFERENCE_GATE_PASS, trace tests, Python tests, strict
+Clippy in default and alloc-count modes, formatting, layers, public tree, added-line privacy,
+ARM64 release build, WATCHDOG_PASS.
+
+Benchmarks: three alternating release pairs against 893066434c, run with the Bobtrench
+engine paused and Safari closed (the owner allowed it); a Codex app was still running.
+Lobby frame p50 median -0.67%, CPU p99 median +5.77%; flyover frame p50 median +2.36%, CPU
+p99 median +1.62%. BENCH_REGRESSION=0.
+
+Earlier runs under full outside load (load average ~7.7, two Bobtrench processes at ~97% CPU,
+Codex at ~50%) reported BENCH_REGRESSION 1, 3 and 2. An A/A control of 893066434c against a
+copy of itself also reported 1 (lobby p50 +23.60%). Under that load the bench can't resolve
+5%; run A/Bs with Bobtrench paused.
