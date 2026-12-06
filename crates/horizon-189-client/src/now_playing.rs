@@ -385,12 +385,72 @@ fn report(state: &Arc<Mutex<State>>, report: Option<(Track, f64, bool)>) {
                 lock(&state).cache.insert(key.clone(), found);
             });
     }
+    if !same {
+        art_fallback(state, track.clone(), track.key());
+    }
     s.track = Some(track);
 }
 
-/// The best match's cover URL at 64 pixels as PNG: the same title first,
-/// among results near the song's length.
-#[cfg(test)]
+/// Players that publish no artwork (Spotify often doesn't through
+/// MediaRemote, nor do most browsers): after a short wait for the player's
+/// own art, look the song up on the iTunes Search API and use its cover.
+/// The player's art still wins if it arrives later.
+fn art_fallback(state: &Arc<Mutex<State>>, track: Track, key: String) {
+    let state = state.clone();
+    let _ = std::thread::Builder::new()
+        .name("cover-lookup".into())
+        .spawn(move || {
+            std::thread::sleep(Duration::from_millis(2500));
+            let waiting = |s: &State| {
+                !s.covers.contains_key(&key)
+                    && s.pending_art.as_ref().is_none_or(|(k, _)| *k != key)
+                    && s.track.as_ref().is_some_and(|t| t.key() == key)
+            };
+            if !waiting(&lock(&state)) {
+                return;
+            }
+            let (title, artist) = search_terms(&track);
+            if title.is_empty() {
+                return;
+            }
+            let agent = agent();
+            let found = get_json(
+                agent
+                    .get("https://itunes.apple.com/search")
+                    .query("term", &format!("{artist} {title}"))
+                    .query("entity", "song")
+                    .query("limit", "10"),
+            );
+            let Some(url) = found
+                .as_ref()
+                .and_then(|found| pick_cover(found, &title, track.duration))
+            else {
+                return;
+            };
+            crate::fight_mode::wait();
+            let Ok(response) = agent.get(&url).call() else {
+                return;
+            };
+            let mut bytes = Vec::new();
+            if response
+                .into_reader()
+                .take(8 << 20)
+                .read_to_end(&mut bytes)
+                .is_err()
+            {
+                return;
+            }
+            if !waiting(&lock(&state)) {
+                return;
+            }
+            use base64::Engine;
+            let data = base64::engine::general_purpose::STANDARD.encode(&bytes);
+            queue_cover(&state, key, data);
+        });
+}
+
+/// The best match's cover URL at 600 pixels: the same title first, among
+/// results near the song's length.
 pub fn pick_cover(found: &serde_json::Value, title: &str, duration: f64) -> Option<String> {
     let results = found.get("results")?.as_array()?;
     let near: Vec<&serde_json::Value> = results
@@ -411,7 +471,7 @@ pub fn pick_cover(found: &serde_json::Value, title: &str, duration: f64) -> Opti
     let best = near.iter().find(same).or(near.first())?;
     let url = best.get("artworkUrl100")?.as_str()?;
     url.rfind("100x100bb")
-        .map(|at| format!("{}64x64bb.png", &url[..at]))
+        .map(|at| format!("{}600x600bb.jpg", &url[..at]))
 }
 
 /// A colour from the cover: its pixels averaged, vivid ones counting
@@ -836,7 +896,10 @@ mod tests {
              "artworkUrl100": "https://a/b.jpg/100x100bb.jpg"},
         ]});
         assert_eq!(
-            pick_cover(&found, "Blueming", 217.0).as_deref(),
+            pick_cover(&found, "Blueming", 217.0)
+                .as_deref()
+                .map(|url| url.replace("600x600bb.jpg", "64x64bb.png"))
+                .as_deref(),
             Some("https://a/b.jpg/64x64bb.png")
         );
         assert!(pick_cover(&serde_json::json!({"results": []}), "x", 0.0).is_none());

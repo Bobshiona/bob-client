@@ -810,6 +810,11 @@ impl Renderer {
             &vertices,
             &glint,
             &flames,
+            // RenderItem blends the translucent block layer: stained glass
+            // (95), ice (79) and slime (165).
+            frame
+                .and_then(|f| f.state.item.as_ref())
+                .is_some_and(|item| matches!(item.id, 79 | 95 | 165)),
         )
     }
 

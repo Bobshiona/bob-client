@@ -770,9 +770,10 @@ pub fn item_slot(
                     canvas.item_glint(layer, glint, x, y, crate::models::millis());
                 }
             }
+            // No sprite (player heads, until they render): a quiet mark
+            // rather than the raw item id.
             None => {
-                let id = item.id.to_string();
-                canvas.text(&id, x + 1.0, y + 4.0, 0xFFFF_FFFF, true);
+                canvas.text("?", x + 6.0, y + 4.0, 0xFFA0_A0A0, true);
             }
         }
     }

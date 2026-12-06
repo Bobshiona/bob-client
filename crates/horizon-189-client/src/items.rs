@@ -68,7 +68,8 @@ pub const ITEMS: &[(i16, &str)] = &[
     (321, "painting"),
     (322, "golden_apple"),
     (323, "sign"),
-    (324, "wooden_door"),
+    // The item model is `oak_door`; `wooden_door` is only the registry name.
+    (324, "oak_door"),
     (325, "bucket"),
     (326, "water_bucket"),
     (327, "lava_bucket"),
@@ -523,4 +524,76 @@ pub const REGISTRY: &[(i16, bool, &str)] = &[
 pub fn registry(id: i16) -> Option<(bool, &'static str)> {
     let index = REGISTRY.binary_search_by_key(&id, |row| row.0).ok()?;
     Some((REGISTRY[index].1, REGISTRY[index].2))
+}
+
+/// Items whose sprite depends on damage: 1.8.9 keeps one item model per
+/// subtype (`ItemModelMesher`'s variant registrations in `RenderItem`), so a
+/// lime dye is `dye_lime`, not `dye`. Damage values outside these rows fall
+/// back to the id's plain sprite, when it has one.
+pub const VARIANTS: &[(i16, i16, &str)] = &[
+    // Flat block items: their item models' own sprite. The block model's
+    // first face is a pane's or bars' edge strip, which drew a solid colour.
+    (101, 0, "iron_bars"),
+    (102, 0, "glass_pane"),
+    (160, 0, "white_stained_glass_pane"),
+    (160, 1, "orange_stained_glass_pane"),
+    (160, 2, "magenta_stained_glass_pane"),
+    (160, 3, "light_blue_stained_glass_pane"),
+    (160, 4, "yellow_stained_glass_pane"),
+    (160, 5, "lime_stained_glass_pane"),
+    (160, 6, "pink_stained_glass_pane"),
+    (160, 7, "gray_stained_glass_pane"),
+    (160, 8, "silver_stained_glass_pane"),
+    (160, 9, "cyan_stained_glass_pane"),
+    (160, 10, "purple_stained_glass_pane"),
+    (160, 11, "blue_stained_glass_pane"),
+    (160, 12, "brown_stained_glass_pane"),
+    (160, 13, "green_stained_glass_pane"),
+    (160, 14, "red_stained_glass_pane"),
+    (160, 15, "black_stained_glass_pane"),
+    (351, 0, "dye_black"),
+    (351, 1, "dye_red"),
+    (351, 2, "dye_green"),
+    (351, 3, "dye_brown"),
+    (351, 4, "dye_blue"),
+    (351, 5, "dye_purple"),
+    (351, 6, "dye_cyan"),
+    (351, 7, "dye_silver"),
+    (351, 8, "dye_gray"),
+    (351, 9, "dye_pink"),
+    (351, 10, "dye_lime"),
+    (351, 11, "dye_yellow"),
+    (351, 12, "dye_light_blue"),
+    (351, 13, "dye_magenta"),
+    (351, 14, "dye_orange"),
+    (351, 15, "dye_white"),
+    (349, 0, "cod"),
+    (349, 1, "salmon"),
+    (349, 2, "clownfish"),
+    (349, 3, "pufferfish"),
+    (350, 0, "cooked_cod"),
+    (350, 1, "cooked_salmon"),
+    (263, 1, "charcoal"),
+    (397, 0, "skull_skeleton"),
+    (397, 1, "skull_wither"),
+    (397, 2, "skull_zombie"),
+    (397, 3, "skull_char"),
+    (397, 4, "skull_creeper"),
+];
+
+#[cfg(test)]
+mod variant_tests {
+    use super::*;
+
+    #[test]
+    fn variants_are_unique_and_cover_every_dye() {
+        let mut keys: Vec<(i16, i16)> = VARIANTS.iter().map(|row| (row.0, row.1)).collect();
+        keys.sort_unstable();
+        keys.dedup();
+        assert_eq!(keys.len(), VARIANTS.len());
+        assert!((0..16).all(|damage| keys.contains(&(351, damage))));
+        // Hypixel's lobby visibility toggle: lime dye (shown) and gray dye (hidden).
+        assert!(VARIANTS.contains(&(351, 10, "dye_lime")));
+        assert!(VARIANTS.contains(&(351, 8, "dye_gray")));
+    }
 }

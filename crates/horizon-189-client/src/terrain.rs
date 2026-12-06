@@ -451,6 +451,8 @@ pub struct Registry {
     pub gui: crate::ui::Resources,
     /// Looked up for every held and dropped item each frame: `Keys`, not SipHash.
     item_layers: HashMap<i16, u32, Keys>,
+    /// Subtype sprites (`items::VARIANTS`), keyed by id and damage.
+    variant_layers: HashMap<(i16, i16), u32, Keys>,
     overlays: HashMap<&'static str, u32, Keys>,
     /// `blocks/fire_layer_1`'s frames for the first-person fire overlay.
     pub fire: Option<FireSprite>,
@@ -1479,7 +1481,16 @@ impl Registry {
             });
         }
         let mut item_layers = HashMap::default();
-        for &(id, name) in crate::items::ITEMS {
+        let mut variant_layers = HashMap::default();
+        let sprites = crate::items::ITEMS
+            .iter()
+            .map(|&(id, name)| (id, None, name))
+            .chain(
+                crate::items::VARIANTS
+                    .iter()
+                    .map(|&(id, damage, name)| (id, Some(damage), name)),
+            );
+        for (id, damage, name) in sprites {
             if let Ok(image) = assets.item_texture(name) {
                 let w = image.width.min(size as u32) as usize;
                 let h = image.height.min(size as u32) as usize;
@@ -1489,7 +1500,11 @@ impl Registry {
                     canvas[y * size * 4..y * size * 4 + w * 4]
                         .copy_from_slice(&image.rgba[start..start + w * 4]);
                 }
-                item_layers.insert(id, entity_textures.len() as u32);
+                let layer = entity_textures.len() as u32;
+                match damage {
+                    Some(damage) => variant_layers.insert((id, damage), layer),
+                    None => item_layers.insert(id, layer),
+                };
                 entity_textures.push(Texture {
                     width: size as u32,
                     height: size as u32,
@@ -1656,6 +1671,7 @@ impl Registry {
             item_meshes,
             flat_item: ItemMesh::new(&[]),
             item_layers,
+            variant_layers,
             overlays,
             fire,
             block_layers,
@@ -1724,6 +1740,9 @@ impl Registry {
     }
 
     pub fn item_layer(&self, item: &horizon_protocol_47::nbt::Item) -> Option<u32> {
+        if let Some(&layer) = self.variant_layers.get(&(item.id, item.damage)) {
+            return Some(layer);
+        }
         if item.id >= 256 {
             return self.item_layers.get(&item.id).copied();
         }

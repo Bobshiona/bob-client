@@ -10,12 +10,90 @@ pub(super) fn spring(age: f32) -> f32 {
     1.0 - (-14.0 * age).exp() * ((19.0 * age).cos() + 14.0 / 19.0 * (19.0 * age).sin())
 }
 
-pub(super) fn height(view: &View, size: f32) -> f32 {
+/// Room the animated line takes. Clean (preset 0) wraps: `rows` lines.
+pub(super) fn height(view: &View, size: f32, rows: f32) -> f32 {
     match view.options.extras[0] {
-        1 => size * 2.0,
-        4 => size * 2.3,
-        5 => size * 3.6,
+        0 => rows * (size + 3.0),
+        2 => size * 2.0,
+        5 => size * 2.3,
+        6 => size * 3.6,
         _ => size * 1.5,
+    }
+}
+
+/// Word-wrapped rows of `words` at `max` wide: (start index, width) each.
+pub(super) fn rows(
+    canvas: &Canvas<'_>,
+    words: impl Iterator<Item = f32>,
+    space: f32,
+    max: f32,
+) -> Vec<(usize, f32)> {
+    let mut out = vec![(0, 0.0f32)];
+    for (i, advance) in words.enumerate() {
+        let Some(row) = out.last_mut() else { break };
+        if row.1 > 0.0 && row.1 + space + advance > max {
+            out.push((i, advance));
+        } else {
+            row.1 += if row.1 > 0.0 { space } else { 0.0 } + advance;
+        }
+    }
+    let _ = canvas;
+    out
+}
+
+/// Clean: the line wrapped to `max`, still and readable. Each word fills
+/// from left to right as it is sung (unsung words sit at 40%), and the
+/// rows can centre for the subtitle.
+#[allow(clippy::too_many_arguments)]
+fn clean(
+    canvas: &mut Canvas<'_>,
+    view: &View,
+    x: f32,
+    y: f32,
+    size: f32,
+    weight: Weight,
+    alpha: f32,
+    max: f32,
+    centred: bool,
+) {
+    let space = canvas.system_width(" ", size, weight);
+    let widths: Vec<f32> = view
+        .words
+        .iter()
+        .map(|w| canvas.system_width(w.text.trim(), size, weight))
+        .collect();
+    let rows = rows(canvas, widths.iter().copied(), space, max);
+    for (r, &(start, width)) in rows.iter().enumerate() {
+        let end = rows.get(r + 1).map_or(view.words.len(), |next| next.0);
+        let mut cx = if centred { x - width / 2.0 } else { x };
+        let cy = y + r as f32 * (size + 3.0);
+        for i in start..end {
+            let w = &view.words[i];
+            let text = w.text.trim();
+            let colour = word_color(view.options.color, i, view.words.len(), view.seconds);
+            let fill = if view.options.karaoke {
+                ((view.lyric_position - w.start) / (w.end - w.start).max(0.04)).clamp(0.0, 1.0)
+                    as f32
+            } else {
+                1.0
+            };
+            // A soft shadow keeps it readable over bright sky.
+            canvas.system_text(
+                text,
+                cx + 0.6,
+                cy + 0.6,
+                size,
+                weight,
+                argb(alpha * 0.45, 0),
+            );
+            canvas.system_text(text, cx, cy, size, weight, argb(alpha * 0.4, colour));
+            if fill > 0.0 {
+                let first = canvas.out.len();
+                canvas.system_text(text, cx, cy, size, weight, argb(alpha, colour));
+                clip_right(canvas, first, cx + widths[i] * fill);
+            }
+            cx += widths[i] + space;
+        }
     }
 }
 
@@ -83,11 +161,18 @@ pub(super) fn draw(
     size: f32,
     weight: Weight,
     alpha: f32,
+    max: f32,
+    centred: bool,
 ) -> bool {
     if view.words.is_empty() {
         return false;
     }
-    let preset = view.options.extras[0];
+    if view.options.extras[0] == 0 {
+        clean(canvas, view, x, y, size, weight, alpha, max, centred);
+        return true;
+    }
+    // The older presets keep their own numbering after Clean.
+    let preset = view.options.extras[0] - 1;
     let weight = if preset == 5 { Weight::Display } else { weight };
     let reduced = view.options.extras[12] != 0;
     let active = view

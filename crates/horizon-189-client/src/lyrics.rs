@@ -12,6 +12,9 @@ use crate::now_playing::{Art, Lyrics, Now, line_at};
 use crate::sysfont::Weight;
 use crate::ui::Canvas;
 
+/// Version of the sky-effect defaults; see `Options::parse`.
+const SKY_DEFAULTS: u64 = 2;
+
 pub const STYLES: [&str; 5] = ["Off", "Card", "Subtitle", "Sky", "Clouds"];
 pub const SIZES: [(&str, f32); 4] = [
     ("Small", 0.8),
@@ -37,12 +40,13 @@ pub const EXTRA_OPTIONS: [(&str, &str, &[&str]); 20] = [
         "lyrics_preset",
         "Animation",
         &[
-            "Ship · 3D Drift",
-            "Fisheye",
-            "Codestyle",
-            "Constellation",
-            "Native Bubbles",
-            "Kinetic Stack",
+            "Clean",
+            "Drift",
+            "Lens",
+            "Typewriter",
+            "Dots",
+            "Bubbles",
+            "Stack",
         ],
     ),
     (
@@ -169,7 +173,9 @@ impl Default for Options {
     fn default() -> Self {
         Self {
             style: 0,
-            extras: [0, 3, 0, 0, 1, 2, 4, 0, 0, 0, 0, 0, 0, 1, 3, 1, 1, 1, 1, 0],
+            // Sky stage effects (14..=19) start off: plain lines in the sky,
+            // each effect opt-in from the Sky tab.
+            extras: [0, 3, 0, 0, 1, 2, 4, 0, 0, 0, 0, 0, 0, 1, 0, 0, 0, 0, 0, 0],
             art_anchor: [0.75, 0.25],
             size: 1,
             color: 0,
@@ -202,7 +208,15 @@ impl Options {
             |key: &str, fallback: bool| o.get(key).and_then(Value::as_bool).unwrap_or(fallback);
         Self {
             style: index("style", STYLES.len(), d.style),
+            // Settings saved before SKY_DEFAULTS carried every sky effect
+            // switched on and the drifting "Ship" animation; they start
+            // over once from Clean and the quiet sky.
             extras: std::array::from_fn(|i| {
+                if (i == 0 || (14..=19).contains(&i))
+                    && o.get("sky_defaults").and_then(Value::as_u64) != Some(SKY_DEFAULTS)
+                {
+                    return d.extras[i];
+                }
                 o.get(EXTRA_OPTIONS[i].0)
                     .and_then(Value::as_u64)
                     .filter(|&v| v < EXTRA_OPTIONS[i].2.len() as u64)
@@ -249,6 +263,7 @@ impl Options {
             "romanize": self.romanize,
             "lobbies_only": self.lobbies_only,
             "offset": self.offset,
+            "sky_defaults": SKY_DEFAULTS,
         });
         for (i, (key, _, _)) in EXTRA_OPTIONS.iter().enumerate() {
             value[*key] = json!(self.extras[i]);
@@ -484,8 +499,6 @@ pub struct View {
     /// The romanized row: `Some` while the song has readings and they're
     /// wanted (empty on a line without one, so the layout holds still).
     pub romanized: Option<String>,
-    /// The current line's length in seconds.
-    pub span: f32,
     /// The cover and the colour taken from it (the lyric colour's first
     /// stop until the cover arrives).
     pub art: Option<std::sync::Arc<Art>>,
@@ -588,17 +601,16 @@ impl Display {
             Lyrics::Loading => (String::new(), None, 0.0, None),
             Lyrics::Missing => (String::new(), None, 0.0, None),
         };
-        let (romanized, span) = match (&now.lyrics, index) {
+        let romanized = match (&now.lyrics, index) {
             (Lyrics::Ready(lines), Some(i)) => {
                 let line = &lines[i];
-                let end = lines.get(i + 1).map_or(line.start + 4.0, |n| n.start);
                 let any = options.romanize && lines.iter().any(|l| !l.romanized.is_empty());
                 let reading = Some(line.romanized.clone())
                     .filter(|r| *r != line.text)
                     .unwrap_or_default();
-                (any.then_some(reading), (end - line.start).max(0.1) as f32)
+                any.then_some(reading)
             }
-            _ => (None, 4.0),
+            _ => None,
         };
         if self.line.map(|(i, _)| i) != index {
             self.line = index.map(|i| (i, at));
@@ -767,7 +779,6 @@ impl Display {
             current,
             next,
             romanized,
-            span,
             art: Some(now.art.clone().unwrap_or_else(sample_cover)),
             accent: now.art.as_ref().map_or_else(
                 || word_color(options.color, 0, 1, seconds),
@@ -860,13 +871,6 @@ fn spring_rise(motion: u8, age: f32, px: f32) -> f32 {
 }
 
 /// A word just sung hops up and back, `age` seconds after it lit.
-fn word_pop(age: f32) -> f32 {
-    if !(0.0..0.3).contains(&age) {
-        return 0.0;
-    }
-    1.6 * (std::f32::consts::PI * age / 0.3).sin()
-}
-
 fn motion_alpha(motion: u8, age: f32) -> f32 {
     match motion {
         0..=2 => (age / 0.25).min(1.0),
@@ -888,8 +892,9 @@ fn argb(alpha: f32, rgb: u32) -> u32 {
     ((alpha.clamp(0.0, 1.0) * 255.0) as u32) << 24 | (rgb & 0xFF_FFFF)
 }
 
-/// The line in its colours, filled left to right as it's sung: words
-/// already sung full, the rest at a third.
+/// The line in its colours, wrapped to `max`, filled as it's sung: words
+/// already sung full, the rest at 40%. `centred` centres each row on `x`.
+#[allow(clippy::too_many_arguments)]
 fn line(
     canvas: &mut Canvas<'_>,
     view: &View,
@@ -899,45 +904,65 @@ fn line(
     size: f32,
     weight: Weight,
     alpha: f32,
+    max: f32,
+    centred: bool,
 ) {
-    if kinetic::draw(canvas, view, x, y, size, weight, alpha) {
+    if kinetic::draw(canvas, view, x, y, size, weight, alpha, max, centred) {
         return;
     }
-    let words: Vec<&str> = text.split(' ').collect();
+    // Line-timed lyrics: the whole line fills with the line's progress.
+    let words: Vec<&str> = text.split_whitespace().collect();
+    let space = canvas.system_width(" ", size, weight);
+    let widths: Vec<f32> = words
+        .iter()
+        .map(|w| canvas.system_width(w, size, weight))
+        .collect();
+    let rows = kinetic::rows(canvas, widths.iter().copied(), space, max);
     let total = text.chars().count().max(1) as f32;
     let sung = if view.options.karaoke {
         view.progress * total
     } else {
         total
     };
-    let mut cx = x;
     let mut seen = 0.0;
-    for (i, word) in words.iter().enumerate() {
-        let piece = if i + 1 < words.len() {
-            format!("{word} ")
-        } else {
-            (*word).to_owned()
-        };
-        let color = word_color(view.options.color, i, words.len(), view.seconds);
-        let pop = if view.options.karaoke && view.options.motion != 3 {
-            word_pop((view.progress - (seen + 0.5) / total) * view.span)
-        } else {
-            0.0
-        };
-        let y = y - pop;
-        let lit = if seen + 0.5 < sung { 1.0 } else { 0.38 };
-        seen += piece.chars().count() as f32;
-        // A soft shadow keeps it readable over bright sky.
-        canvas.system_text(
-            &piece,
-            cx + 0.5,
-            y + 0.5,
-            size,
-            weight,
-            argb(alpha * 0.45, 0),
-        );
-        cx += canvas.system_text(&piece, cx, y, size, weight, argb(alpha * lit, color));
+    for (r, &(start, width)) in rows.iter().enumerate() {
+        let end = rows.get(r + 1).map_or(words.len(), |next| next.0);
+        let mut cx = if centred { x - width / 2.0 } else { x };
+        let cy = y + r as f32 * (size + 3.0);
+        for i in start..end {
+            let color = word_color(view.options.color, i, words.len(), view.seconds);
+            let lit = if seen + 0.5 < sung { 1.0 } else { 0.4 };
+            seen += words[i].chars().count() as f32 + 1.0;
+            canvas.system_text(
+                words[i],
+                cx + 0.6,
+                cy + 0.6,
+                size,
+                weight,
+                argb(alpha * 0.45, 0),
+            );
+            canvas.system_text(words[i], cx, cy, size, weight, argb(alpha * lit, color));
+            cx += widths[i] + space;
+        }
     }
+}
+
+/// Rows `text` wraps to at `max` wide.
+fn row_count(canvas: &Canvas<'_>, text: &str, size: f32, weight: Weight, max: f32) -> f32 {
+    let space = canvas.system_width(" ", size, weight);
+    kinetic::rows(
+        canvas,
+        text.split_whitespace()
+            .map(|w| canvas.system_width(w, size, weight)),
+        space,
+        max,
+    )
+    .len() as f32
+}
+
+/// The sung line's size: half again the song details, times the Size option.
+fn lyric_size(view: &View) -> f32 {
+    LINE * 1.5 * view.options.scale()
 }
 
 fn line_width(canvas: &Canvas<'_>, text: &str, size: f32, weight: Weight) -> f32 {
@@ -945,19 +970,11 @@ fn line_width(canvas: &Canvas<'_>, text: &str, size: f32, weight: Weight) -> f32
 }
 
 const LINE: f32 = 8.0;
-
-fn clock(seconds: f32) -> String {
-    let s = seconds.max(0.0) as u32;
-    format!("{}:{:02}", s / 60, s % 60)
-}
-
-fn times(view: &View) -> String {
-    if view.duration > 0.0 {
-        format!("{} / {}", clock(view.position), clock(view.duration))
-    } else {
-        clock(view.position)
-    }
-}
+/// The sung line: Barlow Semi Condensed ExtraBold, the face of the rest of
+/// Bob Client's interface, larger than the song details around it.
+const LYRIC: Weight = Weight::Label;
+/// The card's widest line, before it wraps.
+const CARD_MAX: f32 = 220.0;
 
 /// `text` cut to `max` wide, with an ellipsis.
 fn fit(canvas: &Canvas<'_>, text: &str, size: f32, weight: Weight, max: f32) -> String {
@@ -981,24 +998,21 @@ fn fit(canvas: &Canvas<'_>, text: &str, size: f32, weight: Weight, max: f32) -> 
 /// The Lyrics card's content size at scale 1 (its HUD card scale applies
 /// on top): the song with its cover and seek bar, then the lines.
 fn content_size(canvas: &Canvas<'_>, view: &View) -> (f32, f32) {
-    let size = LINE * 1.25 * view.options.scale();
+    let size = lyric_size(view);
     let w = [
-        line_width(canvas, &view.title, LINE, Weight::Semibold),
-        line_width(canvas, &view.current, size, Weight::Semibold),
+        line_width(canvas, &view.title, LINE, Weight::Body),
+        line_width(canvas, &view.current, size, LYRIC),
         view.next
             .as_deref()
             .map_or(0.0, |s| line_width(canvas, s, LINE, Weight::Regular)),
     ]
     .into_iter()
     .fold(140.0f32, f32::max)
-    .min(300.0)
+    .min(CARD_MAX)
     .ceil();
-    let wraps = (line_width(canvas, &view.current, size, Weight::Semibold) / 300.0)
-        .ceil()
-        .max(1.0);
-    let h = 24.0
-        + kinetic::height(view, size)
-        + (wraps - 1.0) * (size + 2.0)
+    let rows = row_count(canvas, &view.current, size, LYRIC, w);
+    let h = 26.0
+        + kinetic::height(view, size, rows)
         + if view.options.next_line {
             LINE + 2.0
         } else {
@@ -1144,40 +1158,38 @@ pub fn draw_card(canvas: &mut Canvas<'_>, view: Option<&View>, x: f32, y: f32, m
         Weight::Regular,
         title_room * 0.65,
     );
-    canvas.system_text(&title, tx, ty, LINE, Weight::Semibold, argb(a, 0xF4E9D6));
+    canvas.system_text(&title, tx, ty, LINE, Weight::Body, argb(a, 0xF4E9D6));
     canvas.system_text(
         &artist,
         tx,
         ty + 10.0,
         LINE,
         Weight::Regular,
-        argb(a * 0.65, 0xF4E9D6),
+        argb(a * 0.6, 0xF4E9D6),
     );
-    let time = times(view);
-    let tw = canvas.system_width(&time, LINE, Weight::Mono);
-    if placement != 4 {
-        canvas.system_text(
-            &time,
-            tx + w - tw,
-            ty + 10.0,
-            LINE,
-            Weight::Mono,
-            argb(a * 0.6, 0xF4E9D6),
+    // A hairline of the song's progress instead of a clock.
+    if view.duration > 0.0 && placement != 4 {
+        let done = (view.position / view.duration).clamp(0.0, 1.0);
+        canvas.rect(tx, ty + 20.0, tx + w, ty + 21.0, argb(a * 0.18, 0xF4E9D6));
+        canvas.rect(
+            tx,
+            ty + 20.0,
+            tx + w * done,
+            ty + 21.0,
+            argb(a * 0.7, view.accent),
         );
     }
-    let size = LINE * 1.25 * view.options.scale();
-    let ly = ty + 24.0;
-    let text = if view.current.is_empty() {
-        "…"
-    } else {
-        &view.current
+    let size = lyric_size(view);
+    let ly = ty + 26.0;
+    let text = match view.current.as_str() {
+        "" => "…",
+        // The interface faces have no note glyph: an instrumental reads as dots.
+        "♪" => "· · ·",
+        current => current,
     };
-    line(canvas, view, text, tx, ly, size, Weight::Semibold, a);
-    let mut ny = ly + kinetic::height(view, size);
-    let wraps = (line_width(canvas, &view.current, size, Weight::Semibold) / 300.0)
-        .ceil()
-        .max(1.0);
-    ny += (wraps - 1.0) * (size + 2.0);
+    line(canvas, view, text, tx, ly, size, LYRIC, a, w, false);
+    let rows = row_count(canvas, &view.current, size, LYRIC, w);
+    let mut ny = ly + kinetic::height(view, size, rows);
     if let Some(reading) = view.romanized.as_deref().filter(|s| !s.is_empty()) {
         canvas.system_text(
             reading,
@@ -1248,37 +1260,57 @@ pub fn draw_overlay(canvas: &mut Canvas<'_>, view: &View) {
     if view.options.style != 2 || view.current.is_empty() {
         return;
     }
-    let size = LINE * 1.25 * view.options.scale();
-    let text = shown(view.options.motion, &view.current, view.age);
+    let size = lyric_size(view) * 1.15;
+    let current = if view.current == "♪" {
+        "· · ·"
+    } else {
+        view.current.as_str()
+    };
+    let text = shown(view.options.motion, current, view.age);
     let fade = motion_alpha(view.options.motion, view.age);
     let rise = spring_rise(view.options.motion, view.age, 5.0);
     let row = |shown: bool| if shown { LINE + 2.0 } else { 0.0 };
+    // Captions wrap at two thirds of the screen, centred row by row.
+    let max = (w * 0.66).min(360.0);
+    let rows = row_count(canvas, current, size, LYRIC, max);
+    let block = kinetic::height(view, size, rows);
     // Above the hotbar, health and the action bar; reserved rows keep the
     // line from jumping when the next line or a reading comes and goes.
-    let base = h - 72.0 - size - row(view.options.next_line) - row(view.romanized.is_some());
-    let tw = canvas.system_width(&view.current, size, Weight::Semibold);
+    let base = h - 70.0 - block - row(view.options.next_line) - row(view.romanized.is_some());
+    // The plate spans the widest of the line and the next one under it.
+    let next_width = view
+        .next
+        .as_deref()
+        .filter(|_| view.options.next_line)
+        .map_or(0.0, |n| canvas.system_width(n, LINE, Weight::Regular));
+    let tw = canvas
+        .system_width(current, size, LYRIC)
+        .min(max)
+        .max(next_width);
     // A soft plate so the line reads over bright sky and water.
     let below = row(view.romanized.as_deref().is_some_and(|r| !r.is_empty()))
         + row(view.options.next_line && view.next.is_some());
-    let (px, py) = ((w - tw) / 2.0 - 6.0, base - 3.0);
+    let (px, py) = ((w - tw) / 2.0 - 8.0, base - 4.0);
     canvas.rect(
         px,
         py,
-        px + tw + 12.0,
-        py + size + below + 6.0,
-        argb(view.alpha * fade * 0.35, 0),
+        px + tw + 16.0,
+        py + block + below + 6.0,
+        argb(view.alpha * fade * 0.42, 0x0E0E10),
     );
     line(
         canvas,
         view,
         &text,
-        (w - tw) / 2.0,
+        w / 2.0,
         base + rise,
         size,
-        Weight::Semibold,
+        LYRIC,
         view.alpha * fade,
+        max,
+        true,
     );
-    let mut ny = base + size + 2.0;
+    let mut ny = base + block;
     if let Some(reading) = view.romanized.as_deref().filter(|r| !r.is_empty()) {
         let rw = canvas.system_width(reading, LINE, Weight::Regular);
         let color = word_color(view.options.color, 0, 1, view.seconds);
@@ -1433,9 +1465,16 @@ mod tests {
     }
 
     #[test]
-    fn sky_cover_defaults_behind_without_replacing_saved_choices() {
-        assert_eq!(Options::default().extras[14], 3);
-        assert_eq!(Options::parse(Some(&json!({}))).extras[14], 3);
+    fn sky_effects_default_off_and_reset_once_then_keep_choices() {
+        assert!(Options::default().extras[14..=19].iter().all(|&v| v == 0));
+        // Old saves (no sky_defaults) had every effect on: they reset.
+        let old = json!({"lyrics_sky_cover": 1, "lyrics_sky_stars": 2, "lyrics_sky_chorus": 1});
+        assert!(
+            Options::parse(Some(&old)).extras[14..=19]
+                .iter()
+                .all(|&v| v == 0)
+        );
+        // Choices made after the reset are kept.
         for cover in 0..=3 {
             let mut options = Options::default();
             options.extras[14] = cover;
@@ -1538,18 +1577,14 @@ mod tests {
         assert!(back.alpha > 0.0);
         assert!(back.romanized.is_none(), "the sample has no readings");
         assert_eq!((back.duration, back.art.is_some()), (200.0, true));
-        assert_eq!(clock(83.7), "1:23");
     }
 
     #[test]
-    fn rise_springs_back_and_sung_words_hop_once() {
+    fn rise_springs_back_and_settles() {
         assert_eq!(spring_rise(0, 0.0, 4.0), 0.0);
         assert_eq!(spring_rise(1, 0.0, 4.0), 4.0);
         assert!(spring_rise(1, 0.15, 4.0) < 0.0, "it overshoots");
         assert!(spring_rise(1, 0.6, 4.0).abs() < 0.01, "and settles");
-        assert_eq!(word_pop(-0.1), 0.0);
-        assert!((word_pop(0.15) - 1.6).abs() < 1e-4);
-        assert_eq!(word_pop(0.4), 0.0);
     }
 
     #[test]

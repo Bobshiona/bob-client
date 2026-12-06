@@ -5416,3 +5416,47 @@ reports retain the per-pair variance. The benchmark leaves review/lyrics off,
 so it gates default gameplay rather than measuring opt-in collection cost.
 Evidence: ~/Developer/horizon-189-validation/dec06-codex163/; task report in
 ~/Developer/horizon-189-validation/dec06-gemini/REPORT.md.
+
+## 164 — Item variant sprites, translucent held blocks, cover lookup, Clean lyrics
+
+Base 435f7ca92e (163). From the owner's Hypixel playthrough.
+
+- Items: 1.8.9 keeps one item model per subtype, but icons were keyed by id
+  alone, so variants without a plain `item/<name>` model drew their raw id
+  ("351"). `items::VARIANTS` adds dye 0..15 (Hypixel's lime/gray visibility
+  dye), cod/salmon/clownfish/pufferfish, cooked cod/salmon, charcoal, mob
+  skulls, and flat block items whose block model's first face is an edge
+  strip (iron bars, glass pane, stained glass panes 0..15 — Hypixel's menu
+  borders were solid colour squares). Wooden door uses its `oak_door`
+  model. Icons with no sprite (player heads, still to come) show a grey "?"
+  instead of the id.
+- Held translucent blocks (stained glass 95, ice 79, slime 165) draw through
+  `pipeline` with alpha blending (`hand_translucent`), as RenderItem blends
+  the translucent layer; they were opaque solid colour.
+- Album art: players that publish no artwork (Spotify often, browsers) got
+  the placeholder. 2.5 s after a new track with no art, the iTunes Search
+  API supplies the 600 px cover (`pick_cover`, same title near the song's
+  length); player art still wins if it arrives later.
+- Lyrics look: the owner found the styles and fonts janky. New default
+  animation "Clean": the line in Barlow Semi Condensed ExtraBold (the
+  interface's face), half again the song-detail size, word-wrapped instead
+  of running past the card, each word filling left to right as sung, unsung
+  at 40%, no drift or tilt. The card shows a progress hairline instead of a
+  clock; the subtitle is a centred caption on a plate wrapping at two thirds
+  of the screen. Instrumentals show "· · ·" (the faces have no note glyph).
+  The older animations are renamed plainly (Drift, Lens, Typewriter, Dots,
+  Bubbles, Stack). Sky effects (cover, chorus, duets, stars, flourish,
+  aurora) now default off. Saves without `sky_defaults: 2` reset the
+  animation and the sky effects once; later choices are kept.
+- Lyrics sources were not the problem: an ignored-network probe of 16
+  reggaeton/dancehall/pop songs found synced (mostly word-timed) lyrics for
+  all of them.
+
+Checks: workshop gate all PASS (fmt, clippy, clippy-alloc, layers, tree,
+trace/py tests, reference, release, watchdog packets=234, privacy); 323
+client + 2 CLI tests. Captures inspected: hotbar icons (dyes, panes, fish,
+charcoal, door), held red stained glass translucent with its border, Clean
+card and caption (sung fill, instrumental dots, next line), Lens and Bubbles
+still drawing. Quiet A/B vs b912d3d895, three pairs, Bobtrench paused and
+resumed: lobby p50 -0.17%, CPU p99 -13.15%; flyover p50 -5.41%, CPU p99
+-5.72%; BENCH_REGRESSION=0.

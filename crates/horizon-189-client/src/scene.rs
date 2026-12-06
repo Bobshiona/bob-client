@@ -437,6 +437,9 @@ pub struct Scene {
     /// The first-person fire overlay's vertices, after the glint's.
     hand_fire_count: u32,
     hand_fire: wgpu::RenderPipeline,
+    /// `pipeline` with alpha blending, for a held translucent block.
+    hand_translucent: wgpu::RenderPipeline,
+    hand_blended: bool,
     fixture: Option<GpuMesh>,
     columns: HashMap<(i32, i32), GpuColumn>,
     regions: crate::render_regions::Pool,
@@ -655,10 +658,12 @@ impl Scene {
             bind_group_layouts: &[Some(&layout)],
             ..Default::default()
         });
+        // `translucent`: the first-person pass for held translucent blocks
+        // (stained glass, ice, slime), which RenderItem draws blended.
         let make_pipeline = |translucent: bool| {
             device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
                 label: Some(if translucent {
-                    "Native translucent terrain"
+                    "First-person translucent block"
                 } else {
                     "Native textured terrain"
                 }),
@@ -674,15 +679,15 @@ impl Scene {
                     })],
                 },
                 // Vanilla culls back faces of terrain; baked quads are
-                // counter-clockwise from outside. Translucent water is seen
-                // from below too, so that pass draws both sides.
+                // counter-clockwise from outside. A held translucent block
+                // culls too, so only its near faces blend over the world.
                 primitive: wgpu::PrimitiveState {
-                    cull_mode: (!translucent).then_some(wgpu::Face::Back),
+                    cull_mode: Some(wgpu::Face::Back),
                     ..Default::default()
                 },
                 depth_stencil: Some(wgpu::DepthStencilState {
                     format: wgpu::TextureFormat::Depth32Float,
-                    depth_write_enabled: Some(!translucent),
+                    depth_write_enabled: Some(true),
                     depth_compare: Some(wgpu::CompareFunction::GreaterEqual),
                     stencil: Default::default(),
                     bias: Default::default(),
@@ -703,6 +708,7 @@ impl Scene {
             })
         };
         let pipeline = make_pipeline(false);
+        let hand_translucent = make_pipeline(true);
         let mut terrain_layouts = vec![Some(&layout)];
         if let Some(layout) = &terrain_layout {
             terrain_layouts.push(Some(layout));
@@ -1139,6 +1145,8 @@ impl Scene {
             hand_glint_count: 0,
             hand_fire_count: 0,
             hand_fire,
+            hand_translucent,
+            hand_blended: false,
             fixture: None,
             columns: HashMap::new(),
             regions: Default::default(),
@@ -1675,7 +1683,9 @@ impl Scene {
         vertices: &[Vertex],
         glint: &[Vertex],
         fire: &[Vertex],
+        blended: bool,
     ) -> Result<(), Box<dyn Error>> {
+        self.hand_blended = blended;
         let projection = Mat4::perspective_infinite_reverse_rh(
             70f32.to_radians(),
             config.width as f32 / config.height.max(1) as f32,
@@ -1786,7 +1796,11 @@ impl Scene {
         pass.set_bind_group(0, &self.hand_bindings, &[]);
         pass.set_vertex_buffer(0, self.hand.slice(..));
         if self.hand_count > 0 {
-            pass.set_pipeline(&self.pipeline);
+            pass.set_pipeline(if self.hand_blended {
+                &self.hand_translucent
+            } else {
+                &self.pipeline
+            });
             self.draws.set(self.draws.get() + 1);
             pass.draw(0..self.hand_count, 0..1);
             if self.hand_glint_count > 0 {

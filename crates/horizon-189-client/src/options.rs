@@ -360,7 +360,7 @@ impl Options {
                 "--tnt-timer" => options.tnt_timer = true,
                 "--smoke-bridge" => options.smoke_bridge = true,
                 "--smoke-lyrics-preset" => {
-                    options.smoke_lyrics_preset = Some(value()?.parse::<u8>()?.min(5))
+                    options.smoke_lyrics_preset = Some(value()?.parse::<u8>()?.min(6))
                 }
                 "--smoke-lyrics-art" => {
                     options.smoke_lyrics_art = Some(value()?.parse::<u8>()?.min(7))
