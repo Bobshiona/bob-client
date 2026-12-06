@@ -191,3 +191,20 @@ HUD themes. Direction uses theme-appropriate text colours. Isolated smoke
 captures clear closed chat and omit the song toast; live user history and
 explicit open-chat previews are preserved. Claude's kinetic preset file is not
 modified in this round. The owner retains the push and A/B gates.
+
+## Small-window editor and UI entrances
+
+The editor chooses its compact nine-sliced hint/Organize/Undo group from the
+live HUD bounds. It prefers a clear top or bottom band, searches the interior
+when necessary, and strongly avoids the dragged card. Drawing and clicking
+use the same placement function, so controls do not retain old hit targets.
+Inventory-list headers reserve the corner emblem's width before their text.
+
+Launcher pages enter with an 8 GUI-pixel, 180 ms cubic ease-out. The poster menu
+uses one coordinated 12-reference-pixel lift over the same duration. Opening
+skips the separate sleeve flip/unfold, which remains available when browsing.
+macOS Reduce Motion is sampled when a view opens; that preference and the
+existing Reduce motion option skip entrance movement. Settled launcher views
+stop sampling the clock and stop applying a transform. Menu entrances reuse
+their existing bounded progress state. No fields are added to Launcher, App
+or Menu; the restored 16-byte timestamp remains in its original field.

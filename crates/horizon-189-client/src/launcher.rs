@@ -1,12 +1,6 @@
-//! The launcher: its own window before the game, drawn over the live arena
-//! scene (`arena`) in Minecraft's own visual language, kept pixel-crisp:
-//! its font, a vertical hotbar of item slots as the page switcher (keys 1-5
-//! pick them, like the hotbar), servers in vanilla's tooltip frame with the
-//! server list's ping bars, and vanilla buttons. Pages: Home (servers and
-//! Play), Servers, News, Mods and Settings. Play starts the game as its own
-//! process; the launcher keeps the account, the server list, the settings
-//! and the updates. Sign-in runs on its own thread so the window never
-//! waits.
+//! The native record-library launcher: authored sleeves, catalogue navigation
+//! and live account/server controls. Page entrances reuse the layout-sensitive
+//! opening timestamp; do not add or remove fields without a coordinated A/B.
 use crate::{
     settings::{CROSSHAIRS, HudKind, Settings},
     status::{Pinger, State},
@@ -560,12 +554,11 @@ pub struct Launcher {
     pinger: Pinger,
     news: Vec<Entry>,
     news_page: usize,
-    /// When this launcher opened. Unread since the 154 redesign, but kept:
+    /// Page entrance start; becomes ui_motion::IDLE after settling. Kept in place:
     /// `App` holds `Option<Launcher>` inline, and removing these 16 bytes
     /// shifted `App`'s layout enough to double the in-game CPU frame-time
     /// tail (p99) in the trace bench without running any launcher code.
     /// See HANDOFF 155 before changing this struct's size.
-    #[allow(dead_code)]
     started: std::time::Instant,
     /// Home's account menu (Sign out) is open.
     account_menu: bool,
@@ -573,6 +566,7 @@ pub struct Launcher {
 
 impl Launcher {
     fn with(account: Account) -> Self {
+        crate::ui_motion::refresh();
         Self {
             account: Arc::new(Mutex::new(account)),
             page: Page::Home,
@@ -582,7 +576,7 @@ impl Launcher {
             pinger: Pinger::default(),
             news: news(include_str!("../NEWS.md")),
             news_page: 0,
-            started: std::time::Instant::now(),
+            started: *crate::ui_motion::PENDING,
             account_menu: false,
         }
     }
@@ -706,7 +700,14 @@ impl Launcher {
         update: &Status,
     ) -> Option<Action> {
         let view = view(layout);
-        let mouse = (mouse.0 / view.scale, mouse.1 / view.scale);
+        // The first draw starts the entrance. Input before that draw still
+        // uses the untransformed layout and must not start an unseen motion.
+        let dy = if self.started == *crate::ui_motion::PENDING {
+            0.0
+        } else {
+            self.entrance_offset(settings)
+        };
+        let mouse = (mouse.0 / view.scale, mouse.1 / view.scale - dy);
         let target = self
             .targets(view, settings)
             .into_iter()
@@ -719,7 +720,7 @@ impl Launcher {
         }
         self.message = None;
         match target? {
-            Target::Nav(page) => self.page = page,
+            Target::Nav(page) => self.change_page(page),
             Target::Account if self.page == Page::Home => match self.account() {
                 // Signed in, the chip opens a menu rather than signing out.
                 Account::SignedIn(_) => self.account_menu = !menu,
@@ -727,7 +728,7 @@ impl Launcher {
                 Account::Checking | Account::Waiting { .. } => {}
             },
             Target::SignOut => self.sign_out(),
-            Target::Gear => self.page = Page::Settings,
+            Target::Gear => self.change_page(Page::Settings),
             Target::Account => match self.account() {
                 Account::SignedIn(_) => self.sign_out(),
                 Account::SignedOut | Account::Failed(_) => self.sign_in(),
@@ -878,7 +879,7 @@ impl Launcher {
             | KeyCode::Digit5 => {
                 let digit = typed.and_then(|t| t.chars().next()?.to_digit(10));
                 if let Some(page) = digit.and_then(|d| Page::ALL.get(d as usize - 1)) {
-                    self.page = *page;
+                    self.change_page(*page);
                 }
                 None
             }
@@ -893,8 +894,35 @@ impl Launcher {
         Some(self.pinger.get(&host, port))
     }
 
+    fn change_page(&mut self, page: Page) {
+        if self.page != page {
+            self.page = page;
+            crate::ui_motion::refresh();
+            self.started = *crate::ui_motion::PENDING;
+        }
+    }
+
+    fn entrance_offset(&mut self, settings: &Settings) -> f32 {
+        if self.started == *crate::ui_motion::IDLE {
+            return 0.0;
+        }
+        if crate::ui_motion::reduced(settings) {
+            self.started = *crate::ui_motion::IDLE;
+            return 0.0;
+        }
+        if self.started == *crate::ui_motion::PENDING {
+            self.started = std::time::Instant::now();
+        }
+        let age = self.started.elapsed().as_secs_f32();
+        if age >= crate::ui_motion::SECONDS {
+            self.started = *crate::ui_motion::IDLE;
+            return 0.0;
+        }
+        crate::ui_motion::offset(age)
+    }
+
     pub fn draw(
-        &self,
+        &mut self,
         canvas: &mut Canvas<'_>,
         skin: &dyn Fn(u128) -> Option<u32>,
         settings: &Settings,
@@ -903,20 +931,31 @@ impl Launcher {
     ) {
         let view = view(canvas.layout);
         canvas.scale = view.scale;
-        let mouse = (mouse.0 / view.scale, mouse.1 / view.scale);
-        // Ink ground, unless the live island is the scene.
+        let dy = self.entrance_offset(settings);
+        let mouse = (mouse.0 / view.scale, mouse.1 / view.scale - dy);
+        let shift = canvas.shift;
+        // The ink ground remains stationary throughout the content entrance.
         let island = settings.toggles.launcher_scene != 0;
-        if !island {
-            canvas.gradient(0.0, 0.0, view.width, view.height, GROUND_TOP, GROUND_BOTTOM);
+        canvas.rect(
+            0.0,
+            0.0,
+            view.width,
+            view.height,
+            if island { 0xED13_1313 } else { 0xFF13_1313 },
+        );
+        if dy != 0.0 {
+            canvas.shift[1] += dy * view.scale;
         }
         if self.page == Page::Home {
-            self.home_poster(canvas, view, skin, settings, update, mouse, island);
+            self.home_poster(canvas, view, skin, settings, update, mouse);
             self.notice_line(canvas, view);
+            canvas.shift = shift;
             canvas.scale = 1.0;
             return;
         }
-        self.library_page(canvas, view, skin, settings, update, mouse, island);
+        self.library_page(canvas, view, skin, settings, update, mouse);
         self.notice_line(canvas, view);
+        canvas.shift = shift;
         canvas.scale = 1.0;
     }
 
@@ -956,7 +995,6 @@ impl Launcher {
         settings: &Settings,
         update: &Status,
         mouse: (f32, f32),
-        island: bool,
     ) {
         use crate::art::{Image, Skin, Slice, Theme};
         use crate::sysfont::Weight;
@@ -985,13 +1023,6 @@ impl Launcher {
             c.rect(x0, y0, x1, y0 + k, 0x99F2_E3C0);
         };
         let over = |r| inside(r, mouse);
-        canvas.rect(
-            0.0,
-            0.0,
-            view.width,
-            view.height,
-            if island { 0xED13_1313 } else { 0xFF13_1313 },
-        );
         let [bx, by] = p([68.0, 29.0]);
         canvas.art(Image::Mark, [bx, by, bx + 55.0 * k, by + 49.0 * k], 1.0);
         text(
@@ -1205,7 +1236,6 @@ impl Launcher {
         settings: &Settings,
         update: &Status,
         mouse: (f32, f32),
-        island: bool,
     ) {
         use crate::art::{Image, Slice};
         use crate::menu::poster::controls as kit;
@@ -1219,13 +1249,6 @@ impl Launcher {
         let targets = self.targets(view, settings);
         let rect = |t| targets.iter().find(|(v, _)| *v == t).map(|(_, r)| *r);
         let over = |r| inside(r, mouse);
-        c.rect(
-            0.0,
-            0.0,
-            view.width,
-            view.height,
-            if island { 0xED131313 } else { 0xFF131313 },
-        );
         c.art(Image::Mark, l.r([68.0, 29.0, 123.0, 78.0]), 1.0);
         l.text(c, "BOB CLIENT", 174.0, 24.0, 52.0, W::Display, CREAM);
         l.text(c, "/ 1.8.9", 398.0, 39.0, 24.0, W::Mono, CREAM);
@@ -1684,10 +1707,6 @@ fn wrap(canvas: &Canvas<'_>, text: &str, width: f32) -> Vec<String> {
     lines
 }
 
-/// The Ink ground behind the launcher: charcoal, darker at the foot.
-const GROUND_TOP: u32 = 0xFF22_2322;
-const GROUND_BOTTOM: u32 = 0xFF17_1817;
-
 fn inset([x0, y0, x1, y1]: [f32; 4], by: f32) -> [f32; 4] {
     [x0 + by, y0 + by, x1 - by, y1 - by]
 }
@@ -1719,6 +1738,21 @@ fn copy(text: &str) {
 mod tests {
     use super::*;
     use winit::keyboard::KeyCode;
+
+    #[test]
+    fn page_entrance_settles_and_reduced_motion_skips_it() {
+        let mut launcher = Launcher::with(Account::SignedOut);
+        let mut settings = Settings::default();
+        launcher.started = std::time::Instant::now() - std::time::Duration::from_secs(1);
+        assert_eq!(launcher.entrance_offset(&settings), 0.0);
+        assert_eq!(launcher.started, *crate::ui_motion::IDLE);
+        assert_eq!(launcher.entrance_offset(&settings), 0.0);
+        launcher.change_page(Page::Servers);
+        assert_eq!(launcher.started, *crate::ui_motion::PENDING);
+        settings.lyrics.extras[12] = 1;
+        assert_eq!(launcher.entrance_offset(&settings), 0.0);
+        assert_eq!(launcher.started, *crate::ui_motion::IDLE);
+    }
 
     fn offline() -> Launcher {
         Launcher::with(Account::SignedOut)

@@ -1183,7 +1183,22 @@ impl Menu {
         }
         let dt = dt.clamp(0.0, 0.1);
         let target = if self.open { 1.0 } else { 0.0 };
-        self.shown = approach(self.shown, target, dt / OPEN_SECONDS);
+        let reduced = crate::ui_motion::reduced(settings);
+        if self.shown != target {
+            self.shown = if reduced {
+                target
+            } else {
+                approach(self.shown, target, dt / OPEN_SECONDS)
+            };
+        }
+        if reduced {
+            self.lyrics_t = f32::from(u8::from(self.lyrics_open));
+            self.tab_t = 1.0;
+            self.panel_t = 1.0;
+            self.flip_t = 10.0;
+            self.focus_f = self.focus as f32;
+            self.focus_v = 0.0;
+        }
         let lyrics = if self.lyrics_open { 1.0 } else { 0.0 };
         self.lyrics_t = approach(self.lyrics_t, lyrics, dt / EXPAND_SECONDS);
         self.tab_t = approach(self.tab_t, 1.0, dt / TAB_SECONDS);
@@ -1342,12 +1357,20 @@ impl Menu {
     }
 
     pub fn toggle(&mut self) {
+        crate::ui_motion::refresh();
         self.profiles = false;
         if self.editing {
             self.editing = false;
             self.open = true;
         } else {
             self.open = !self.open;
+        }
+        if self.open {
+            // One entrance: the whole catalogue settles together. Browsing can
+            // still flip individual sleeves after the initial reveal.
+            self.panel_t = 1.0;
+            self.flip_t = 10.0;
+            self.tab_t = 1.0;
         }
         self.drag = None;
         self.art_drag = None;
@@ -1507,16 +1530,51 @@ impl Menu {
             });
     }
 
-    /// The editor's Organize and Undo buttons, in the hint bar.
-    fn editor_buttons(layout: Layout) -> ([f32; 4], [f32; 4]) {
-        let total = (layout.width - 16.0).min(420.0);
-        let x = (layout.width - total) / 2.0;
-        // Keep the editor chrome above the vanilla hotbar/health reserve.
-        let y = layout.height - 86.0;
-        (
-            [x + total - 110.0, y, x + total - 54.0, y + 22.0],
-            [x + total - 50.0, y, x + total, y + 22.0],
-        )
+    /// Place the compact chrome in free space using the same live bounds for
+    /// drawing and hit testing. A dragged card gets priority over every band.
+    fn editor_chrome(
+        layout: Layout,
+        cards: &[(HudKind, [f32; 4])],
+        dragged: Option<HudKind>,
+    ) -> [[f32; 4]; 3] {
+        let width = (layout.width - 16.0).min(340.0);
+        let height = 22.0;
+        let bottom = (layout.height - 86.0).max(8.0);
+        let mut best = ([8.0, 4.0, 8.0 + width, 26.0], f32::INFINITY);
+        // Prefer the edges; only enter the interior if both bands are occupied.
+        let ys = std::iter::once(4.0)
+            .chain(std::iter::once(bottom))
+            .chain((1..((bottom / 30.0) as usize)).map(|i| 8.0 + i as f32 * 30.0));
+        for (row, y) in ys.enumerate() {
+            for x in [
+                (layout.width - width) / 2.0,
+                8.0,
+                layout.width - width - 8.0,
+            ] {
+                let r = [x, y, x + width, y + height];
+                let overlap: f32 = cards
+                    .iter()
+                    .map(|(kind, c)| {
+                        let area = (r[2].min(c[2] + 4.0) - r[0].max(c[0] - 4.0)).max(0.0)
+                            * (r[3].min(c[3] + 4.0) - r[1].max(c[1] - 4.0)).max(0.0);
+                        area * if Some(*kind) == dragged { 100.0 } else { 1.0 }
+                    })
+                    .sum();
+                let score = overlap * 1000.0 + row as f32;
+                if score < best.1 {
+                    best = (r, score);
+                }
+            }
+            if best.1 == 0.0 {
+                break;
+            }
+        }
+        let [x, y, right, bottom] = best.0;
+        [
+            [x, y, right - 116.0, bottom],
+            [right - 110.0, y, right - 54.0, bottom],
+            [right - 50.0, y, right, bottom],
+        ]
     }
 
     /// Editor: Organize or Undo under the mouse; true when the layout
@@ -1528,7 +1586,7 @@ impl Menu {
         settings: &mut Settings,
         cards: &[(HudKind, [f32; 4])],
     ) -> bool {
-        let (organize, undo) = Self::editor_buttons(layout);
+        let [_, organize, undo] = Self::editor_chrome(layout, cards, self.dragging());
         if inside(organize, mouse) {
             self.undo = Some(settings.hud.to_vec());
             crate::hud_mods::organize(settings, cards, (layout.width, layout.height));
@@ -1586,7 +1644,13 @@ impl Menu {
         self.drag.take().is_some() || art
     }
 
-    pub fn draw(&self, canvas: &mut Canvas<'_>, settings: &Settings, mouse: (f32, f32)) {
+    pub fn draw(
+        &self,
+        canvas: &mut Canvas<'_>,
+        settings: &Settings,
+        mouse: (f32, f32),
+        cards: &[(HudKind, [f32; 4])],
+    ) {
         if self.editing {
             if settings.lyrics.extras[3] == 5
                 && (settings.lyrics.style != 0 || settings.lyrics.extras[10] != 0)
@@ -1616,7 +1680,7 @@ impl Menu {
             if let Some(y) = self.guides.1.filter(|_| self.drag.is_some()) {
                 canvas.rect(0.0, y - 0.5, w, y + 0.5, style::ACCENT);
             }
-            let (organize, undo) = Self::editor_buttons(canvas.layout);
+            let [hint, organize, undo] = Self::editor_chrome(canvas.layout, cards, self.dragging());
             for (rect, text, live) in [
                 (organize, "Organize", true),
                 (undo, "Undo", self.undo.is_some()),
@@ -1629,24 +1693,30 @@ impl Menu {
                 };
                 centered_text(canvas, text, rect, BODY, ink);
             }
-            let label = "Drag to move  ·  Scroll to resize  ·  Right Shift to finish";
-            let total = (w - 16.0).min(420.0);
-            let left = (w - total) / 2.0;
-            let hint = [left, organize[1], organize[0] - 6.0, organize[3]];
             canvas.art_slice(
                 crate::art::Slice::of(crate::art::Theme::Paper, crate::art::Skin::Plate),
                 hint,
                 0.25,
                 1.0,
             );
-            fit_text(
-                canvas,
-                label,
-                inset(hint, 8.0),
-                BODY,
-                Weight::Semibold,
-                art::INK,
-            );
+            for (i, label) in ["Drag to move · Scroll to resize", "Right Shift to finish"]
+                .iter()
+                .enumerate()
+            {
+                fit_text(
+                    canvas,
+                    label,
+                    [
+                        hint[0] + 8.0,
+                        hint[1] + 2.0 + i as f32 * 9.0,
+                        hint[2] - 8.0,
+                        hint[1] + 10.0 + i as f32 * 9.0,
+                    ],
+                    BODY,
+                    Weight::Semibold,
+                    art::INK,
+                );
+            }
             return;
         }
         if self.shown <= 0.0 {
@@ -2258,6 +2328,50 @@ mod tests {
     use winit::keyboard::{KeyCode, ModifiersState};
 
     /// The classic list menu's settings (the poster menu has its own tests).
+    #[test]
+    fn editor_chrome_avoids_live_cards_and_clicks_follow_it() {
+        let layout = Layout::new((960, 600), 1.0, 2);
+        // The old bottom band crossed these inventory columns and the held card.
+        let cards = [
+            (HudKind::Items, [100.0, 180.0, 150.0, 270.0]),
+            (HudKind::Resources, [190.0, 180.0, 250.0, 260.0]),
+            (HudKind::Held, [300.0, 210.0, 410.0, 250.0]),
+            (HudKind::Armor, [0.0, 0.0, 62.0, 78.0]),
+            (HudKind::Coordinates, [430.0, 0.0, 480.0, 50.0]),
+            (HudKind::Direction, [190.0, 30.0, 315.0, 52.0]),
+        ];
+        let chrome = Menu::editor_chrome(layout, &cards, None);
+        for r in chrome {
+            assert!(r[0] >= 0.0 && r[2] <= layout.width && r[3] <= layout.height - 59.0);
+            for (_, c) in cards {
+                assert!(r[0] >= c[2] || r[2] <= c[0] || r[1] >= c[3] || r[3] <= c[1]);
+            }
+        }
+        let mut menu = Menu::default();
+        let mut settings = Settings::default();
+        assert!(menu.editor_click(layout, centre(chrome[1]), &mut settings, &cards));
+        assert!(menu.undo.is_some());
+        assert!(menu.editor_click(layout, centre(chrome[2]), &mut settings, &cards));
+        assert!(menu.undo.is_none());
+        // Occupying the preferred top band forces relocation to a free band.
+        let occupied = [(HudKind::Items, [0.0, 0.0, layout.width, 40.0])];
+        assert!(Menu::editor_chrome(layout, &occupied, Some(HudKind::Items))[0][1] >= 44.0);
+    }
+
+    #[test]
+    fn reduced_motion_opens_the_menu_without_intermediate_geometry() {
+        let mut menu = Menu::default();
+        let mut settings = Settings::default();
+        settings.lyrics.extras[12] = 1;
+        menu.toggle();
+        menu.step(1.0 / 60.0, &settings);
+        assert_eq!(menu.shown, 1.0);
+        assert_eq!(menu.panel_t, 1.0);
+        menu.close();
+        menu.step(1.0 / 60.0, &settings);
+        assert_eq!(menu.shown, 0.0);
+    }
+
     fn classic() -> Settings {
         let mut settings = Settings::default();
         settings.menu_preset = MenuPreset::Competitive;

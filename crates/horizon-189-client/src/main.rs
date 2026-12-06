@@ -12,6 +12,7 @@ mod clouds;
 mod combo;
 mod lyrics;
 mod now_playing;
+mod ui_motion;
 
 /// Low Fire: how much lower the first-person fire overlay sits, in view
 /// units (vanilla draws it 0.3 below centre).
@@ -2632,7 +2633,7 @@ impl ApplicationHandler for App {
                                     );
                                 }
                                 if menu.visible() {
-                                    menu.draw(canvas, settings, mouse);
+                                    menu.draw(canvas, settings, mouse, rects);
                                 }
                                 pause.draw(canvas, settings, mouse);
                             });
@@ -2658,7 +2659,7 @@ impl ApplicationHandler for App {
                             return;
                         }
                     } else if self.network.is_none()
-                        && let Some(launcher) = &self.launcher
+                        && let Some(launcher) = &mut self.launcher
                     {
                         let status = self
                             .updater

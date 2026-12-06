@@ -34,6 +34,7 @@ wgpu = { version = "30.0.1", default-features = false, features = ["std", "parki
 winit = "0.30.13"
 
 [target.'cfg(target_os = "macos")'.dependencies]
+objc2-app-kit = { version = "0.3.2", default-features = false, features = ["std", "NSWorkspace", "NSAccessibility"] }
 objc2-core-graphics = { version = "0.3.2", default-features = false, features = ["std", "CGEventSource", "CGEventTypes", "CGRemoteOperation"] }
 
 [features]

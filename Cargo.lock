@@ -1898,6 +1898,7 @@ dependencies = [
  "horizon-threads",
  "horizon-world-189",
  "image",
+ "objc2-app-kit 0.3.2",
  "objc2-core-graphics",
  "png",
  "pollster",

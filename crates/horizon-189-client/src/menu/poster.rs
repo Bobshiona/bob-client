@@ -450,9 +450,9 @@ pub(super) fn scene(menu: &Menu, layout: Layout, settings: &Settings) -> Scene {
     let (width, height) = layout.precise_size();
     let m = Mock::new(width, height);
     let e = ease(menu.shown);
-    // The bar drops in and the tray rises as the menu opens.
-    let drop = -(1.0 - e) * 14.0;
-    let rise = (1.0 - e) * 18.0;
+    // A single short, unbroken lift for the entire catalogue.
+    let rise = (1.0 - e) * m.s(12.0);
+    let drop = rise;
     let at = |r: [f32; 4], dy: f32| {
         let q = m.r(r);
         [q[0], q[1] + dy, q[2], q[3] + dy]

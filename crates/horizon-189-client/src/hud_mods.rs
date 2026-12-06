@@ -185,7 +185,7 @@ fn content(kind: HudKind, frame: &ModFrame<'_>, canvas: &Canvas<'_>, editing: bo
                         "Items"
                     } else {
                         "Resources"
-                    }) + 4.0,
+                    }) + 16.0,
                 ),
                 14.0 + (rows.len().max(1) as f32) * 18.0 - 2.0,
             )
@@ -1099,7 +1099,7 @@ pub fn draw(
                     } else {
                         "Resources"
                     },
-                    x + PAD,
+                    x + PAD + 12.0,
                     y + PAD,
                     LINE,
                     Weight::Semibold,

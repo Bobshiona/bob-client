@@ -5086,3 +5086,40 @@ cpu_p99. Full evidence: validation dec05-claude/REGRESSION-154.md and the ab-*.o
 
 Known follow-up: at small windows (960x600) the editor's bottom hint strip overlaps HUD cards
 placed mid-screen; the Items header text overlaps its plate glyph.
+
+## 156 — Small-window editor chrome and restrained UI entrances (local; no push)
+
+Base e944e4590f / HANDOFF 155. No fields added, removed or retyped in App,
+Launcher or Menu; kinetic.rs is byte-identical. In particular, the restored
+16-byte Launcher::started remains in place and now drives page entrance state.
+The separate layout-robustness worktree must preserve or migrate that behavior
+if it removes the field after boxing; it is no longer unused padding.
+
+- Editor chrome is a compact two-line, nine-sliced group. A shared placement
+  helper for drawing and clicking scores live HUD bounds, prefers clear edge
+  bands and strongly avoids the dragged card. At 960x600 the preferred top
+  band clears Direction as well as Armor/Coordinates and the mid-screen cards.
+  Fully occupied screens choose least overlap without moving saved widgets.
+- Items/Resources titles reserve the corner emblem width; content sizing grows
+  accordingly. Existing source art only; no new art needed.
+- Launcher pages get a single 180 ms cubic ease-out lift of 8 GUI pixels. The
+  background stays fixed. First draw starts initial motion; page changes restart
+  it once; hit coordinates follow it. Settled views stop sampling the clock or
+  applying an entrance transform. The Right Shift catalogue uses one coordinated
+  12-reference-pixel lift over its existing 180 ms progress, with initial sleeve
+  flip/unfold suppressed. Browsing interactions remain.
+- macOS Reduce Motion is read on opening (safe NSWorkspace accessibility API,
+  existing objc2-app-kit version); the existing Reduce motion option also skips
+  the entrances. No continuously polled OS preference or new per-frame timer.
+- Reachability checked: Island is still a dim rendered underlay behind 93% ink;
+  Home’s foreground fight/record is baked art. Owner explicitly confirmed keeping
+  current Home and skipping old scene effects. arena.rs unchanged.
+
+Checks: fmt; strict all-target Clippy; 303 unit + 2 login CLI tests (13 existing
+owned-reference fixtures ignored); release build; layers; public tree; diff
+whitespace. Thirteen native captures inspected, including 960x600 Ink/Paper
+editor states, 1671x941, all five launcher pages, Island and entrance/settled
+frames. Evidence: ~/Developer/horizon-189-validation/dec05-codex156/AUDIT.md.
+Guard before every build/test/capture: pgrep -f bob-bench-ab.sh, as clarified by
+Claude (quiet_ab’s detached failsafe remains visible for 12 minutes). No A/B,
+Bobtrench signals or push. Owner retains the performance and push gate.
