@@ -1,0 +1,219 @@
+[
+  {
+    "id": "topbar",
+    "prompt": "Use case: precise-object-edit / production UI asset. Transform ONLY the top navigation bar in this Bob Client reference into a standalone, redesigned horizontal navigation substrate. Output ONLY that bar on real alpha transparency, no Minecraft scene or posters. Art direction: a physical record-jacket catalogue spine, beautifully art-directed to belong to the cobalt ARMOR, mustard KEYSTROKES, orange POTIONS sleeves. NOT a generic rounded black app toolbar, NOT stone, metal, leather, futuristic gamer UI. Front-facing flat 2D game asset, very wide (about 12:1), paper-thin depth. Near-black screen-printed cardboard with chipped cream exposed paper edges; mostly straight edges with slight die-cut chamfer/notch ends, restrained believable corner wear, tiny halftone fades confined to edges, subtle fine paper grain. Left 32% is an uninterrupted ink brand-label area; middle 48% a slightly inset warm cream paper catalogue-index strip, NOT separate pills; right 20% ink area for search and close. One small cobalt printed registration tab at the join, one understated mustard edge mark. Three areas belong to one coherent folded record sleeve, not unrelated stacked rectangles. All centers blank and readable for live typography. NO text, letters, numbers, logos, icons, buttons, labels or mockup annotations baked in. Controlled wear, clean legibility, beautiful print design not medieval parchment. Center the isolated full rail with transparent margins on a wide canvas; keep its entire silhouette visible. Lighting and textures match the album sleeves, subtle top-left paper edge light, no floating cast shadow.",
+    "source_file": "topbar-source.png",
+    "tool": "image_gen (built-in)",
+    "reference_files": [
+      "01-armor-appearance.png"
+    ]
+  },
+  {
+    "id": "keystrokes",
+    "prompt": "Use case: style-transfer, finished game HUD sprite sheet. Transform this KEYSTROKES album poster's exact mustard/black/cream screen-print language into a BESPOKE keystrokes HUD component kit, not another poster. Output a perfectly organized 4 by 4 sprite grid on real transparent background, 16 equal square cells, each sprite separated by transparent gutters. No labels or cell numbers. Straight-on flat 2D, no perspective. Row1 four square blank keycaps: resting mustard paper with near-black ink edge, pressed near-black with mustard chipped edge, resting cream, pressed cobalt. Row2 four matching WIDE horizontal blank keys (for mouse/space): mustard resting, black pressed, cream resting, cobalt pressed. Row3 four small paper backing plates: black, mustard, cream, black with blue lower registration line. Row4 four slim indicator strips: black empty, mustard fill, cream empty, cobalt fill. Beautiful hand-printed record-sleeve stock and exposed cream fibers, restrained asymmetric corner nicks, tiny halftone accents/checker marks at outer edge only, centers completely empty for live W/A/S/D and CPS labels drawn by the game. No letters/numbers, no keyboard diagram, no fake text, no shadows outside sprites. MUST look like cut pieces from this actual record cover: bold graphic print, not beveled gamer keycaps, no stone or metal, no generic glossy UI. Each sprite fits entirely inside its own cell and does not touch neighboring cells.",
+    "source_file": "keystrokes-source.png",
+    "tool": "image_gen (built-in)",
+    "reference_files": [
+      "hud_keystrokes.png"
+    ]
+  },
+  {
+    "id": "cps",
+    "prompt": "Use case: style-transfer. Transform this CPS record cover into one compact, production-ready CPS counter HUD backplate on real transparent alpha. It belongs to exactly this poster's worn red-orange ink, warm cream stock, black halftone language. A small horizontal 4:1 screen-printed paper ticket, upright straight-on flat 2D, whole silhouette visible. Leftmost 15% contains a distinctive tiny cream pixel-art mouse-button split symbol and two short click rays; remaining 85% is quiet empty near-black printed paper for live changing CPS digits. Thin red-orange offset print edge and restrained torn cream paper corners; a tiny pair of diagonal cream speed slashes at far right. Keep the center uninterrupted and dark. Refined authentic print art, tactile paper and sparse grain, not grubby, not generic dashboard, no fantasy stone/metal/neon/bevels. NO text, letters, numerals, values, annotations, brand or watermark. No shadow outside the paper. This is a small readable game HUD asset, not a promotional mockup or a giant illustrated card.",
+    "source_file": "cps-source.png",
+    "tool": "image_gen (built-in)",
+    "reference_files": [
+      "hud_cps.png"
+    ]
+  },
+  {
+    "id": "fps",
+    "prompt": "Use case: style-transfer. Transform this FPS record sleeve's exact cream-on-ink halftone print into one compact finished FPS counter HUD backplate on real transparent alpha. Flat front-on horizontal 4:1 paper ticket, no perspective. Near-black printed cardboard with worn exposed warm cream paper edges, not stone or leather. Leftmost 15% has a tiny bespoke cream pixel-art three-bar frame cadence symbol, inspired by the cover's ascending bars; middle 80% is completely quiet dark space for live changing FPS digits; a very small cream checker corner at far right ties it to the sleeve. Minimal tasteful edge halftone, tiny single cobalt registration dash, clear silhouette and crisp graphic screen-print shapes. Subtle top-left paper edge lighting only. Do not fill the center with artwork. NO text, letters, numerals, live values, logo, annotations, watermark, gamer bevels, shadows outside the sprite or generic glossy UI. Entire isolated component must fit in frame with transparent margin.",
+    "source_file": "fps-source.png",
+    "tool": "image_gen (built-in)",
+    "reference_files": [
+      "hud_fps.png"
+    ]
+  },
+  {
+    "id": "armor",
+    "prompt": "Use case: style-transfer into production game HUD artwork. Transform this poster into ONE compact finished UI backplate, a front-on flat 2D paper ticket on genuine alpha transparency. Preserve its record-sleeve screen-print language: near-black ink, warm cream exposed stock, halftone, sparse deliberate scuffing, slight asymmetric torn corners, NO stone/metal/leather, no futuristic gamer bevels, no glossy dashboard, no perspective or cast shadow. Quiet interior for dynamic game text. No letters, numbers, words, brand, labels or watermark. Entire silhouette visible with transparent margin. A VERTICAL 1:3.4 narrow armor HUD paper strip. Cobalt blue thin outer edge, near-black inner print. Four equal vertically stacked EMPTY dark wells for existing helmet/chestplate/leggings/boots icons and live percentages; NO icons and NO row dividers across wells. Tiny cream print registration cross only at bottom edge, very restrained halftone down rightmost rim. Designed as a compact four-row equipment readout, not a full illustration.",
+    "source_file": "armor-source.png",
+    "tool": "image_gen (built-in)",
+    "reference_files": [
+      "hud_armor.png"
+    ]
+  },
+  {
+    "id": "potions",
+    "prompt": "Use case: style-transfer into production game HUD artwork. Transform this poster into ONE compact finished UI backplate, a front-on flat 2D paper ticket on genuine alpha transparency. Preserve its record-sleeve screen-print language: near-black ink, warm cream exposed stock, halftone, sparse deliberate scuffing, slight asymmetric torn corners, NO stone/metal/leather, no futuristic gamer bevels, no glossy dashboard, no perspective or cast shadow. Quiet interior for dynamic game text. No letters, numbers, words, brand, labels or watermark. Entire silhouette visible with transparent margin. A HORIZONTAL 4:1 potion effect row. Red-orange paper endcap leftmost 15% with a small cream pixel-art flask silhouette; 85% near-black empty continuous text field. Three tiny cream diagonal print slashes only at far right lower edge. Bold authentic pixel screen print, ample readable dark field.",
+    "source_file": "potions-source.png",
+    "tool": "image_gen (built-in)",
+    "reference_files": [
+      "hud_potions.png"
+    ]
+  },
+  {
+    "id": "coordinates",
+    "prompt": "Use case: style-transfer into production game HUD artwork. Transform this poster into ONE compact finished UI backplate, a front-on flat 2D paper ticket on genuine alpha transparency. Preserve its record-sleeve screen-print language: near-black ink, warm cream exposed stock, halftone, sparse deliberate scuffing, slight asymmetric torn corners, NO stone/metal/leather, no futuristic gamer bevels, no glossy dashboard, no perspective or cast shadow. Quiet interior for dynamic game text. No letters, numbers, words, brand, labels or watermark. Entire silhouette visible with transparent margin. A HORIZONTAL 5:1 coordinates strip. Olive green paper tab at leftmost 13% with one tiny cream pixel map pin and topographic halftone motif, remainder continuous near-black blank text field. One fine cream registration tick at far right. Printed map folio personality, no labels or numerals.",
+    "source_file": "coordinates-source.png",
+    "tool": "image_gen (built-in)",
+    "reference_files": [
+      "hud_coordinates.png"
+    ]
+  },
+  {
+    "id": "ping",
+    "prompt": "Use case: style-transfer into production game HUD artwork. Transform this poster into ONE compact finished UI backplate, a front-on flat 2D paper ticket on genuine alpha transparency. Preserve its record-sleeve screen-print language: near-black ink, warm cream exposed stock, halftone, sparse deliberate scuffing, slight asymmetric torn corners, NO stone/metal/leather, no futuristic gamer bevels, no glossy dashboard, no perspective or cast shadow. Quiet interior for dynamic game text. No letters, numbers, words, brand, labels or watermark. Entire silhouette visible with transparent margin. A HORIZONTAL 4:1 latency ticket. Cobalt paper tab at leftmost 15% with tiny cream pixel signal arcs (three nested square-step arcs), remainder near-black empty field for dynamic latency text. A tiny three-bar cream calibration mark only at far right. No real words/numbers.",
+    "source_file": "ping-source.png",
+    "tool": "image_gen (built-in)",
+    "reference_files": [
+      "hud_ping.png"
+    ]
+  },
+  {
+    "id": "clock",
+    "prompt": "Use case: style-transfer into a production Minecraft HUD asset. Transform the attached screen-printed record cover into ONE compact horizontal 4:1 HUD paper ticket for the module specified below. Genuine alpha transparency outside, whole silhouette visible. Flat straight-on 2D printed paper, no perspective. Near-black quiet inner field, worn exposed warm cream stock, sparse authentic halftone and deliberate corner wear, bold cream pixel-art symbol only in LEFTMOST 15%, remaining 85% empty for live game values. Colored left endcap appropriate to the module. A very tiny bespoke print registration motif only at far right. No words, letters, numbers, values, logo, annotations, watermark, shiny bevels, stone, metal, leather, fantasy UI or generic dashboard. Retain this reference's beautiful physical ink-on-record-sleeve character while making a purpose-built compact component, not a miniature poster. CLOCK: mustard endcap, tiny cream blocky analog clock face with two hands; subtle single timing tick at right.",
+    "source_file": "clock-source.png",
+    "tool": "image_gen (built-in)",
+    "reference_files": [
+      "hud_fps.png"
+    ]
+  },
+  {
+    "id": "direction",
+    "prompt": "Use case: style-transfer into a production Minecraft HUD asset. Transform the attached screen-printed record cover into ONE compact horizontal 4:1 HUD paper ticket for the module specified below. Genuine alpha transparency outside, whole silhouette visible. Flat straight-on 2D printed paper, no perspective. Near-black quiet inner field, worn exposed warm cream stock, sparse authentic halftone and deliberate corner wear, bold cream pixel-art symbol only in LEFTMOST 15%, remaining 85% empty for live game values. Colored left endcap appropriate to the module. A very tiny bespoke print registration motif only at far right. No words, letters, numbers, values, logo, annotations, watermark, shiny bevels, stone, metal, leather, fantasy UI or generic dashboard. Retain this reference's beautiful physical ink-on-record-sleeve character while making a purpose-built compact component, not a miniature poster. DIRECTION: cream endcap, tiny near-black pixel compass rose; far right one short cobalt north tick. Dark field remains empty, the game will render compass directions.",
+    "source_file": "direction-source.png",
+    "tool": "image_gen (built-in)",
+    "reference_files": [
+      "hud_fps.png"
+    ]
+  },
+  {
+    "id": "items",
+    "prompt": "Use case: style-transfer into a production Minecraft HUD asset. Transform the attached screen-printed record cover into ONE compact horizontal 4:1 HUD paper ticket for the module specified below. Genuine alpha transparency outside, whole silhouette visible. Flat straight-on 2D printed paper, no perspective. Near-black quiet inner field, worn exposed warm cream stock, sparse authentic halftone and deliberate corner wear, bold cream pixel-art symbol only in LEFTMOST 15%, remaining 85% empty for live game values. Colored left endcap appropriate to the module. A very tiny bespoke print registration motif only at far right. No words, letters, numbers, values, logo, annotations, watermark, shiny bevels, stone, metal, leather, fantasy UI or generic dashboard. Retain this reference's beautiful physical ink-on-record-sleeve character while making a purpose-built compact component, not a miniature poster. ITEMS: cobalt endcap, small cream pixel stacked cube/inventory parcel; tiny checker at far right.",
+    "source_file": "items-source.png",
+    "tool": "image_gen (built-in)",
+    "reference_files": [
+      "hud_fps.png"
+    ]
+  },
+  {
+    "id": "resources",
+    "prompt": "Use case: style-transfer into a production Minecraft HUD asset. Transform the attached screen-printed record cover into ONE compact horizontal 4:1 HUD paper ticket for the module specified below. Genuine alpha transparency outside, whole silhouette visible. Flat straight-on 2D printed paper, no perspective. Near-black quiet inner field, worn exposed warm cream stock, sparse authentic halftone and deliberate corner wear, bold cream pixel-art symbol only in LEFTMOST 15%, remaining 85% empty for live game values. Colored left endcap appropriate to the module. A very tiny bespoke print registration motif only at far right. No words, letters, numbers, values, logo, annotations, watermark, shiny bevels, stone, metal, leather, fantasy UI or generic dashboard. Retain this reference's beautiful physical ink-on-record-sleeve character while making a purpose-built compact component, not a miniature poster. RESOURCES: olive endcap, two tiny cream pixel ingots stacked diagonally; small mustard three-square print mark at right.",
+    "source_file": "resources-source.png",
+    "tool": "image_gen (built-in)",
+    "reference_files": [
+      "hud_fps.png"
+    ]
+  },
+  {
+    "id": "saturation",
+    "prompt": "Use case: style-transfer into finished Minecraft HUD sprite artwork. Transform this record-cover print into ONE purpose-built HUD component on real alpha transparency, front-on flat 2D. Near-black quiet field for live values, exposed warm cream paper edges, pixel-art screen print, sparse halftone, tasteful irregular corner wear. Physical record sleeve stock, not medieval parchment, stone, leather, metal or shiny beveled UI. No text, letters, numerals, logos, labels, values or watermark. No perspective, no cast shadow. Entire object visible. Adapt the silhouette and small illustrated accent to its function, keeping at least 75% uninterrupted dark interior for runtime content. Food saturation: horizontal 4:1 nutrition ticket with mustard left cap and tiny cream pixel wheat/food pip; subtle narrow empty meter well along the lower inner edge. Very readable dark center.",
+    "source_file": "saturation-source.png",
+    "tool": "image_gen (built-in)",
+    "reference_files": [
+      "hud_fps.png"
+    ]
+  },
+  {
+    "id": "held",
+    "prompt": "Use case: style-transfer into finished Minecraft HUD sprite artwork. Transform this record-cover print into ONE purpose-built HUD component on real alpha transparency, front-on flat 2D. Near-black quiet field for live values, exposed warm cream paper edges, pixel-art screen print, sparse halftone, tasteful irregular corner wear. Physical record sleeve stock, not medieval parchment, stone, leather, metal or shiny beveled UI. No text, letters, numerals, logos, labels, values or watermark. No perspective, no cast shadow. Entire object visible. Adapt the silhouette and small illustrated accent to its function, keeping at least 75% uninterrupted dark interior for runtime content. Held item: horizontal 3:1 equipment label with cobalt edge, leftmost 18% an EMPTY square cream-edged inventory socket for the actual game item, adjacent large dark text field and thin empty durability trough underneath. No illustrated item inside socket.",
+    "source_file": "held-source.png",
+    "tool": "image_gen (built-in)",
+    "reference_files": [
+      "hud_fps.png"
+    ]
+  },
+  {
+    "id": "server",
+    "prompt": "Use case: style-transfer into finished Minecraft HUD sprite artwork. Transform this record-cover print into ONE purpose-built HUD component on real alpha transparency, front-on flat 2D. Near-black quiet field for live values, exposed warm cream paper edges, pixel-art screen print, sparse halftone, tasteful irregular corner wear. Physical record sleeve stock, not medieval parchment, stone, leather, metal or shiny beveled UI. No text, letters, numerals, logos, labels, values or watermark. No perspective, no cast shadow. Entire object visible. Adapt the silhouette and small illustrated accent to its function, keeping at least 75% uninterrupted dark interior for runtime content. Server address: a long 5:1 olive-edged catalogue address slip with tiny cream pixel connected-nodes glyph at left and one thin printed vertical routing line; rest empty black ink field.",
+    "source_file": "server-source.png",
+    "tool": "image_gen (built-in)",
+    "reference_files": [
+      "hud_fps.png"
+    ]
+  },
+  {
+    "id": "pack",
+    "prompt": "Use case: style-transfer into finished Minecraft HUD sprite artwork. Transform this record-cover print into ONE purpose-built HUD component on real alpha transparency, front-on flat 2D. Near-black quiet field for live values, exposed warm cream paper edges, pixel-art screen print, sparse halftone, tasteful irregular corner wear. Physical record sleeve stock, not medieval parchment, stone, leather, metal or shiny beveled UI. No text, letters, numerals, logos, labels, values or watermark. No perspective, no cast shadow. Entire object visible. Adapt the silhouette and small illustrated accent to its function, keeping at least 75% uninterrupted dark interior for runtime content. Resource pack: horizontal 4:1 cream-stock catalogue label with black printed interior; left tiny pixel stacked record sleeves partly exposed at an angle, small cobalt corner tab. Quiet dark center.",
+    "source_file": "pack-source.png",
+    "tool": "image_gen (built-in)",
+    "reference_files": [
+      "hud_fps.png"
+    ]
+  },
+  {
+    "id": "memory",
+    "prompt": "Use case: style-transfer into finished Minecraft HUD sprite artwork. Transform this record-cover print into ONE purpose-built HUD component on real alpha transparency, front-on flat 2D. Near-black quiet field for live values, exposed warm cream paper edges, pixel-art screen print, sparse halftone, tasteful irregular corner wear. Physical record sleeve stock, not medieval parchment, stone, leather, metal or shiny beveled UI. No text, letters, numerals, logos, labels, values or watermark. No perspective, no cast shadow. Entire object visible. Adapt the silhouette and small illustrated accent to its function, keeping at least 75% uninterrupted dark interior for runtime content. Memory usage: horizontal 4:1 ink ticket with tiny cream pixel RAM-chip at left, red-orange registration edge, empty thin meter trough along bottom. Clear dark middle.",
+    "source_file": "memory-source.png",
+    "tool": "image_gen (built-in)",
+    "reference_files": [
+      "hud_fps.png"
+    ]
+  },
+  {
+    "id": "day",
+    "prompt": "Use case: style-transfer into finished Minecraft HUD sprite artwork. Transform this record-cover print into ONE purpose-built HUD component on real alpha transparency, front-on flat 2D. Near-black quiet field for live values, exposed warm cream paper edges, pixel-art screen print, sparse halftone, tasteful irregular corner wear. Physical record sleeve stock, not medieval parchment, stone, leather, metal or shiny beveled UI. No text, letters, numerals, logos, labels, values or watermark. No perspective, no cast shadow. Entire object visible. Adapt the silhouette and small illustrated accent to its function, keeping at least 75% uninterrupted dark interior for runtime content. Day counter: a 3:1 small cream-stock calendar ticket with near-black interior, tiny mustard square sun at left, a distinctive little torn/perforated top edge suggesting a tear-off day slip. Empty dark number area.",
+    "source_file": "day-source.png",
+    "tool": "image_gen (built-in)",
+    "reference_files": [
+      "hud_fps.png"
+    ]
+  },
+  {
+    "id": "combo",
+    "prompt": "Use case: style-transfer into finished Minecraft HUD sprite artwork. Transform this record-cover print into ONE purpose-built HUD component on real alpha transparency, front-on flat 2D. Near-black quiet field for live values, exposed warm cream paper edges, pixel-art screen print, sparse halftone, tasteful irregular corner wear. Physical record sleeve stock, not medieval parchment, stone, leather, metal or shiny beveled UI. No text, letters, numerals, logos, labels, values or watermark. No perspective, no cast shadow. Entire object visible. Adapt the silhouette and small illustrated accent to its function, keeping at least 75% uninterrupted dark interior for runtime content. Combo counter: a compact 2:1 die-cut cream and red-orange screen-printed score badge with slightly angled cut corners (overall flat/front-on), tiny three stepped pixel impact rays confined to left edge, large dark blank number field. Bold strong silhouette, not a generic pill.",
+    "source_file": "combo-source.png",
+    "tool": "image_gen (built-in)",
+    "reference_files": [
+      "hud_fps.png"
+    ]
+  },
+  {
+    "id": "bridge",
+    "prompt": "Use case: style-transfer into finished Minecraft HUD sprite artwork. Transform this record-cover print into ONE purpose-built HUD component on real alpha transparency, front-on flat 2D. Near-black quiet field for live values, exposed warm cream paper edges, pixel-art screen print, sparse halftone, tasteful irregular corner wear. Physical record sleeve stock, not medieval parchment, stone, leather, metal or shiny beveled UI. No text, letters, numerals, logos, labels, values or watermark. No perspective, no cast shadow. Entire object visible. Adapt the silhouette and small illustrated accent to its function, keeping at least 75% uninterrupted dark interior for runtime content. Bridge training graph: a horizontal 3:1 cobalt-edged paper graph card with near-black empty rectangular chart field occupying 80%; leftmost 15% a tiny cream pixel three-step bridge spanning a gap. A few cream calibration ticks only along bottom border, no chart drawn.",
+    "source_file": "bridge-source.png",
+    "tool": "image_gen (built-in)",
+    "reference_files": [
+      "hud_fps.png"
+    ]
+  },
+  {
+    "id": "lyrics",
+    "prompt": "Use case: style-transfer into finished Minecraft HUD sprite artwork. Transform this record-cover print into ONE purpose-built HUD component on real alpha transparency, front-on flat 2D. Near-black quiet field for live values, exposed warm cream paper edges, pixel-art screen print, sparse halftone, tasteful irregular corner wear. Physical record sleeve stock, not medieval parchment, stone, leather, metal or shiny beveled UI. No text, letters, numerals, logos, labels, values or watermark. No perspective, no cast shadow. Entire object visible. Adapt the silhouette and small illustrated accent to its function, keeping at least 75% uninterrupted dark interior for runtime content. Lyrics album card: compact 2:1 miniature open record sleeve backing, near-black printed cardstock, cream worn edges and one cobalt folded tab. Left quarter EMPTY square socket for live album art; right three quarters a calm dark field for live track/artist text and tiny lower rhythm indicator area. No actual record illustration, no song text.",
+    "source_file": "lyrics-source.png",
+    "tool": "image_gen (built-in)",
+    "reference_files": [
+      "hud_fps.png"
+    ]
+  },
+  {
+    "id": "shell",
+    "prompt": "Use case: style-transfer into a production UI sprite atlas. Transform this screen-printed FPS album cover into FOUR completely blank large control/panel surfaces arranged in a precise 2x2 sprite grid on genuine transparent alpha. Each cell has one near-square paper panel fully inside it with a generous transparent gutter, no overlap. Top-left: near-black printed record-jacket stock with fine warm cream exposed paper edges. Top-right: warm cream uncoated paper with near-black thin printed edge. Bottom-left: cobalt blue inked record stock with cream worn paper edges. Bottom-right: mustard printed stock with near-black thin edge. All four are from one carefully designed record-cover family, straight-on flat 2D, no perspective. Very restrained irregular edge nicks and corner dog-ears, small subtle halftone fades at ONE outer corner only. Broad centers must be absolutely EMPTY calm fields suitable for UI text and controls. Grain is fine paper fibers and slightly dry screen-print ink, NOT crumpled leather, cobblestone, marble, dirt or elaborate fantasy parchment. NO letters, numbers, icons, logos, buttons, patterns across the center, checker strips, circular dots at corners, screws, rivets, holes, metal, leather, beveled plastic or shadows outside the paper. High resolution crisp edge art and subtle quiet interior. This atlas is for full-size game settings/launcher panels, not a promotional image.",
+    "source_file": "shell-source.png",
+    "tool": "image_gen (built-in)",
+    "reference_files": [
+      "hud_fps.png"
+    ]
+  },
+  {
+    "id": "launcher-play",
+    "prompt": "Use case: style-transfer. Transform this ARMOR sleeve into a finished PLAY record sleeve for the Bob Client Minecraft 1.8.9 launcher. Preserve the exact family: cobalt blue, warm cream and near-black screen-print ink; huge condensed italic typography; crisp halftoned pixel illustration; deliberately worn uncoated paper edges. Upright flat 720:1040 aspect, real alpha outside paper, edge-to-edge cover, no tilt or perspective, no background or cast shadow. Text only: small masthead 'BOB CLIENT' with a thin cream rule, enormous cream condensed italic title 'PLAY', tiny upper-right '1.8.9'. Beneath the title, a bespoke bold cream/black blocky pixel-art floating grass island with a stepped stone bridge leading toward a small square gateway, rendered as striking graphic screen-print art with halftone shadows, NOT a screenshot. A few restrained diagonal speed lines and a tiny checker corner echo the other covers. Clear masterful composition, tactile but controlled wear, no extra labels, numbers, slogans or watermark. Not medieval stone UI, not glossy 3D render, not generic cyberpunk. The album art is the launcher hero and must look fully authored like the reference sleeve.",
+    "source_file": "launcher-play-source.png",
+    "tool": "image_gen (built-in)",
+    "reference_files": [
+      "hud_armor.png"
+    ]
+  },
+  {
+    "id": "launcher-design",
+    "prompt": "Use case: precise-object-edit, high-fidelity launcher redesign. Completely replace the FAILED launcher in image 1. Image 2 provides the approved physical album-cover aesthetic. Produce one beautiful finished 16:9 desktop game launcher mockup, 1671x941 composition. This is an art-directed record-library home, not a skin applied to the failed giant card layout. Near-black quiet ink background, generous disciplined whitespace. Small crisp BOB CLIENT / 1.8.9 wordmark top-left, quiet Sign in text top-right, fine cream editorial rule below header. Left 55%: three actual finished record sleeves leaning together with subtle shallow physical depth: large selected cobalt PLAY sleeve at front with giant cream condensed italic PLAY typography and halftoned cream pixel grass island/stepped bridge artwork; a mustard KEYSTROKES sleeve partly visible behind left, a red-orange POTIONS sleeve partly visible behind right. No blank squares. Covers occupy the left composition with breathing room, no surrounding box. Right 35%: bare typography directly on the ink background, NO giant framed panel. Small mono 'MINECRAFT JAVA', large confident cream condensed italic '1.8.9', selected server row 'SERVER   Hypixel' with discreet arrow. One clean warm-cream paper ticket button reading 'PLAY' with a black arrow, purposeful subtle torn edge, no giant ornate borders. Below it a quiet line 'Sign in for online play'. Two simple slim catalogue navigation rows '02  MODS  \u2192' and '03  SETTINGS  \u2192', thin printed rules, NOT textured chunky buttons. Bottom tiny Development build status. Use condensed editorial type matching album titles and small mono metadata; NO giant Minecraft bitmap text. Cobalt is reserved for selected state, cream text for hierarchy, print texture lives in the actual sleeves, no texture saturation everywhere. No fake metrics, badges, extra slogans, pins, rivets, gears, giant stone/leather panels, glow, glass, generic dashboard cards or busy background. Professional desktop UI, coherent spatial hierarchy, crisp readable controls, the approved sleeve art is the star.",
+    "source_file": "launcher-design-v2.png",
+    "tool": "image_gen (built-in)",
+    "reference_files": [
+      "codex-clipboard-a58b5516-6d91-471c-b13c-e283fd079f0a.png",
+      "01-armor-appearance.png"
+    ]
+  }
+]

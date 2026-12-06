@@ -934,7 +934,7 @@ fn card_controls(r: [f32; 4], value: bool) -> ([f32; 4], [f32; 4], [f32; 4]) {
     ([r[0], r[1], favorite[0], r[3]], favorite, action)
 }
 
-/// The module's illustration: the Cutstone kit's supplied art, never a
+/// The module's illustration: the poster kit's supplied art, never a
 /// drawing of it. HUD Theme shows the chosen theme's own keycap.
 fn module_art(entry: Entry, settings: &Settings) -> crate::art::Image {
     use crate::art::{Image, Module};

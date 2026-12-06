@@ -26,15 +26,15 @@ pub struct Screen {
     since: Option<std::time::Instant>,
 }
 
-/// Cutstone's charcoal ground (the launcher's), the lime accent, secondary
+/// poster UI's charcoal ground (the launcher's), the cobalt accent, secondary
 /// text and the progress track.
 const GROUND_TOP: u32 = 0xFF22_2322;
 const GROUND_BOTTOM: u32 = 0xFF17_1817;
-const GREEN: u32 = 0xFF7E_D957;
+const GREEN: u32 = 0xFF6C_86FF;
 const MUTED: u32 = 0xFFB4_B6B2;
 const TRACK: u32 = 0xFF10_1110;
 
-/// Where the connecting bar's lime segment sits, 0 to 1 along its track:
+/// Where the connecting bar's cobalt segment sits, 0 to 1 along its track:
 /// there and back every 2.5 seconds, eased at the ends.
 pub fn sweep(seconds: f32) -> f32 {
     let t = (seconds / 2.5).fract();
@@ -118,10 +118,10 @@ impl Screen {
             _ => String::new(),
         }
     }
-    /// The connecting and disconnected screens in Cutstone: the launcher's
-    /// charcoal ground and brand, a stone panel with the status (the server
-    /// being joined and a lime sweep, or why the connection ended), and
-    /// Cutstone buttons, Reconnect lit. Until the art is resident (a direct
+    /// The connecting and disconnected screens in poster UI: the launcher's
+    /// charcoal ground and brand, a ink panel with the status (the server
+    /// being joined and a cobalt sweep, or why the connection ended), and
+    /// poster UI buttons, Reconnect lit. Until the art is resident (a direct
     /// `--server` start), the vanilla look.
     pub fn draw(&self, canvas: &mut Canvas<'_>, mouse: (f32, f32), target: &str) {
         use crate::art::{Control, Image};
@@ -129,9 +129,9 @@ impl Screen {
             return;
         }
         let (w, h) = (canvas.layout.width, canvas.layout.height);
-        let cutstone = canvas.art_loaded(Image::Control(Control::Panel).place().0)
+        let poster_art = canvas.art_loaded(Image::Control(Control::Panel).place().0)
             && canvas.art_loaded(Image::Mark.place().0);
-        if cutstone {
+        if poster_art {
             canvas.gradient(0.0, 0.0, w, h, GROUND_TOP, GROUND_BOTTOM);
             canvas.art(Image::Mark, [8.0, 6.0, 32.0, 30.0], 1.0);
             let base = canvas.scale;
@@ -165,7 +165,7 @@ impl Screen {
         let x0 = ((w - panel_w) / 2.0).floor();
         let y0 = (top + ((bottom - top - panel_h) / 2.0).max(0.0)).floor();
         let mid = w / 2.0;
-        if cutstone {
+        if poster_art {
             canvas.art_frame(
                 Control::Panel,
                 [x0 - 6.0, y0 - 6.0, x0 + panel_w + 6.0, y0 + panel_h + 6.0],
@@ -196,7 +196,7 @@ impl Screen {
             let label = canvas.res.translate(key).to_owned();
             let enabled = action == Action::Quit || self.disconnected();
             let hover = self.action_at(canvas.layout, mouse) == Some(action);
-            if !cutstone {
+            if !poster_art {
                 button_widget(canvas, &label, rect, enabled, hover);
                 continue;
             }

@@ -254,9 +254,9 @@ pub struct Toggles {
     pub hit_color: u8,
     /// Glint Color: a `GLINT_COLORS` index for enchantment glint.
     pub glint_color: u8,
-    /// The HUD cards' skin: a `HUD_THEMES` index, Stone by default.
+    /// The HUD cards' skin: a `HUD_THEMES` index, Ink by default.
     pub hud_theme: u8,
-    /// Behind the launcher: 0 the still Cutstone artwork, 1 the live island
+    /// Behind the launcher: 0 the still poster artwork, 1 the live island
     /// with your character on it (the default).
     pub launcher_scene: u8,
     /// Block outline style (`outline::STYLES`); 0 is vanilla's.
@@ -517,7 +517,7 @@ pub const GLINT_COLORS: [(&str, u32); 7] = [
 
 /// HUD skins: the plain cards, then expansion 3's themes in `art::Theme`
 /// order.
-pub const HUD_THEMES: [&str; 4] = ["Classic", "Stone", "Obsidian", "Glass"];
+pub const HUD_THEMES: [&str; 4] = ["Minimal", "Ink", "Paper", "Clear"];
 
 /// Time Changer's choices: off (the server's), then a time of day in ticks.
 pub const TIMES: [(&str, i64); 5] = [

@@ -7,7 +7,7 @@ struct Screen {
 @group(0) @binding(1) var atlas: texture_2d_array<f32>;
 @group(0) @binding(2) var entity: texture_2d_array<f32>;
 @group(0) @binding(3) var pixels: sampler;
-// The Cutstone kit's artwork: premultiplied, mipmapped, trilinear.
+// The poster kit's artwork: premultiplied, mipmapped, trilinear.
 @group(0) @binding(4) var art: texture_2d_array<f32>;
 @group(0) @binding(5) var smooth_art: sampler;
 

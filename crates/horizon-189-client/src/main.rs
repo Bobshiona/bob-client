@@ -1956,7 +1956,7 @@ impl ApplicationHandler for App {
                     }
                 }
                 if let Some(renderer) = &mut self.renderer {
-                    // The connection screens stand on the Cutstone ground:
+                    // The connection screens stand on the poster ink ground:
                     // the island's meshes go until the launcher shows again
                     // (mipmapped leaf fringes otherwise show over the panel).
                     if self.connection.active()

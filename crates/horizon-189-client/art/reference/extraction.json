@@ -1,0 +1,85 @@
+{
+  "source": "01-armor-appearance.png",
+  "sha256": "5d1ed77980eac91bdae2f8e3d8f293c6841c337644397b861b30b19b488dc37c",
+  "method": "Original RGB with two-ink alpha matting against fitted local background",
+  "armor_sleeve_quad": [
+    [
+      372,
+      184
+    ],
+    [
+      733,
+      186
+    ],
+    [
+      722,
+      706
+    ],
+    [
+      366,
+      700
+    ]
+  ],
+  "armor_icons": [
+    {
+      "source_rect": [
+        16,
+        12,
+        48,
+        41
+      ],
+      "atlas_rect": [
+        0,
+        896,
+        32,
+        29
+      ],
+      "file": "armor-0.png"
+    },
+    {
+      "source_rect": [
+        12,
+        44,
+        51,
+        79
+      ],
+      "atlas_rect": [
+        48,
+        896,
+        39,
+        35
+      ],
+      "file": "armor-1.png"
+    },
+    {
+      "source_rect": [
+        16,
+        78,
+        48,
+        111
+      ],
+      "atlas_rect": [
+        96,
+        896,
+        32,
+        33
+      ],
+      "file": "armor-2.png"
+    },
+    {
+      "source_rect": [
+        12,
+        111,
+        51,
+        141
+      ],
+      "atlas_rect": [
+        144,
+        896,
+        39,
+        30
+      ],
+      "file": "armor-3.png"
+    }
+  ]
+}

@@ -49,6 +49,6 @@ module = client / 'src/menu/poster'
     f'pub(super) const {name}: [u32; 4] = {rect};\n' for name, rect in sorted(rects.items())))
 (module / 'finished.rs').write_text('//! Original finished poster PNGs; no template compositing.\nuse crate::menu::Entry;\n'
     'pub(super) fn finished(entry: Entry) -> Option<&\'static [u8]> {\n    Some(match entry.id() {\n' + ''.join(
-        f'        "{p.stem}" => include_bytes!("../../../art/posters/{p.name}"),\n' for p in posters) + '        _ => return None,\n    })\n}\n')
+        f'        "{p.stem}" => include_bytes!("../../../art/{"reference" if p.stem == "hud_armor" else "posters"}/{p.name}"),\n' for p in posters) + '        _ => return None,\n    })\n}\n')
 (out / 'poster-manifest.json').write_text(json.dumps(manifest, indent=2) + '\n')
 print(f'Packed {len(posters)} original PNGs, {len(rects)} lossless control slices, parchment and cover')

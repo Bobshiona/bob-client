@@ -1,5 +1,5 @@
 //! The Bob Client look, shared by the launcher, the mod menu and the HUD:
-//! graphite surfaces with hairline edges and square corners, one ember
+//! ink surfaces with cream lettering, one cobalt
 //! accent kept for the single most important thing on a screen, and corner
 //! brackets, like a hitbox's, marking whatever is selected.
 use crate::ui::Canvas;
@@ -12,10 +12,10 @@ pub const CARD: u32 = 0xFF2A_2B25;
 pub const HOVER: u32 = 0xFF33_342C;
 /// Hairline edges and dividers.
 pub const EDGE: u32 = 0xFF45_463B;
-pub const TEXT: u32 = 0xFFF4_E9D6;
+pub const TEXT: u32 = 0xFFF1_E2C0;
 pub const MUTED: u32 = 0xFFB8_B2A5;
-/// Ember: the one accent.
-pub const ACCENT: u32 = 0xFFDD_743D;
+/// Cobalt: the one accent.
+pub const ACCENT: u32 = 0xFF26_45D9;
 /// HUD cards: graphite at 66% so the world reads through without blur.
 pub const HUD: u32 = 0xA817_1816;
 /// A pressed key on the HUD.
@@ -77,8 +77,8 @@ mod tests {
 
     #[test]
     fn fade_scales_only_the_alpha() {
-        assert_eq!(fade(ACCENT, 0.5), 0x80DD_743D);
+        assert_eq!(fade(ACCENT, 0.5), 0x8026_45D9);
         assert_eq!(fade(HUD, 1.0), HUD);
-        assert_eq!(fade(TEXT, 0.0), 0x00F4_E9D6);
+        assert_eq!(fade(TEXT, 0.0), 0x00F1_E2C0);
     }
 }

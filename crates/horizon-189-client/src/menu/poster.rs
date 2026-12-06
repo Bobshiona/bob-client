@@ -42,11 +42,10 @@ fn controls(rect: [u32; 4]) -> Image {
 }
 
 /// Texel rectangles in the chrome layer (see `pack_poster_ui.py`).
-const BAR: [u32; 4] = [22, 20, 212, 56];
-const WORDMARK: [u32; 4] = [318, 37, 130, 20];
+const WORDMARK: [u32; 4] = [208, 896, 260, 40];
 const STRIP: [u32; 4] = [22, 313, 212, 46];
-const SEARCH: [u32; 4] = [402, 827, 10, 11];
-const CLOSE: [u32; 4] = [421, 828, 9, 9];
+const SEARCH: [u32; 4] = [480, 896, 30, 30];
+const CLOSE: [u32; 4] = [528, 896, 24, 24];
 const MONITOR: [u32; 4] = [455, 827, 12, 10];
 const RESET: [u32; 4] = [476, 827, 9, 10];
 const CHEVRON: [u32; 4] = [494, 830, 10, 6];
@@ -55,15 +54,15 @@ const RIGHT: [u32; 4] = [533, 828, 6, 9];
 const PLUS: [u32; 4] = [551, 827, 10, 10];
 
 /// The mockup's pieces, in its pixels.
-const BAR_M: [f32; 4] = [313.0, 79.0, 1355.0, 136.0];
-const WORDMARK_M: [f32; 4] = [343.0, 89.0, 603.0, 129.0];
-const VERSION_X: f32 = 618.0;
+const BAR_M: [f32; 4] = [313.0, 73.0, 1355.0, 143.0];
+const WORDMARK_M: [f32; 4] = [337.0, 91.0, 561.0, 125.0];
+const VERSION_X: f32 = 575.0;
 const TABS_M: [[f32; 4]; 3] = [
-    [786.0, 91.0, 878.0, 125.0],
-    [896.0, 91.0, 986.0, 125.0],
-    [1005.0, 91.0, 1150.0, 125.0],
+    [701.0, 90.0, 789.0, 126.0],
+    [816.0, 90.0, 904.0, 126.0],
+    [930.0, 90.0, 1123.0, 126.0],
 ];
-const DIVIDER_M: [f32; 4] = [1189.0, 92.0, 1191.0, 124.0];
+const DIVIDER_M: [f32; 4] = [1280.0, 92.0, 1281.0, 124.0];
 const SEARCH_M: [f32; 4] = [1229.0, 93.0, 1259.0, 123.0];
 const CLOSE_M: [f32; 4] = [1302.0, 96.0, 1326.0, 120.0];
 /// The tray's art and its lip (`tray_spec.json`'s trapezoid fitted to the
@@ -224,6 +223,9 @@ use finished::finished;
 
 /// Sheet 8's control icons in white, to tint (only the icon row, y 827+).
 fn white(r: [u32; 4]) -> Image {
+    if r[1] == 896 {
+        return chrome(r);
+    }
     Image::Poster(LIP, [r[0] * 2 - 768, r[1] * 2 - 1280, r[2] * 2, r[3] * 2])
 }
 
@@ -970,7 +972,7 @@ pub(super) fn draw(menu: &Menu, canvas: &mut Canvas<'_>, settings: &Settings, mo
                 let src = if on { TOPBAR_PILL_ON } else { TOPBAR_PILL_OFF };
                 nine(canvas, CONTROLS, src, 16, *r, m.s(10.0), e);
             }
-            let ink = if on { INK } else { CREAM };
+            let ink = if on { BLUE } else { INK };
             let label = mode.title().to_uppercase();
             let mid = (r[1] + r[3]) / 2.0;
             spaced(
@@ -986,11 +988,11 @@ pub(super) fn draw(menu: &Menu, canvas: &mut Canvas<'_>, settings: &Settings, mo
         }
     }
     // The top bar last, over everything.
-    nine(canvas, CHROME, BAR, 14, s.bar, m.s(14.0), e);
+    canvas.art(Image::Stock(crate::art::generated::TOPBAR), s.bar, e);
     canvas.art(chrome(WORDMARK), s.logo, e);
     let b = s.bar;
     let bar_mid = (b[1] + b[3]) / 2.0;
-    let version = m.mono(16.0);
+    let version = m.mono(12.0);
     spaced(
         canvas,
         "/ 1.8.9",
@@ -1004,16 +1006,22 @@ pub(super) fn draw(menu: &Menu, canvas: &mut Canvas<'_>, settings: &Settings, mo
     let tab = |c: Category| s.tabs.iter().find(|(x, _)| *x == c).map(|(_, r)| *r);
     let label_size = m.mono(18.0);
     if menu.query.is_empty() {
-        for (_, r) in &s.tabs {
-            let o = if hover(*r) { 1.0 } else { 0.85 };
-            nine(canvas, CONTROLS, TOPBAR_PILL_OFF, 16, *r, m.s(10.0), e * o);
-        }
-        // The cream pill slides from the last tab to this one.
+        // A printed registration strip slides beneath the selected catalogue
+        // index. The generated cream stock stays continuous, without app pills.
         if let Some(to) = tab(menu.category) {
             let from = tab(menu.tab_from).unwrap_or(to);
             let t = ease(menu.tab_t);
             let r: [f32; 4] = std::array::from_fn(|i| from[i] + (to[i] - from[i]) * t);
-            nine(canvas, CONTROLS, TOPBAR_PILL_ON, 16, r, m.s(10.0), e);
+            canvas.art(
+                Image::Stock(crate::art::generated::KEYS[15]),
+                [
+                    r[0] + m.s(10.0),
+                    r[3] - m.s(3.0),
+                    r[2] - m.s(10.0),
+                    r[3] + m.s(1.0),
+                ],
+                e,
+            );
         }
         for (category, r) in &s.tabs {
             let label = TABS
@@ -1021,7 +1029,7 @@ pub(super) fn draw(menu: &Menu, canvas: &mut Canvas<'_>, settings: &Settings, mo
                 .find(|(c, _)| c == category)
                 .map_or("", |(_, l)| l);
             let on = *category == menu.category && menu.tab_t > 0.5;
-            let ink = if on { INK } else { CREAM };
+            let ink = if on { BLUE } else { INK };
             let track = m.s(1.0);
             let w = spaced_width(canvas, label, label_size, Weight::Mono, track);
             let mid = (r[1] + r[3]) / 2.0;
@@ -1038,7 +1046,7 @@ pub(super) fn draw(menu: &Menu, canvas: &mut Canvas<'_>, settings: &Settings, mo
         }
     } else if let (Some(first), Some(last)) = (s.tabs.first(), s.tabs.last()) {
         let r = [first.1[0], first.1[1], last.1[2], first.1[3]];
-        nine(canvas, CONTROLS, TOPBAR_PILL_ON, 16, r, m.s(10.0), e);
+
         let text = format!("SEARCH  {}|", menu.query.to_uppercase());
         let mid = (r[1] + r[3]) / 2.0;
         spaced(

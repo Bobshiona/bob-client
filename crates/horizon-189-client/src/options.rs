@@ -187,7 +187,7 @@ pub const HELP: &str = "Horizon 1.8.9\n\
     --smoke-menu-tab N            Open the Bob mod menu on tab N (0 All to 6 Perf, 7 Gameplay)\n\
     --smoke-menu-focus N          With the Bob mod menu, the Nth poster in front\n\
     --smoke-hud-looks             FPS, Ping and CPS cards in sample Appearance settings\n\
-    --smoke-hud-theme N           The HUD theme (0 Classic, 1 Stone, 2 Obsidian, 3 Glass)\n\
+    --smoke-hud-theme N           The HUD theme (0 Minimal, 1 Ink, 2 Paper, 3 Clear)\n\
     --smoke-settings              With --smoke-frames, open the settings screen\n\
     --smoke-stats                 With --smoke-frames, open Statistics and request them\n\
     --smoke-pitch DEGREES         With --smoke-frames, look down (or up, negative) once in the world\n\

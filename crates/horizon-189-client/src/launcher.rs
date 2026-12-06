@@ -90,7 +90,7 @@ impl Page {
         }
     }
 
-    /// The page's Cutstone icon on the rail.
+    /// The page's poster icon on the rail.
     fn icon(self) -> crate::art::Image {
         use crate::art::{Image, Launcher as Icon};
         match self {
@@ -347,13 +347,11 @@ enum Target {
     SignOut,
 }
 
-/// Home, after the Cutstone kit's standalone-launcher mockup: the hero
-/// illustration on the left, a stone panel with the account's state, Launch,
+/// Home, sharing the poster menu's artwork and control surfaces: the hero
+/// illustration on the left, an ink panel with the account's state, Launch,
 /// the server, the update line and Mods and Settings on the right.
 struct Home {
     hero: [f32; 4],
-    panel: [f32; 4],
-    status: [f32; 4],
     launch: [f32; 4],
     server: [f32; 4],
     update: [f32; 4],
@@ -366,55 +364,23 @@ struct Home {
 }
 
 fn home_layout(view: View) -> Home {
-    let (w, h) = (view.width, view.height);
-    let gear = [w - LEFT - 26.0, 12.0, w - LEFT, 38.0];
-    let account = [gear[0] - 6.0 - 132.0, 12.0, gear[0] - 6.0, 38.0];
-    let sign_out = [account[0], 40.0, account[2], 60.0];
-    let top = 48.0;
-    let panel_w = (w * 0.5).clamp(236.0, 380.0).round();
-    let panel = [w - LEFT - panel_w, top, w - LEFT, h - 12.0];
-    // The hero: as big a square as the left side holds, centred there.
-    let room = [LEFT, top - 6.0, panel[0] - 10.0, h - 8.0];
-    let side = (room[2] - room[0]).min(room[3] - room[1]).floor();
-    let hx = (room[0] + (room[2] - room[0] - side) / 2.0).round();
-    let hy = (room[1] + (room[3] - room[1] - side) / 2.0).round();
-    let hero = [hx, hy, hx + side, hy + side];
-    // The panel's column, centred vertically: status, Launch, server,
-    // update, then Mods and Settings.
-    let (x0, x1) = (panel[0] + 22.0, panel[2] - 22.0);
-    let content = 34.0 + 12.0 + 40.0 + 10.0 + 18.0 + 6.0 + 10.0 + 12.0 + 22.0;
-    let mut y = (panel[1] + (panel[3] - panel[1] - content) / 2.0).round();
-    let status = [x0, y, x1, y + 34.0];
-    y += 34.0 + 12.0;
-    let launch = [x0, y, x1, y + 40.0];
-    y += 40.0 + 10.0;
-    let mid = ((x0 + x1) / 2.0).round();
-    let server = [mid - 70.0, y, mid + 70.0, y + 18.0];
-    y += 18.0 + 6.0;
-    let update = [x0, y, x1, y + 10.0];
-    y += 10.0 + 12.0;
-    let half = ((x1 - x0 - 8.0) / 2.0).floor();
-    let mods = [x0, y, x0 + half, y + 22.0];
-    let settings = [x1 - half, y, x1, y + 22.0];
-    let copy = [
-        status[2] - 58.0,
-        status[1] + 12.0,
-        status[2],
-        status[1] + 30.0,
-    ];
+    let k = (view.width / 1671.0).min(view.height / 941.0);
+    let (ox, oy) = (
+        (view.width - 1671.0 * k) / 2.0,
+        (view.height - 941.0 * k) / 2.0,
+    );
+    let r = |[x0, y0, x1, y1]: [f32; 4]| [ox + x0 * k, oy + y0 * k, ox + x1 * k, oy + y1 * k];
     Home {
-        hero,
-        panel,
-        status,
-        launch,
-        server,
-        update,
-        mods,
-        settings,
-        account,
-        gear,
-        copy,
-        sign_out,
+        hero: r([286.0, 193.0, 882.0, 864.0]),
+        launch: r([1130.0, 455.0, 1612.0, 584.0]),
+        server: r([1135.0, 355.0, 1611.0, 416.0]),
+        update: r([1135.0, 824.0, 1611.0, 862.0]),
+        mods: r([1135.0, 667.0, 1611.0, 728.0]),
+        settings: r([1135.0, 728.0, 1611.0, 788.0]),
+        account: r([1450.0, 24.0, 1611.0, 82.0]),
+        gear: r([1370.0, 35.0, 1410.0, 75.0]),
+        copy: r([1430.0, 595.0, 1611.0, 633.0]),
+        sign_out: r([1400.0, 104.0, 1611.0, 150.0]),
     }
 }
 
@@ -499,6 +465,7 @@ fn geometry(page: Page, view: View, servers: usize, first: usize) -> Vec<(Target
             (Target::Gear, home.gear),
             (Target::Copy, home.copy),
             (Target::Play, home.launch),
+            (Target::Play, home.hero),
             (Target::Nav(Page::Servers), home.server),
             (Target::Restart, home.update),
             (Target::Nav(Page::Mods), home.mods),
@@ -902,13 +869,13 @@ impl Launcher {
         let view = view(canvas.layout);
         canvas.scale = view.scale;
         let mouse = (mouse.0 / view.scale, mouse.1 / view.scale);
-        // Cutstone ground, unless the live island is the scene.
+        // Ink ground, unless the live island is the scene.
         let island = settings.toggles.launcher_scene != 0;
         if !island {
             canvas.gradient(0.0, 0.0, view.width, view.height, GROUND_TOP, GROUND_BOTTOM);
         }
         if self.page == Page::Home {
-            self.home_cutstone(canvas, view, skin, settings, update, mouse, island);
+            self.home_poster(canvas, view, skin, settings, update, mouse, island);
             self.notice_line(canvas, view);
             canvas.scale = 1.0;
             return;
@@ -916,7 +883,7 @@ impl Launcher {
         let targets = self.targets(view, settings);
         let rect = |target| targets.iter().find(|(t, _)| *t == target).map(|(_, r)| *r);
         let hover = |target| rect(target).is_some_and(|r| inside(r, mouse));
-        // Home's brand, and a rail of Cutstone cards: the page's icon,
+        // Home's brand, and a rail of poster cards: the page's icon,
         // its name and its number key.
         canvas.art(
             crate::art::Image::Mark,
@@ -1063,9 +1030,9 @@ impl Launcher {
         }
     }
 
-    /// Home in the Cutstone kit's style. Every value shown is live: the
-    /// signed-in account, the selected server and the updater's state.
-    fn home_cutstone(
+    /// The record-library home: authored sleeves, quiet editorial navigation,
+    /// and a single paper Play ticket. Values and click targets remain live.
+    fn home_poster(
         &self,
         canvas: &mut Canvas<'_>,
         view: View,
@@ -1075,213 +1042,241 @@ impl Launcher {
         mouse: (f32, f32),
         island: bool,
     ) {
-        use crate::art::{Control, Image, Launcher as Icon};
+        use crate::art::{Image, Skin, Slice, Theme};
+        use crate::sysfont::Weight;
+        const CREAM: u32 = 0xFFF2_E3C0;
+        const QUIET: u32 = 0xFFB9_AD94;
+        const INK: u32 = 0xFF1B_1B19;
         let home = home_layout(view);
-        let over = |r: [f32; 4]| inside(r, mouse);
-        // Brand: the supplied B mark and live text beside it.
-        canvas.art(Image::Mark, [LEFT - 2.0, 8.0, LEFT + 32.0, 42.0], 1.0);
-        mc(canvas, "BOB CLIENT", LEFT + 38.0, 14.0, 3.0, WHITE);
-        if !island {
-            canvas.art_fit(Image::Hero, home.hero, 1.0);
-        }
-        canvas.art_frame(Control::Panel, home.panel, 12.0, 1.0);
-        // Settings gear and the account chip.
-        let gear = if over(home.gear) {
-            Control::CardHover
-        } else {
-            Control::SecondaryNormal
+        let k = (view.width / 1671.0).min(view.height / 941.0);
+        let (ox, oy) = (
+            (view.width - 1671.0 * k) / 2.0,
+            (view.height - 941.0 * k) / 2.0,
+        );
+        let p = |[x, y]: [f32; 2]| [ox + x * k, oy + y * k];
+        let text = |c: &mut Canvas<'_>,
+                    value: &str,
+                    at: [f32; 2],
+                    size: f32,
+                    weight: Weight,
+                    color: u32| {
+            let [x, y] = p(at);
+            c.system_text(value, x, y, size * k, weight, color);
         };
-        canvas.art_frame(gear, home.gear, 5.0, 1.0);
-        canvas.art_fit(Image::Launcher(Icon::Settings), inset(home.gear, 3.0), 1.0);
-        let chip = if over(home.account) {
-            Control::CardHover
-        } else {
-            Control::SecondaryNormal
+        let rule = |c: &mut Canvas<'_>, y: f32| {
+            let [x0, y0] = p([1135.0, y]);
+            let [x1, _] = p([1611.0, y]);
+            c.rect(x0, y0, x1, y0 + k, 0x99F2_E3C0);
         };
-        canvas.art_frame(chip, home.account, 5.0, 1.0);
-        let a = home.account;
-        let account = self.account();
-        let label = match &account {
-            Account::SignedIn(session) => {
-                if let Some(layer) = skin(session.profile.uuid) {
-                    face(canvas, layer, a[0] + 6.0, a[1] + 5.0, 16.0);
-                } else {
-                    canvas.art_fit(
-                        Image::Launcher(Icon::Account),
-                        [a[0] + 4.0, a[1] + 3.0, a[0] + 24.0, a[3] - 3.0],
-                        1.0,
-                    );
-                }
-                format!("{} v", session.profile.username)
-            }
-            Account::SignedOut | Account::Failed(_) => {
-                canvas.art_fit(
-                    Image::Launcher(Icon::Account),
-                    [a[0] + 4.0, a[1] + 3.0, a[0] + 24.0, a[3] - 3.0],
-                    1.0,
-                );
-                "Sign in".to_owned()
-            }
-            Account::Checking => "Checking...".to_owned(),
-            Account::Waiting { .. } => "Waiting...".to_owned(),
-        };
-        let label = fit(canvas, &label, a[2] - a[0] - 34.0, 1.0);
-        mc(canvas, &label, a[0] + 28.0, a[1] + 9.0, 1.0, WHITE);
-        // The account's state.
-        let st = home.status;
-        let (title, line, color) = match &account {
-            Account::SignedIn(session) => {
-                if let Some(layer) = skin(session.profile.uuid) {
-                    face(canvas, layer, st[0], st[1], 32.0);
-                }
-                (
-                    "Ready to play".to_owned(),
-                    format!("Signed in as {}", session.profile.username),
-                    GREEN,
-                )
-            }
-            Account::SignedOut => {
-                canvas.art_fit(
-                    Image::Launcher(Icon::Account),
-                    [st[0], st[1], st[0] + 32.0, st[1] + 32.0],
-                    1.0,
-                );
-                (
-                    "Sign in to play".to_owned(),
-                    "Local servers work without it".to_owned(),
-                    WHITE,
-                )
-            }
-            Account::Checking => ("Checking your account...".to_owned(), String::new(), WHITE),
-            Account::Waiting { uri, code } => {
-                let site = uri
-                    .trim_start_matches("https://")
-                    .trim_start_matches("www.");
-                (format!("Enter {code}"), format!("at {site}"), WHITE)
-            }
-            Account::Failed(reason) => ("Sign-in problem".to_owned(), reason.clone(), YELLOW),
-        };
-        let text_x = st[0] + 40.0;
-        let room = if matches!(account, Account::Waiting { .. }) {
-            home.copy[0] - text_x - 4.0
-        } else {
-            st[2] - text_x
-        };
-        let title = fit(canvas, &title, room, 2.0);
-        mc(canvas, &title, text_x, st[1] + 3.0, 2.0, color);
-        let line = fit(canvas, &line, room, 1.0);
-        mc(canvas, &line, text_x, st[1] + 23.0, 1.0, MUTED);
-        if self.live(Target::Copy, update) {
-            canvas.art_frame(Control::SecondaryNormal, home.copy, 4.0, 1.0);
-            centred(
-                canvas,
-                "Copy code",
-                home.copy,
-                1.0,
-                if over(home.copy) { YELLOW } else { WHITE },
-            );
-        }
-        // Launch.
-        let l = home.launch;
-        let pressed = over(l);
-        canvas.art_frame(
-            if pressed {
-                Control::PrimaryPressed
+        let over = |r| inside(r, mouse);
+        canvas.rect(
+            0.0,
+            0.0,
+            view.width,
+            view.height,
+            if island { 0xED13_1313 } else { 0xFF13_1313 },
+        );
+        let [bx, by] = p([68.0, 29.0]);
+        canvas.art(Image::Mark, [bx, by, bx + 55.0 * k, by + 49.0 * k], 1.0);
+        text(
+            canvas,
+            "BOB CLIENT",
+            [174.0, 24.0],
+            52.0,
+            Weight::Display,
+            CREAM,
+        );
+        text(canvas, "/ 1.8.9", [398.0, 39.0], 24.0, Weight::Mono, CREAM);
+        let [rx, ry] = p([50.0, 97.0]);
+        let [rr, _] = p([1621.0, 97.0]);
+        canvas.rect(rx, ry, rr, ry + k, 0x99F2_E3C0);
+        // Real isolated covers, not a screenshot of a library or blank squares.
+        for (image, corners) in [
+            (
+                Image::LaunchSleeve(0),
+                [[94.0, 292.0], [337.0, 263.0], [300.0, 837.0], [31.0, 808.0]],
+            ),
+            (
+                Image::LaunchSleeve(1),
+                [
+                    [824.0, 280.0],
+                    [1043.0, 323.0],
+                    [1082.0, 806.0],
+                    [858.0, 827.0],
+                ],
+            ),
+            (
+                Image::Hero,
+                [
+                    [307.0, 193.0],
+                    [848.0, 224.0],
+                    [882.0, 848.0],
+                    [286.0, 863.0],
+                ],
+            ),
+        ] {
+            let lift = if image == Image::Hero && over(home.hero) {
+                2.0
             } else {
-                Control::PrimaryNormal
-            },
-            l,
-            8.0,
-            1.0,
+                0.0
+            };
+            canvas.art_corners(image, corners.map(|[x, y]| p([x, y - lift])), 1.0);
+        }
+        text(
+            canvas,
+            "MINECRAFT JAVA",
+            [1138.0, 160.0],
+            23.0,
+            Weight::Mono,
+            CREAM,
         );
-        let label = "Launch 1.8.9";
-        let w = mc_width(canvas, label, 2.0) + 28.0;
-        let x = ((l[0] + l[2] - w) / 2.0).round();
-        canvas.art_fit(
-            Image::Launcher(Icon::Launch),
-            [x, l[1] + 8.0, x + 24.0, l[1] + 32.0],
-            1.0,
+        text(
+            canvas,
+            "1.8.9",
+            [1138.0, 178.0],
+            166.0,
+            Weight::Display,
+            CREAM,
         );
-        mc(canvas, label, x + 30.0, l[1] + 13.0, 2.0, WHITE);
-        // The server Launch joins; it opens the list.
-        let sv = home.server;
-        let chip = if over(sv) {
-            Control::CardHover
-        } else {
-            Control::SecondaryNormal
-        };
-        canvas.art_frame(chip, sv, 4.0, 1.0);
-        canvas.art_fit(
-            Image::Launcher(Icon::Servers),
-            [sv[0] + 4.0, sv[1] + 2.0, sv[0] + 18.0, sv[3] - 2.0],
-            1.0,
-        );
-        let name = settings
+        rule(canvas, 355.0);
+        rule(canvas, 416.0);
+        text(canvas, "SERVER", [1147.0, 374.0], 22.0, Weight::Mono, QUIET);
+        let server = settings
             .servers
             .get(self.selected)
-            .map_or("Add a server".to_owned(), |(name, _)| name.clone());
-        let name = fit(canvas, &name, sv[2] - sv[0] - 28.0, 1.0);
-        mc(canvas, &name, sv[0] + 22.0, sv[1] + 5.0, 1.0, WHITE);
-        // The updater, as it is; Ready restarts into the update.
-        let ready = matches!(update, Status::Ready(_));
-        let text = if ready {
-            "Update installed - click to restart".to_owned()
-        } else {
-            update.label()
-        };
-        let text = fit(canvas, &text, home.update[2] - home.update[0], 1.0);
-        let up = matches!(update, Status::UpToDate);
-        let color = if ready && over(home.update) {
-            YELLOW
-        } else if up {
-            GREEN
-        } else {
-            MUTED
-        };
-        centred(canvas, &text, home.update, 1.0, color);
-        if matches!(
-            update,
-            Status::Checking | Status::Building(_) | Status::Ready(_)
-        ) {
-            let w = mc_width(canvas, &text, 1.0);
-            let x = ((home.update[0] + home.update[2] - w) / 2.0).round() - 14.0;
-            let y = home.update[1] - 1.0;
-            canvas.art_fit(
-                Image::Launcher(Icon::Updates),
-                [x, y, x + 12.0, y + 12.0],
-                1.0,
-            );
-        }
-        // Mods and Settings.
-        for (r, icon, label) in [
-            (home.mods, Icon::Mods, "Mods"),
-            (home.settings, Icon::Settings, "Settings"),
-        ] {
-            let control = if over(r) {
-                Control::CardHover
+            .map_or("Add a server", |(name, _)| name.as_str());
+        let font = 42.0 * k;
+        let width = canvas.system_width(server, font, Weight::Display);
+        let size = font.min(235.0 * k / width.max(1.0) * font);
+        let [sx, sy] = p([1300.0, 363.0]);
+        canvas.system_text(
+            server,
+            sx,
+            sy,
+            size,
+            Weight::Display,
+            if over(home.server) {
+                0xFF7B_94FF
             } else {
-                Control::SecondaryNormal
-            };
-            canvas.art_frame(control, r, 5.0, 1.0);
-            let w = mc_width(canvas, label, 1.0) + 20.0;
-            let x = ((r[0] + r[2] - w) / 2.0).round();
-            canvas.art_fit(
-                Image::Launcher(icon),
-                [x, r[1] + 3.0, x + 16.0, r[3] - 3.0],
+                CREAM
+            },
+        );
+        text(canvas, "→", [1576.0, 367.0], 31.0, Weight::Mono, CREAM);
+        let mut launch = home.launch;
+        if over(launch) {
+            launch[1] -= 2.0 * k;
+            launch[3] -= 2.0 * k;
+        }
+        canvas.art(Image::PlayTicket, launch, 1.0);
+        let account = self.account();
+        let account_label = match &account {
+            Account::SignedIn(session) => session.profile.username.as_str(),
+            Account::Checking => "Checking...",
+            Account::Waiting { .. } => "Signing in...",
+            _ => "Sign in",
+        };
+        if let Account::SignedIn(session) = &account
+            && let Some(layer) = skin(session.profile.uuid)
+        {
+            face(
+                canvas,
+                layer,
+                home.account[0] - 27.0 * k,
+                home.account[1] + 20.0 * k,
+                22.0 * k,
+            );
+        }
+        let account_size = 22.0 * k;
+        let account_width = canvas.system_width(account_label, account_size, Weight::Mono);
+        canvas.system_text(
+            account_label,
+            home.account[2] - account_width.min(home.account[2] - home.account[0]),
+            home.account[1] + 16.0 * k,
+            account_size
+                .min((home.account[2] - home.account[0]) / account_width.max(1.0) * account_size),
+            Weight::Mono,
+            if over(home.account) {
+                0xFF7B_94FF
+            } else {
+                CREAM
+            },
+        );
+        text(canvas, "···", [1374.0, 41.0], 25.0, Weight::Mono, QUIET);
+        let state = match &account {
+            Account::SignedIn(session) => format!("Signed in as {}", session.profile.username),
+            Account::SignedOut => "Sign in for online play".to_owned(),
+            Account::Checking => "Checking your account...".to_owned(),
+            Account::Waiting { code, .. } => format!("Enter {code}"),
+            Account::Failed(_) => "Sign-in problem — try again".to_owned(),
+        };
+        text(canvas, &state, [1147.0, 605.0], 21.0, Weight::Mono, QUIET);
+        if self.live(Target::Copy, update) {
+            text(
+                canvas,
+                "Copy code →",
+                [1435.0, 605.0],
+                18.0,
+                Weight::Mono,
+                0xFF7B_94FF,
+            );
+        }
+        let detail = match &account {
+            Account::Waiting { uri, .. } => Some(uri.trim_start_matches("https://").to_owned()),
+            Account::Failed(reason) => Some(reason.clone()),
+            _ => None,
+        };
+        if let Some(detail) = detail {
+            let font = 18.0 * k;
+            let width = canvas.system_width(&detail, font, Weight::Mono);
+            let [x, y] = p([1147.0, 638.0]);
+            canvas.system_text(
+                &detail,
+                x,
+                y,
+                font.min(450.0 * k / width.max(1.0) * font),
+                Weight::Mono,
+                QUIET,
+            );
+        }
+        rule(canvas, 667.0);
+        rule(canvas, 728.0);
+        rule(canvas, 788.0);
+        for (r, y, index, label) in [
+            (home.mods, 676.0, "02", "MODS"),
+            (home.settings, 737.0, "03", "SETTINGS"),
+        ] {
+            let color = if over(r) { 0xFF7B_94FF } else { CREAM };
+            text(canvas, index, [1147.0, y + 8.0], 24.0, Weight::Mono, QUIET);
+            text(canvas, label, [1215.0, y], 37.0, Weight::Display, color);
+            text(canvas, "→", [1576.0, y + 5.0], 30.0, Weight::Mono, color);
+        }
+        let label = update.label();
+        let size = 19.0 * k;
+        let width = canvas.system_width(&label, size, Weight::Mono);
+        let [ux, uy] = p([1147.0, 837.0]);
+        canvas.system_text(
+            &label,
+            ux,
+            uy,
+            size.min(450.0 * k / width.max(1.0) * size),
+            Weight::Mono,
+            QUIET,
+        );
+        if self.account_menu {
+            canvas.art_slice(
+                Slice::of(Theme::Paper, Skin::Plate),
+                home.sign_out,
+                0.3,
                 1.0,
             );
-            mc(canvas, label, x + 20.0, r[1] + 7.0, 1.0, WHITE);
-        }
-        // The account menu over everything else.
-        if self.account_menu {
-            let m = home.sign_out;
-            canvas.art_frame(Control::Panel, m, 4.0, 1.0);
-            centred(
-                canvas,
-                "Sign out",
-                m,
-                1.0,
-                if over(m) { YELLOW } else { WHITE },
+            let r = home.sign_out;
+            canvas.system_text(
+                "Sign out →",
+                r[0] + 12.0 * k,
+                r[1] + 9.0 * k,
+                22.0 * k,
+                Weight::Body,
+                INK,
             );
         }
     }
@@ -1442,7 +1437,7 @@ impl Launcher {
             }
         }
         if let Some(field) = rect(Target::Field) {
-            // The Cutstone input; lime-edged while it has focus.
+            // The poster input; cobalt-edged while it has focus.
             let control = if self.field.is_some() {
                 crate::art::Control::CardSelected
             } else {
@@ -1528,7 +1523,7 @@ const WHITE: u32 = 0xFFFF_FFFF;
 /// Chat colours: `§7`, `§8` and `§e`.
 const GRAY: u32 = 0xFFAA_AAAA;
 const DARK_GRAY: u32 = 0xFF55_5555;
-/// Secondary text on Cutstone's charcoal: grey that stays readable.
+/// Secondary text on poster ink: grey that stays readable.
 const MUTED_DARK: u32 = 0xFF80_8480;
 const YELLOW: u32 = 0xFFFF_FF55;
 
@@ -1563,8 +1558,8 @@ fn mc_width(canvas: &Canvas<'_>, text: &str, size: f32) -> f32 {
     canvas.res.width(text) as f32 * size
 }
 
-/// A Cutstone button with its label centred: lime when `lit` (a switch
-/// that's on, the main action), stone otherwise; lighter under the mouse.
+/// A poster button with its label centred: cobalt when `lit` (a switch
+/// that's on, the main action), ink otherwise; lighter under the mouse.
 fn button(canvas: &mut Canvas<'_>, r: [f32; 4], label: &str, hover: bool, lit: bool) {
     use crate::art::Control;
     let control = match (lit, hover) {
@@ -1582,7 +1577,7 @@ fn button_rect(r: [f32; 4]) -> [f32; 4] {
     [r[0], r[1] + 1.0, r[2], r[3] - 1.0]
 }
 
-/// The Cutstone stone panel round `r`, its frame just outside so content
+/// The poster stone panel round `r`, its frame just outside so content
 /// laid out for `r` clears the border.
 fn panel(canvas: &mut Canvas<'_>, r: [f32; 4]) {
     canvas.art_frame(crate::art::Control::Panel, inset(r, -6.0), 10.0, 1.0);
@@ -1623,10 +1618,10 @@ fn wrap(canvas: &Canvas<'_>, text: &str, width: f32) -> Vec<String> {
     lines
 }
 
-/// The Cutstone ground behind the launcher: charcoal, darker at the foot.
+/// The Ink ground behind the launcher: charcoal, darker at the foot.
 const GROUND_TOP: u32 = 0xFF22_2322;
 const GROUND_BOTTOM: u32 = 0xFF17_1817;
-const GREEN: u32 = 0xFF7E_D957;
+const GREEN: u32 = 0xFF6C_86FF;
 const MUTED: u32 = 0xFFB4_B6B2;
 
 fn inset([x0, y0, x1, y1]: [f32; 4], by: f32) -> [f32; 4] {

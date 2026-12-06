@@ -926,13 +926,18 @@ impl<'a> Canvas<'a> {
 
     /// Artwork scaled to fit `rect` and centred in it, keeping its aspect.
     pub fn art_fit(&mut self, image: crate::art::Image, rect: [f32; 4], opacity: f32) {
-        let side = (rect[2] - rect[0]).min(rect[3] - rect[1]);
+        let (_, [_, _, w, h]) = image.place();
+        let scale = ((rect[2] - rect[0]) / w as f32).min((rect[3] - rect[1]) / h as f32);
+        let (half_w, half_h) = (w as f32 * scale / 2.0, h as f32 * scale / 2.0);
         let (cx, cy) = ((rect[0] + rect[2]) / 2.0, (rect[1] + rect[3]) / 2.0);
-        let half = side / 2.0;
-        self.art(image, [cx - half, cy - half, cx + half, cy + half], opacity);
+        self.art(
+            image,
+            [cx - half_w, cy - half_h, cx + half_w, cy + half_h],
+            opacity,
+        );
     }
 
-    /// A Cutstone control nine-sliced over `rect`: its material bounds with
+    /// A poster-kit control nine-sliced over `rect`: its material bounds with
     /// corners `corner` GUI pixels big that keep their shape, and edges and
     /// centre stretched between them.
     pub fn art_frame(
@@ -1620,7 +1625,7 @@ impl Pass {
     /// The art array: `side` texels a layer, mipmapped to one texel.
     fn art_texture(device: &wgpu::Device, side: u32) -> wgpu::Texture {
         device.create_texture(&wgpu::TextureDescriptor {
-            label: Some("Cutstone art"),
+            label: Some("Poster art"),
             size: wgpu::Extent3d {
                 width: side,
                 height: side,
@@ -1771,7 +1776,7 @@ impl Pass {
         // Art is shown smaller than it is stored: trilinear, clamped so a
         // cell never samples its neighbour at the edge.
         let smooth = device.create_sampler(&wgpu::SamplerDescriptor {
-            label: Some("Cutstone art sampler"),
+            label: Some("Poster art sampler"),
             mag_filter: wgpu::FilterMode::Linear,
             min_filter: wgpu::FilterMode::Linear,
             mipmap_filter: wgpu::MipmapFilterMode::Linear,

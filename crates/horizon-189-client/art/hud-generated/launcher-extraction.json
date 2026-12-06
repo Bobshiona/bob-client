@@ -1,0 +1,23 @@
+{
+  "source": "launcher-design-v2.png",
+  "sha256": "1ee006bd9ff3f42de7be56bae1637dd2360bec8adbf6be1b5e3a671f60e1ba7e",
+  "front_quad": [
+    [
+      307,
+      193
+    ],
+    [
+      286,
+      863
+    ],
+    [
+      882,
+      848
+    ],
+    [
+      848,
+      224
+    ]
+  ],
+  "method": "Original pixel extraction and unwarping; no recreated illustration"
+}

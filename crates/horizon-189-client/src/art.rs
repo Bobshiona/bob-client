@@ -1,15 +1,17 @@
-//! The Cutstone kit's illustrated artwork (`art/`): the supplied PNGs, never
+//! The poster kit's illustrated artwork (`art/`): the supplied PNGs, never
 //! redrawn. Each sheet is decoded once on a background thread the first time
 //! something draws from it, resampled to the size the interface shows it at
 //! on a Retina display, premultiplied, mipmapped and uploaded into its own
 //! layer of the interface's art texture; the decoded copies are then dropped.
 
+pub(crate) mod generated;
+mod launcher;
+
 /// Side of one art layer in texels.
 pub const SIZE: u32 = 1024;
-/// Layers: 0 icons (4x4 cells), 1 the launcher's hero, 2 Cutstone controls,
-/// 3 expansion 2's module icons (5x5 cells), 4 expansion 3's module icons and
-/// game-mode badges (7x7 cells), 5-7 the Stone, Obsidian and Glass HUD skins
-/// (4x6 cells). Only the selected HUD theme's layer is ever decoded.
+/// Layers: 0 reference sleeve, 1 generated shared stock, 5–6 generated HUD art,
+/// 8–16 poster kit, 17–19 dynamic poster pages; 2–4 and 7 are reserved.
+/// Every shared control, launcher symbol and HUD material uses poster art.
 pub const LAYERS: u32 = 20;
 /// The last layers are poster pages, composed at run time from the posters
 /// in view (`PosterBook`), so the full set never sits in the GPU.
@@ -20,26 +22,7 @@ pub const MIPS: u32 = SIZE.ilog2() + 1;
 /// A vertex's layer flag for art; the low bits hold the art layer.
 pub const FLAG: u32 = 0x1000_0000;
 
-/// Icon cells in layer 0.
-const CELL: u32 = SIZE / 4;
-/// Expansion icon cells in layer 3: a 5x5 grid, at least twice the size they
-/// are shown at on Retina.
-const SMALL_CELL: u32 = SIZE / 5;
-/// Expansion 3's icon and badge cells in layer 4: a 7x7 grid.
-const TINY_CELL: u32 = SIZE / 7;
-/// HUD skin cells in layers 5-7: 4 columns by 6 rows.
-const SKIN_CELL: u32 = SIZE / 6;
-/// A HUD skin cell's side in source pixels.
-const SKIN_SOURCE: u32 = 256;
-/// Control cells in layer 2: the controls sheet's 3x3 grid.
-const CONTROL_CELL: u32 = SIZE / 3;
-/// The controls sheet's cell side in source pixels.
-const CONTROL_SOURCE: u32 = 418;
-
-/// The module illustrations: the kit's six (`assets/cutstone/icons`), then
-/// expansion 2's seventeen (`icons-2`) and expansion 3's thirty-one
-/// (`icons-3`), each in its atlas's order. Some of expansion 3's are for
-/// modules still to come.
+/// Module symbol roles, mapped to the poster kit's screen-print icon sheet.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 #[allow(dead_code)]
 pub enum Module {
@@ -100,10 +83,13 @@ pub enum Module {
 }
 
 /// The kit's module sheet holds the first six; the rest are the expansions'.
+#[cfg(test)]
 const FIRST_MODULES: u32 = 6;
 /// Expansion 2's module sheet: seventeen cells.
+#[cfg(test)]
 const SECOND_MODULES: u32 = 17;
 /// Expansion 3's module sheet: thirty-one cells.
+#[cfg(test)]
 const THIRD_MODULES: u32 = 31;
 
 /// Expansion 3's game-mode badges (`modes`), in atlas order.
@@ -119,18 +105,19 @@ pub enum Mode {
 }
 
 /// Game-mode badges: seven cells.
+#[cfg(test)]
 const MODES: u32 = 7;
 
-/// Expansion 3's HUD skin themes (`hud-themes`).
+/// Poster HUD materials. Saved numeric selections retain their positions.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Theme {
-    Stone,
-    Obsidian,
-    Glass,
+    Ink,
+    Paper,
+    Clear,
 }
 
 impl Theme {
-    pub const ALL: [Theme; 3] = [Theme::Stone, Theme::Obsidian, Theme::Glass];
+    pub const ALL: [Theme; 3] = [Theme::Ink, Theme::Paper, Theme::Clear];
 }
 
 /// One theme's HUD surfaces, in atlas order. Every skin is empty: values,
@@ -163,85 +150,8 @@ pub enum Skin {
 }
 
 /// HUD skins per theme.
+#[cfg(test)]
 const SKINS: u32 = 22;
-
-/// From each theme's manifest, in source pixels of its 256-pixel cell: the
-/// material bounds (x0, y0, x1, y1), then the nine-slice cuts (x1, y1, x2,
-/// y2) from `nine_slice_insets_full_cell_ltrb`.
-const SKIN_BOUNDS: [[[u16; 8]; SKINS as usize]; 3] = [
-    [
-        [17, 87, 240, 185, 41, 111, 216, 161],
-        [17, 88, 240, 185, 41, 112, 216, 161],
-        [17, 88, 240, 185, 41, 112, 216, 161],
-        [16, 88, 240, 185, 40, 112, 216, 161],
-        [16, 61, 244, 206, 116, 85, 220, 182],
-        [46, 45, 214, 217, 70, 69, 190, 193],
-        [44, 45, 213, 217, 68, 69, 189, 193],
-        [15, 92, 242, 174, 39, 116, 218, 150],
-        [62, 41, 198, 225, 86, 65, 174, 201],
-        [62, 41, 198, 225, 86, 65, 174, 201],
-        [60, 41, 196, 225, 84, 65, 172, 201],
-        [60, 41, 196, 225, 84, 65, 172, 201],
-        [32, 32, 229, 226, 56, 56, 205, 202],
-        [32, 32, 228, 226, 56, 56, 204, 202],
-        [18, 94, 238, 164, 40, 116, 216, 142],
-        [18, 94, 238, 164, 40, 116, 216, 142],
-        [20, 94, 239, 164, 42, 116, 217, 142],
-        [20, 94, 239, 164, 42, 116, 217, 142],
-        [10, 88, 247, 170, 34, 112, 223, 146],
-        [92, 102, 166, 157, 109, 119, 149, 140],
-        [16, 73, 244, 184, 40, 97, 220, 160],
-        [18, 104, 242, 151, 33, 119, 227, 136],
-    ],
-    [
-        [21, 101, 237, 200, 45, 125, 213, 176],
-        [20, 101, 237, 200, 44, 125, 213, 176],
-        [20, 101, 237, 200, 44, 125, 213, 176],
-        [20, 101, 237, 200, 44, 125, 213, 176],
-        [19, 71, 237, 202, 119, 95, 213, 178],
-        [51, 58, 207, 215, 75, 82, 183, 191],
-        [51, 58, 206, 215, 75, 82, 182, 191],
-        [12, 87, 245, 185, 36, 111, 221, 161],
-        [61, 41, 196, 227, 85, 65, 172, 203],
-        [60, 41, 196, 227, 84, 65, 172, 203],
-        [60, 41, 196, 227, 84, 65, 172, 203],
-        [60, 41, 196, 227, 84, 65, 172, 203],
-        [36, 40, 221, 221, 60, 64, 197, 197],
-        [36, 40, 220, 221, 60, 64, 196, 197],
-        [16, 102, 240, 162, 35, 121, 221, 143],
-        [17, 102, 240, 162, 36, 121, 221, 143],
-        [17, 102, 240, 162, 36, 121, 221, 143],
-        [17, 101, 240, 162, 36, 120, 221, 143],
-        [10, 96, 247, 167, 33, 119, 224, 144],
-        [91, 111, 166, 152, 104, 124, 153, 139],
-        [18, 67, 238, 188, 42, 91, 214, 164],
-        [23, 107, 234, 145, 35, 119, 222, 133],
-    ],
-    [
-        [19, 79, 239, 182, 43, 103, 215, 158],
-        [19, 79, 239, 182, 43, 103, 215, 158],
-        [17, 79, 238, 182, 41, 103, 214, 158],
-        [18, 79, 238, 182, 42, 103, 214, 158],
-        [18, 69, 240, 196, 118, 93, 216, 172],
-        [38, 41, 220, 222, 62, 65, 196, 198],
-        [37, 41, 218, 222, 61, 65, 194, 198],
-        [15, 88, 242, 174, 39, 112, 218, 150],
-        [57, 32, 199, 226, 81, 56, 175, 202],
-        [57, 33, 199, 226, 81, 57, 175, 202],
-        [57, 32, 199, 226, 81, 56, 175, 202],
-        [57, 33, 199, 226, 81, 57, 175, 202],
-        [32, 35, 225, 226, 56, 59, 201, 202],
-        [32, 35, 226, 226, 56, 59, 202, 202],
-        [19, 102, 238, 159, 37, 120, 220, 141],
-        [20, 102, 238, 159, 38, 120, 220, 141],
-        [19, 102, 237, 158, 37, 120, 219, 140],
-        [18, 102, 238, 158, 36, 120, 220, 140],
-        [12, 93, 244, 163, 34, 115, 222, 141],
-        [89, 105, 167, 156, 105, 121, 151, 140],
-        [21, 60, 237, 197, 45, 84, 213, 173],
-        [24, 111, 233, 145, 34, 121, 223, 135],
-    ],
-];
 
 /// A HUD skin's nine-slice in its art layer.
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -257,29 +167,39 @@ pub struct Slice {
 
 impl Slice {
     pub fn of(theme: Theme, skin: Skin) -> Slice {
-        let (layer, [x, y, ..]) = Image::Skin(theme, skin).place();
-        let b = SKIN_BOUNDS[theme as usize][skin as usize].map(f32::from);
-        let k = SKIN_CELL as f32 / SKIN_SOURCE as f32;
-        let (x, y) = (x as f32, y as f32);
+        let (layer, [x, y, w, h]) = Image::Skin(theme, skin).place();
+        let cut = if skin == Skin::CompassMarker {
+            0.0
+        } else {
+            (if layer == 1 { 64.0_f32 } else { 12.0_f32 })
+                .min(w as f32 / 3.0)
+                .min(h as f32 / 3.0)
+        };
         Slice {
             layer,
-            us: [b[0], b[4], b[6], b[2]].map(|u| x + u * k),
-            vs: [b[1], b[5], b[7], b[3]].map(|v| y + v * k),
-            edges: [b[4] - b[0], b[5] - b[1], b[2] - b[6], b[3] - b[7]],
+            us: [
+                x as f32,
+                x as f32 + cut,
+                (x + w) as f32 - cut,
+                (x + w) as f32,
+            ],
+            vs: [
+                y as f32,
+                y as f32 + cut,
+                (y + h) as f32 - cut,
+                (y + h) as f32,
+            ],
+            edges: [if layer == 1 { 12.0 } else { cut }; 4],
         }
-    }
-
-    /// The material's size in source pixels.
-    pub fn size(self) -> (f32, f32) {
-        let k = SKIN_SOURCE as f32 / SKIN_CELL as f32;
-        ((self.us[3] - self.us[0]) * k, (self.vs[3] - self.vs[0]) * k)
     }
 }
 
-/// The launcher's illustrated icons (`assets/cutstone/launcher`), in order.
+/// Launcher actions, using the poster kit's screen-print symbols.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Launcher {
     Launch,
+    /// Reserved account symbol; Home uses the player's actual face.
+    #[allow(dead_code)]
     Account,
     Settings,
     /// Supplied for an Open folder action the launcher doesn't have yet.
@@ -292,7 +212,7 @@ pub enum Launcher {
     Servers,
 }
 
-/// Blank Cutstone surfaces (`assets/cutstone/controls`), in sheet order.
+/// Shared control roles, all rendered with poster-kit surfaces.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Control {
     CardNormal,
@@ -300,6 +220,7 @@ pub enum Control {
     CardSelected,
     PrimaryNormal,
     PrimaryPressed,
+    #[allow(dead_code)]
     ButtonDisabled,
     Panel,
     Input,
@@ -307,6 +228,7 @@ pub enum Control {
 }
 
 impl Control {
+    #[cfg(test)]
     const ALL: [Control; 9] = [
         Control::CardNormal,
         Control::CardHover,
@@ -318,33 +240,25 @@ impl Control {
         Control::Input,
         Control::SecondaryNormal,
     ];
-
-    /// `material_bounds_alpha_128` from the controls manifest: the opaque
-    /// surface inside the cell, in source pixels (x0, y0, x1, y1).
-    fn material(self) -> [u32; 4] {
-        match self {
-            Control::CardNormal => [35, 103, 386, 369],
-            Control::CardHover => [33, 103, 385, 369],
-            Control::CardSelected => [32, 103, 383, 369],
-            Control::PrimaryNormal => [29, 136, 392, 246],
-            Control::PrimaryPressed => [27, 135, 391, 246],
-            Control::ButtonDisabled => [26, 135, 390, 246],
-            Control::Panel => [34, 13, 387, 337],
-            Control::Input => [29, 124, 389, 223],
-            Control::SecondaryNormal => [26, 121, 389, 226],
-        }
-    }
 }
 
 /// One drawable piece of the kit.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Image {
     Module(Module),
+    /// Bespoke image-generated HUD backplate.
+    Hud(crate::settings::HudKind),
+    /// A crop of the image-generated stock atlas.
+    Stock([u32; 4]),
     Launcher(Launcher),
     /// The standalone B mark (`brand/bob-mark.png`).
     Mark,
     /// The B monument illustration (`launcher/hero.png`).
     Hero,
+    /// Authored Play ticket, including its fixed printed lettering.
+    PlayTicket,
+    /// Neighboring sleeves on the record-library launcher.
+    LaunchSleeve(u8),
     Control(Control),
     Mode(Mode),
     Skin(Theme, Skin),
@@ -356,61 +270,76 @@ pub enum Image {
 impl Image {
     /// The art layer and the image's texel rectangle in it (x, y, w, h).
     pub fn place(self) -> (u32, [u32; 4]) {
-        let cell = |index: u32| (0, [index % 4 * CELL, index / 4 * CELL, CELL, CELL]);
-        let tiny = |i: u32| {
-            let side = TINY_CELL;
-            (4, [i % 7 * side, i / 7 * side, side, side])
-        };
+        let icon = |i: u32| (9, [i % 10 * 96, i / 10 * 96, 96, 96]);
         match self {
-            Image::Module(module) if (module as u32) < FIRST_MODULES => cell(module as u32),
-            Image::Module(module) if (module as u32) < FIRST_MODULES + SECOND_MODULES => {
-                let i = module as u32 - FIRST_MODULES;
-                let side = SMALL_CELL;
-                (3, [i % 5 * side, i / 5 * side, side, side])
+            Image::Hud(kind) => generated::plate(kind),
+            Image::Stock(rect) => (6, rect),
+            Image::Module(module) => {
+                // Bespoke screen-print symbols from the poster kit, in Module order.
+                const SYMBOLS: [u32; 54] = [
+                    12, 14, 14, 2, 15, 16, 18, 0, 1, 17, 37, 37, 41, 61, 38, 32, 10, 11, 21, 50, 3,
+                    4, 55, 19, 20, 57, 26, 66, 25, 23, 60, 59, 42, 11, 27, 29, 38, 45, 30, 43, 41,
+                    35, 33, 34, 44, 13, 26, 16, 8, 36, 66, 26, 8, 7,
+                ];
+                icon(SYMBOLS[module as usize])
             }
-            Image::Module(module) => tiny(module as u32 - FIRST_MODULES - SECOND_MODULES),
-            Image::Mode(mode) => tiny(THIRD_MODULES + mode as u32),
-            Image::Skin(theme, skin) => {
-                let (i, side) = (skin as u32, SKIN_CELL);
-                (5 + theme as u32, [i % 4 * side, i / 4 * side, side, side])
-            }
-            // The kit's six take cells 6-11; expansion 2's two follow the mark.
-            Image::Launcher(icon) if (icon as u32) < 6 => cell(6 + icon as u32),
-            Image::Launcher(icon) => cell(13 + icon as u32 - 6),
-            Image::Mark => cell(12),
-            Image::Hero => (1, [0, 0, SIZE, SIZE]),
+            Image::Mode(mode) => icon([11, 62, 61, 64, 8, 66, 31][mode as usize]),
+            Image::Launcher(action) => icon([2, 35, 31, 23, 21, 23, 11, 25][action as usize]),
+            Image::Mark => (10, [208, 896, 51, 40]),
+            Image::PlayTicket => (2, launcher::PLAY_TICKET),
+            Image::Hero => (0, [0, 0, 709, 1024]),
+            Image::LaunchSleeve(i) => (0, [768, if i == 0 { 0 } else { 400 }, 256, 370]),
+            Image::Skin(theme, skin) => match skin {
+                Skin::KeycapPressed
+                | Skin::MouseLeftPressed
+                | Skin::MouseRightPressed
+                | Skin::SlotHighlight => (6, generated::KEYS[1]),
+                Skin::BarTrack | Skin::Divider => (6, generated::KEYS[12]),
+                Skin::BarGreen | Skin::BarYellow | Skin::BarRed => (6, generated::KEYS[15]),
+                Skin::CompassMarker => icon(20),
+                Skin::Slot => (6, generated::KEYS[2]),
+                Skin::Keycap | Skin::MouseLeft | Skin::MouseRight => (
+                    6,
+                    generated::KEYS[if theme == Theme::Paper { 2 } else { 0 }],
+                ),
+                Skin::KeycapWide => (
+                    6,
+                    generated::KEYS[if theme == Theme::Paper { 6 } else { 4 }],
+                ),
+                _ => match theme {
+                    Theme::Paper => (1, generated::SHELL[1]),
+                    Theme::Ink => (1, generated::SHELL[0]),
+                    Theme::Clear => (10, [523, 149, 108, 87]),
+                },
+            },
             Image::Poster(sheet, rect) => (8 + sheet.min(8), rect),
-            Image::Control(control) => {
-                let i = control as u32;
-                let side = CONTROL_CELL;
-                (2, [i % 3 * side, i / 3 * side, side, side])
-            }
+            Image::Control(control) => (
+                1,
+                generated::SHELL[match control {
+                    Control::CardNormal
+                    | Control::Panel
+                    | Control::Input
+                    | Control::SecondaryNormal
+                    | Control::ButtonDisabled => 0,
+                    Control::CardHover => 0,
+                    Control::CardSelected | Control::PrimaryNormal => 2,
+                    Control::PrimaryPressed => 0,
+                }],
+            ),
         }
     }
 
     /// A control's material bounds in layer texels: the frame's opaque part.
     pub fn material(control: Control) -> [f32; 4] {
-        let (_, [x, y, ..]) = Image::Control(control).place();
-        let scale = CONTROL_CELL as f32 / CONTROL_SOURCE as f32;
-        let [x0, y0, x1, y1] = control.material().map(|v| v as f32 * scale);
-        [x as f32 + x0, y as f32 + y0, x as f32 + x1, y as f32 + y1]
+        let (_, [x, y, w, h]) = Image::Control(control).place();
+        [x as f32, y as f32, (x + w) as f32, (y + h) as f32]
     }
 
-    /// The manifest's 36-source-pixel corner inset, in layer texels.
     pub fn corner() -> f32 {
-        36.0 * CONTROL_CELL as f32 / CONTROL_SOURCE as f32
+        64.0
     }
 }
 
-const MODULE_ICONS: &[u8] = include_bytes!("../art/module-icons.png");
-const LAUNCHER_ICONS: &[u8] = include_bytes!("../art/launcher-icons.png");
-const MODULE_ICONS_2: &[u8] = include_bytes!("../art/module-icons-2.png");
-const LAUNCHER_ICONS_2: &[u8] = include_bytes!("../art/launcher-icons-2.png");
-const MARK: &[u8] = include_bytes!("../art/bob-mark.png");
-const HERO: &[u8] = include_bytes!("../art/hero.png");
-const CONTROLS: &[u8] = include_bytes!("../art/controls.png");
-const MODULE_ICONS_3: &[u8] = include_bytes!("../art/module-icons-3.png");
-const MODES_SHEET: &[u8] = include_bytes!("../art/modes.png");
 /// The poster interface, packed by `pack_poster_ui.py` into ready layers.
 const POSTER_SHEETS: [&[u8]; 9] = [
     include_bytes!("../art/poster-cards.png"),
@@ -423,12 +352,6 @@ const POSTER_SHEETS: [&[u8]; 9] = [
     include_bytes!("../art/poster-sheet.png"),
     include_bytes!("../art/poster-controls.png"),
 ];
-const HUD_SHEETS: [&[u8]; 3] = [
-    include_bytes!("../art/hud-stone.png"),
-    include_bytes!("../art/hud-obsidian.png"),
-    include_bytes!("../art/hud-glass.png"),
-];
-
 /// A decoded sheet: straight-alpha RGBA bytes, as supplied.
 struct Sheet {
     width: u32,
@@ -537,106 +460,39 @@ fn blit(layer: &mut [f32], image: &Image8, x: u32, y: u32) {
     }
 }
 
-/// Fit `width` x `height` inside `side` keeping its aspect.
-fn fit(width: u32, height: u32, side: u32) -> (u32, u32) {
-    if width >= height {
-        (side, (side * height / width).max(1))
-    } else {
-        ((side * width / height).max(1), side)
-    }
-}
-
 /// Build layer `index` at full size: premultiplied linear-in-bytes floats.
 fn layer(index: u32) -> Result<Vec<f32>, String> {
     let mut layer = vec![0.0f32; (SIZE * SIZE * 4) as usize];
     match index {
         0 => {
-            for (sheet, first) in [(decode(MODULE_ICONS)?, 0), (decode(LAUNCHER_ICONS)?, 6)] {
-                // 3x2 cells of 512 source pixels each.
-                for i in 0..6 {
-                    let crop = [i % 3 * 512, i / 3 * 512, 512, 512];
-                    let cell = resample(&sheet, crop, CELL, CELL);
-                    let at = first + i;
-                    blit(&mut layer, &cell, at % 4 * CELL, at / 4 * CELL);
-                }
-            }
-            // Expansion 2's Mods and Servers: cells 13 and 14.
-            let second = decode(LAUNCHER_ICONS_2)?;
-            for i in 0..2 {
-                let cell = resample(&second, [i * 512, 0, 512, 512], CELL, CELL);
-                let at = 13 + i;
-                blit(&mut layer, &cell, at % 4 * CELL, at / 4 * CELL);
-            }
-            let mark = decode(MARK)?;
-            let (w, h) = fit(mark.width, mark.height, CELL);
-            let cell = resample(&mark, [0, 0, mark.width, mark.height], w, h);
-            // Cell 12: the first of the fourth row.
-            blit(&mut layer, &cell, (CELL - w) / 2, 3 * CELL + (CELL - h) / 2);
-        }
-        1 => {
-            let hero = decode(HERO)?;
-            let (w, h) = fit(hero.width, hero.height, SIZE);
-            let image = resample(&hero, [0, 0, hero.width, hero.height], w, h);
-            blit(&mut layer, &image, (SIZE - w) / 2, (SIZE - h) / 2);
+            let sheet = decode(include_bytes!("../art/launcher-sleeves.png"))?;
+            let image = resample(&sheet, [0, 0, SIZE, SIZE], SIZE, SIZE);
+            blit(&mut layer, &image, 0, 0);
         }
         2 => {
-            let sheet = decode(CONTROLS)?;
-            for (i, _) in Control::ALL.iter().enumerate() {
-                let i = i as u32;
-                let s = CONTROL_SOURCE;
-                let crop = [i % 3 * s, i / 3 * s, s, s];
-                let cell = resample(&sheet, crop, CONTROL_CELL, CONTROL_CELL);
-                blit(
-                    &mut layer,
-                    &cell,
-                    i % 3 * CONTROL_CELL,
-                    i / 3 * CONTROL_CELL,
-                );
-            }
+            let sheet = decode(include_bytes!("../art/launcher-play-ticket.png"))?;
+            let image = resample(
+                &sheet,
+                [0, 0, sheet.width, sheet.height],
+                sheet.width,
+                sheet.height,
+            );
+            blit(&mut layer, &image, 0, 0);
         }
-        3 => {
-            // 3 columns of 512-pixel cells, 17 used.
-            let sheet = decode(MODULE_ICONS_2)?;
-            for i in 0..SECOND_MODULES {
-                let crop = [i % 3 * 512, i / 3 * 512, 512, 512];
-                let cell = resample(&sheet, crop, SMALL_CELL, SMALL_CELL);
-                blit(&mut layer, &cell, i % 5 * SMALL_CELL, i / 5 * SMALL_CELL);
-            }
+        1 => {
+            let sheet = decode(include_bytes!("../art/poster-shell-stock.png"))?;
+            let image = resample(&sheet, [0, 0, SIZE, SIZE], SIZE, SIZE);
+            blit(&mut layer, &image, 0, 0);
         }
-        4 => {
-            // 3 columns of 512-pixel cells: 31 icons, then 7 badges.
-            let icons = decode(MODULE_ICONS_3)?;
-            for i in 0..THIRD_MODULES {
-                let cell = resample(
-                    &icons,
-                    [i % 3 * 512, i / 3 * 512, 512, 512],
-                    TINY_CELL,
-                    TINY_CELL,
-                );
-                blit(&mut layer, &cell, i % 7 * TINY_CELL, i / 7 * TINY_CELL);
-            }
-            drop(icons);
-            let modes = decode(MODES_SHEET)?;
-            for m in 0..MODES {
-                let i = THIRD_MODULES + m;
-                let cell = resample(
-                    &modes,
-                    [m % 3 * 512, m / 3 * 512, 512, 512],
-                    TINY_CELL,
-                    TINY_CELL,
-                );
-                blit(&mut layer, &cell, i % 7 * TINY_CELL, i / 7 * TINY_CELL);
-            }
-        }
-        5..=7 => {
-            // 4 columns of 256-pixel cells, 22 used.
-            let sheet = decode(HUD_SHEETS[(index - 5) as usize])?;
-            for i in 0..SKINS {
-                let s = SKIN_SOURCE;
-                let crop = [i % 4 * s, i / 4 * s, s, s];
-                let cell = resample(&sheet, crop, SKIN_CELL, SKIN_CELL);
-                blit(&mut layer, &cell, i % 4 * SKIN_CELL, i / 4 * SKIN_CELL);
-            }
+        5 | 6 => {
+            let png: &[u8] = if index == 5 {
+                include_bytes!("../art/hud-poster-plates.png")
+            } else {
+                include_bytes!("../art/hud-poster-stock.png")
+            };
+            let sheet = decode(png)?;
+            let image = resample(&sheet, [0, 0, SIZE, SIZE], SIZE, SIZE);
+            blit(&mut layer, &image, 0, 0);
         }
         8..=16 => {
             let sheet = decode(POSTER_SHEETS[(index - 8) as usize])?;
@@ -882,8 +738,14 @@ mod tests {
     }
 
     #[test]
-    fn placements_stay_inside_their_layers_and_never_overlap() {
-        let mut images = vec![Image::Mark, Image::Hero];
+    fn poster_assets_and_shared_surfaces_stay_inside_their_layers() {
+        let mut images = vec![
+            Image::Mark,
+            Image::Hero,
+            Image::PlayTicket,
+            Image::LaunchSleeve(0),
+            Image::LaunchSleeve(1),
+        ];
         for m in [
             Module::Keystrokes,
             Module::Fps,
@@ -960,14 +822,9 @@ mod tests {
             images.push(Image::Launcher(l));
         }
         images.extend(Control::ALL.map(Image::Control));
-        for (i, a) in images.iter().enumerate() {
+        for a in &images {
             let (la, [x, y, w, h]) = a.place();
             assert!(la < LAYERS && x + w <= SIZE && y + h <= SIZE, "{a:?}");
-            for b in &images[i + 1..] {
-                let (lb, [bx, by, bw, bh]) = b.place();
-                let apart = la != lb || x + w <= bx || bx + bw <= x || y + h <= by || by + bh <= y;
-                assert!(apart, "{a:?} overlaps {b:?}");
-            }
         }
         // Material bounds sit inside their own cell.
         for control in Control::ALL {
@@ -979,24 +836,49 @@ mod tests {
     }
 
     #[test]
-    fn hud_skins_slice_inside_their_own_cells() {
-        for theme in Theme::ALL {
-            for i in 0..SKINS as usize {
-                let b = SKIN_BOUNDS[theme as usize][i];
-                // Material left < cut < cut < material right, and likewise down.
-                assert!(b[0] <= b[4] && b[4] < b[6] && b[6] <= b[2], "{theme:?} {i}");
-                assert!(b[1] <= b[5] && b[5] < b[7] && b[7] <= b[3], "{theme:?} {i}");
-                assert!(b[2] <= 256 && b[3] <= 256);
+    fn every_hud_has_generated_art_and_all_crops_fit_their_atlases() {
+        let mut seen = std::collections::HashSet::new();
+        for kind in crate::settings::HudKind::ALL {
+            if kind == crate::settings::HudKind::Keystrokes {
+                continue;
             }
-            let plate = Slice::of(theme, Skin::Plate);
-            let (_, [x, y, w, h]) = Image::Skin(theme, Skin::Plate).place();
-            assert!(plate.us[0] >= x as f32 && plate.us[3] <= (x + w) as f32);
-            assert!(plate.vs[0] >= y as f32 && plate.vs[3] <= (y + h) as f32);
-            // Stone's plate: 24-pixel corners on a 223 x 98 surface.
-            if theme == Theme::Stone {
-                assert_eq!(plate.edges, [24.0, 24.0, 24.0, 24.0]);
-                let (pw, ph) = plate.size();
-                assert!((pw - 223.0).abs() < 0.01 && (ph - 98.0).abs() < 0.01);
+            let (layer, [x, y, w, h]) = Image::Hud(kind).place();
+            assert!([5, 6].contains(&layer));
+            assert!(w > 0 && h > 0 && x + w <= SIZE && y + h <= SIZE);
+            assert!(
+                seen.insert((layer, x, y)),
+                "missing bespoke artwork: {kind:?}"
+            );
+        }
+        for [x, y, w, h] in generated::KEYS.into_iter().chain([generated::TOPBAR]) {
+            assert!(w > 0 && h > 0 && x + w <= SIZE && y + h <= SIZE);
+        }
+    }
+
+    #[test]
+    fn every_hud_surface_uses_poster_art() {
+        for theme in Theme::ALL {
+            for skin in [
+                Skin::Plate,
+                Skin::Keycap,
+                Skin::KeycapPressed,
+                Skin::Slot,
+                Skin::CompassStrip,
+                Skin::CompassMarker,
+                Skin::ComboBurst,
+            ] {
+                let slice = Slice::of(theme, skin);
+                assert!(slice.layer == 1 || (5..=16).contains(&slice.layer));
+                assert!(
+                    slice.us[0] <= slice.us[1]
+                        && slice.us[1] < slice.us[2]
+                        && slice.us[2] <= slice.us[3]
+                );
+                assert!(
+                    slice.vs[0] <= slice.vs[1]
+                        && slice.vs[1] < slice.vs[2]
+                        && slice.vs[2] <= slice.vs[3]
+                );
             }
         }
     }
@@ -1031,24 +913,10 @@ mod tests {
     }
 
     #[test]
-    fn supplied_art_is_the_kits_exact_files() {
-        // Sizes from the kit's manifests; the bytes are used unchanged.
-        for (png, size) in [
-            (MODULE_ICONS, (1536, 1024)),
-            (LAUNCHER_ICONS, (1536, 1024)),
-            (MARK, (1254, 1254)),
-            (HERO, (1254, 1254)),
-            (CONTROLS, (1254, 1254)),
-            (MODULE_ICONS_2, (1536, 3072)),
-            (LAUNCHER_ICONS_2, (1536, 512)),
-            (MODULE_ICONS_3, (1536, 5632)),
-            (MODES_SHEET, (1536, 1536)),
-            (HUD_SHEETS[0], (1024, 1536)),
-            (HUD_SHEETS[1], (1024, 1536)),
-            (HUD_SHEETS[2], (1024, 1536)),
-        ] {
+    fn poster_layers_decode_at_atlas_size() {
+        for png in POSTER_SHEETS {
             let image = decode(png).unwrap();
-            assert_eq!((image.width, image.height), size);
+            assert_eq!((image.width, image.height), (1024, 1024));
         }
     }
 }

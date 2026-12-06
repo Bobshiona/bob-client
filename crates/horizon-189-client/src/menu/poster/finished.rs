@@ -17,7 +17,7 @@ pub(super) fn finished(entry: Entry) -> Option<&'static [u8]> {
         "fullbright" => include_bytes!("../../../art/posters/fullbright.png"),
         "glint_color" => include_bytes!("../../../art/posters/glint_color.png"),
         "hit_color" => include_bytes!("../../../art/posters/hit_color.png"),
-        "hud_armor" => include_bytes!("../../../art/posters/hud_armor.png"),
+        "hud_armor" => include_bytes!("../../../art/reference/hud_armor.png"),
         "hud_clock" => include_bytes!("../../../art/posters/hud_clock.png"),
         "hud_combo" => include_bytes!("../../../art/posters/hud_combo.png"),
         "hud_coordinates" => include_bytes!("../../../art/posters/hud_coordinates.png"),

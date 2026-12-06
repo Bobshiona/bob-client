@@ -1,7 +1,7 @@
 //! HUD mods drawn as translucent graphite cards (no blur, so the world
 //! reads through and they cost nothing extra): keystrokes, CPS, FPS,
 //! armour, potion effects, coordinates and ping. The HUD editor marks each
-//! card with the ember corner brackets. Each card's placement comes from
+//! card with cobalt corner brackets. Each card's placement comes from
 //! `Settings`; drawing returns the card rectangles for the HUD editor.
 use crate::{
     art::{Image, Skin, Slice, Theme},
@@ -442,7 +442,7 @@ enum Mark {
     None,
     /// Editing: muted brackets; dimmed when the mod is off.
     Idle { off: bool },
-    /// The card being dragged: ember brackets.
+    /// The card being dragged: cobalt brackets.
     Active,
 }
 
@@ -482,13 +482,13 @@ fn skinned(canvas: &Canvas<'_>, theme: Option<Theme>) -> Option<Theme> {
     theme.filter(|&t| canvas.art_loaded(Image::Skin(t, Skin::Plate).place().0))
 }
 
-/// The Armor card's poster pieces (helmet, chestplate, leggings, boots) in
-/// the poster chrome layer, a row each, and its percentage's size.
+/// Original mockup HUD silhouettes, alpha-extracted by
+/// tools/extract_bob_reference.py into the reserved chrome atlas tail.
 const ARMOR_ICONS: [[u32; 4]; 4] = [
-    [533, 13, 90, 94],
-    [653, 13, 106, 102],
-    [793, 13, 82, 106],
-    [905, 13, 110, 106],
+    [0, 896, 32, 29],
+    [48, 896, 39, 35],
+    [96, 896, 32, 33],
+    [144, 896, 39, 30],
 ];
 const ARMOR_ROW: f32 = 17.0;
 const ARMOR_TEXT: f32 = 16.5;
@@ -517,7 +517,7 @@ fn armor_rows(frame: &ModFrame<'_>, editing: bool) -> Vec<(usize, u32)> {
 /// Text colours a card can take (the Appearance tab's swatches, then the
 /// ones `+` steps through), 0xRRGGBB.
 pub const TEXT_COLORS: [u32; 8] = [
-    0xF4E9D6, 0x1E1E1A, 0x2B44D8, 0xE0432B, 0xE2B31E, 0x6FBF4A, 0xFFFFFF, 0x6FD3E8,
+    0xF1E2C0, 0x1E1E1A, 0x2B44D8, 0xE0432B, 0xE2B31E, 0x6FBF4A, 0xFFFFFF, 0x6FD3E8,
 ];
 /// Background colours, 0xRRGGBB: the dark card first.
 pub const FILL_COLORS: [u32; 6] = [0x171816, 0xF0E0BE, 0x2B44D8, 0xE0432B, 0xE2B31E, 0x4F7A3A];
@@ -559,8 +559,15 @@ impl Look {
     }
 }
 
-fn card(canvas: &mut Canvas<'_>, theme: Option<Theme>, rect: [f32; 4], mark: Mark, look: Look) {
-    card_skin(canvas, theme, Skin::Plate, rect, mark, look);
+fn card(
+    canvas: &mut Canvas<'_>,
+    kind: HudKind,
+    theme: Option<Theme>,
+    rect: [f32; 4],
+    mark: Mark,
+    look: Look,
+) {
+    card_skin(canvas, kind, theme, Skin::Plate, rect, mark, look);
 }
 
 /// A rectangle with corners rounded `radius` GUI pixels, built from one
@@ -590,6 +597,7 @@ pub(crate) fn rounded(
 /// own colour.
 fn card_skin(
     canvas: &mut Canvas<'_>,
+    kind: HudKind,
     theme: Option<Theme>,
     skin: Skin,
     rect: [f32; 4],
@@ -600,6 +608,45 @@ fn card_skin(
     match (look.fill, look.corners) {
         (None, _) => {}
         (Some(fill), 0) => match skinned(canvas, theme) {
+            Some(Theme::Ink) => {
+                let opacity = mark.opacity() * look.alpha;
+                if matches!(kind, HudKind::Items | HudKind::Resources | HudKind::Bridge)
+                    || rect[3] - rect[1] > 30.0
+                {
+                    // A list grows through quiet printed stock; its illustration
+                    // remains a small, undistorted header emblem.
+                    canvas.art_slice(Slice::of(Theme::Ink, Skin::Plate), rect, UNIT, opacity);
+                    let (layer, [u, v, w, h]) = Image::Hud(kind).place();
+                    let emblem_w = (w as f32 * 0.21) as u32;
+                    let emblem_h = 11.0 * h as f32 / emblem_w as f32;
+                    canvas.art_loaded(layer);
+                    canvas.art(
+                        Image::Stock(crate::art::generated::KEYS[8]),
+                        [
+                            rect[0] + 1.0,
+                            rect[1] + 1.0,
+                            rect[0] + 12.0,
+                            rect[1] + emblem_h + 1.0,
+                        ],
+                        opacity,
+                    );
+                    // This crop selects the original generated symbol, without
+                    // stretching it down the full height of an inventory list.
+                    canvas.layer_corners(
+                        layer,
+                        [u, v, emblem_w, h],
+                        [
+                            [rect[0] + 1.0, rect[1] + 1.0],
+                            [rect[0] + 12.0, rect[1] + 1.0],
+                            [rect[0] + 12.0, rect[1] + emblem_h + 1.0],
+                            [rect[0] + 1.0, rect[1] + emblem_h + 1.0],
+                        ],
+                        opacity,
+                    );
+                } else {
+                    canvas.art(Image::Hud(kind), rect, opacity);
+                }
+            }
             Some(t) => {
                 canvas.art_slice(Slice::of(t, skin), rect, UNIT, mark.opacity() * look.alpha)
             }
@@ -756,7 +803,11 @@ pub fn draw(
     let theme = frame.settings.toggles.theme();
     for kind in HudKind::ALL {
         let hud = frame.settings.hud(kind);
-        let look = Look::of(hud);
+        let mut look = Look::of(hud);
+        if theme == Some(Theme::Paper) && hud.text == 0 {
+            look.text = 0xFF2A_2118;
+            look.dim = 0xB02A_2118;
+        }
         // Bridge Trainer's mode shows its card, and only while you bridge.
         let bridge = kind == HudKind::Bridge;
         if bridge && frame.bridge.is_none() {
@@ -798,18 +849,26 @@ pub fn draw(
         }
         let (w, h) = content(kind, frame, canvas, editing);
         let keys = kind == HudKind::Keystrokes;
+        let illustration = if !keys
+            && !matches!(kind, HudKind::Armor | HudKind::Held | HudKind::Lyrics)
+            && theme == Some(Theme::Ink)
+        {
+            14.0
+        } else {
+            0.0
+        };
         let (cw, ch) = if keys {
             (w, h)
         } else {
-            (w + 2.0 * PAD, h + 2.0 * PAD)
+            (w + 2.0 * PAD + illustration, h + 2.0 * PAD)
         };
         let placed = place(hud, (cw, ch), (screen_w, screen_h));
         rects.push((kind, placed));
         // Draw in the card's own units under `GlStateManager.scale`.
         let scale = hud.scale.clamp(0.5, 3.0);
         canvas.scale = scale;
-        let (x, y) = (placed[0] / scale, placed[1] / scale);
-        let rect = [x, y, x + cw, y + ch];
+        let (x, y) = (placed[0] / scale + illustration, placed[1] / scale);
+        let rect = [x - illustration, y, x - illustration + cw, y + ch];
         let disabled = editing && !enabled;
         let mark = if dragging == Some(kind) {
             Mark::Active
@@ -824,14 +883,14 @@ pub fn draw(
                 if hud.fill == 0 && hud.corners == 0 {
                     if hud.background {
                         canvas.art(
-                            Image::Poster(2, [523, 149, 108, 87]),
+                            Image::Hud(HudKind::Armor),
                             rect,
                             mark.opacity() * f32::from(hud.opacity) / 100.0,
                         );
                     }
                     mark.brackets(canvas, rect);
                 } else {
-                    card(canvas, theme, rect, mark, look);
+                    card(canvas, kind, theme, rect, mark, look);
                 }
                 for (i, (slot, percent)) in armor_rows(frame, editing).into_iter().enumerate() {
                     let ly = y + PAD + i as f32 * ARMOR_ROW;
@@ -839,10 +898,10 @@ pub fn draw(
                     // The four icons have different silhouettes in the reference;
                     // fit each to its own display box, with one shared centre.
                     let (iw, ih, dy) = [
-                        (11.5, 11.5, -0.5),
-                        (17.0, 15.0, -2.0),
-                        (12.7, 13.5, -1.5),
-                        (16.1, 11.5, -1.5),
+                        (16.0, 14.5, -2.0),
+                        (19.5, 17.5, -3.0),
+                        (16.0, 16.5, -3.0),
+                        (19.5, 15.0, -3.5),
                     ][slot];
                     let ix = x + PAD + 7.5 - iw / 2.0;
                     canvas.art(
@@ -862,7 +921,7 @@ pub fn draw(
                 }
             }
             HudKind::Armor => {
-                card(canvas, theme, rect, mark, look);
+                card(canvas, kind, theme, rect, mark, look);
                 for (i, item) in frame.armor.iter().enumerate() {
                     let (ix, iy) = (x + PAD + 1.0, y + PAD + i as f32 * 17.0);
                     slot(canvas, theme, ix, iy, mark);
@@ -893,7 +952,7 @@ pub fn draw(
                 }
             }
             HudKind::Potions => {
-                card(canvas, theme, rect, mark, look);
+                card(canvas, kind, theme, rect, mark, look);
                 let lines = potion_lines(frame, canvas);
                 if lines.is_empty() {
                     canvas.system_text(
@@ -938,7 +997,7 @@ pub fn draw(
                 }
             }
             HudKind::Items | HudKind::Resources => {
-                card(canvas, theme, rect, mark, look);
+                card(canvas, kind, theme, rect, mark, look);
                 for (i, (item, total)) in counter_rows(kind, frame.inventory, editing)
                     .iter()
                     .enumerate()
@@ -958,7 +1017,7 @@ pub fn draw(
                 }
             }
             HudKind::Held => {
-                card(canvas, theme, rect, mark, look);
+                card(canvas, kind, theme, rect, mark, look);
                 slot(canvas, theme, x + PAD, y + PAD, mark);
                 if let Some(item) = frame.held {
                     crate::hud::item_slot(canvas, registry, item, x + PAD, y + PAD);
@@ -987,43 +1046,17 @@ pub fn draw(
                 );
             }
             HudKind::Direction => {
-                let skinned = skinned(canvas, theme);
-                match skinned {
-                    Some(t) => {
-                        canvas.art_slice(
-                            Slice::of(t, Skin::CompassStrip),
-                            rect,
-                            UNIT,
-                            mark.opacity() * look.alpha,
-                        );
-                        mark.brackets(canvas, rect);
-                    }
-                    None => card(canvas, None, rect, mark, look),
-                }
+                card(canvas, kind, theme, rect, mark, look);
                 compass(
                     canvas,
                     frame.yaw,
                     [x + PAD, y + PAD, x + PAD + STRIP, y + PAD + LINE + 6.0],
-                    skinned.is_none(),
+                    true,
                 );
-                if let Some(t) = skinned {
-                    // The theme's marker, its own size, over the strip's top edge.
-                    let marker = Slice::of(t, Skin::CompassMarker);
-                    let (mw, mh) = marker.size();
-                    let (mw, mh) = (mw * UNIT, mh * UNIT);
-                    let mid = (rect[0] + rect[2]) / 2.0;
-                    let top = rect[1] - mh / 2.0;
-                    canvas.art_slice(
-                        marker,
-                        [mid - mw / 2.0, top, mid + mw / 2.0, top + mh],
-                        UNIT,
-                        mark.opacity(),
-                    );
-                }
             }
             HudKind::Combo => {
                 // The burst plate, the count centred on it.
-                card_skin(canvas, theme, Skin::ComboBurst, rect, mark, look);
+                card_skin(canvas, kind, theme, Skin::ComboBurst, rect, mark, look);
                 let text = &text_lines(kind, frame)[0];
                 let w = canvas.system_width(text, LINE, Weight::Semibold);
                 let color = if disabled { look.dim } else { look.text };
@@ -1037,11 +1070,11 @@ pub fn draw(
                 );
             }
             HudKind::Lyrics => {
-                card(canvas, theme, rect, mark, look);
+                card(canvas, kind, theme, rect, mark, look);
                 crate::lyrics::draw_card(canvas, frame.lyrics, x + PAD, y + PAD, look.dim);
             }
             HudKind::Bridge => {
-                card(canvas, theme, rect, mark, look);
+                card(canvas, kind, theme, rect, mark, look);
                 let [pace, detail] = bridge_lines(frame);
                 let color = if disabled { look.dim } else { look.text };
                 canvas.system_text(&pace, x + PAD, y + PAD, LINE, Weight::Semibold, color);
@@ -1055,7 +1088,7 @@ pub fn draw(
                 );
             }
             _ => {
-                card(canvas, theme, rect, mark, look);
+                card(canvas, kind, theme, rect, mark, look);
                 for (i, line) in text_lines(kind, frame).iter().enumerate() {
                     let color = if disabled { look.dim } else { look.text };
                     let ly = y + PAD + i as f32 * (LINE + 1.0);
@@ -1134,7 +1167,11 @@ fn keystrokes(
             } else {
                 style::panel(canvas, rect, mark.fill(), style::fade(style::EDGE, 0.7));
             }
-            let color = if down { style::BASE } else { TEXT };
+            let color = if !down && theme.is_some() {
+                0xFF2A_2118
+            } else {
+                TEXT
+            };
             if label.is_empty() {
                 // The space bar: a short drawn bar rather than dashes.
                 let (bw, bh) = (w * 0.3, 1.0);
@@ -1198,7 +1235,7 @@ mod tests {
     use super::*;
 
     #[test]
-    fn the_default_look_is_the_old_card_and_settings_change_it() {
+    fn the_default_look_uses_poster_cream_and_settings_change_it() {
         let look = Look::of(Hud::LOOK);
         assert_eq!(look.text, TEXT);
         assert_eq!(look.dim, DIM);

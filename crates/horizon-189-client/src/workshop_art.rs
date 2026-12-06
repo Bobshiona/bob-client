@@ -4,7 +4,7 @@ use crate::ui::Canvas;
 
 pub const PAPER: u32 = 0xFFFF_EED7;
 pub const INK: u32 = 0xFF27_2328;
-pub const LIME: u32 = 0xFF91_E51B;
+pub const LIME: u32 = 0xFF26_45D9;
 pub const PURPLE: u32 = 0xFFB3_70C9;
 pub const MUTED: u32 = 0xFF7C_7068;
 pub const LIGHT: u32 = 0xFFFF_F8E9;
@@ -68,21 +68,20 @@ fn stepped(c: &mut Canvas<'_>, r: [f32; 4], step: f32, color: u32) {
     c.rect(x0, y0 + 2.0 * s, x1, y1 - 2.0 * s, color);
 }
 
-/// Stepped parchment edge with a warm lower bevel; selection adds a lime inner seam.
-pub fn panel(c: &mut Canvas<'_>, r: [f32; 4], fill: u32, highlight: bool, opacity: f32) {
-    let f = |color: u32| crate::style::fade(color, opacity);
-    let [x0, y0, x1, y1] = r;
-    if x1 <= x0 || y1 <= y0 {
-        return;
-    }
-    let p = ((x1 - x0).min(y1 - y0) / 48.0).clamp(0.5, 2.0);
-    stepped(c, r, p, f(INK));
-    stepped(c, [x0 + p, y0 + p, x1 - p, y1 - p], p, f(SHADE));
-    stepped(c, [x0 + p, y0 + p, x1 - p, y1 - 3.0 * p], p, f(fill));
-    let seam = if highlight { LIME } else { LIGHT };
-    if x1 - x0 > 8.0 * p && y1 - y0 > 8.0 * p {
-        c.rect(x0 + 3.0 * p, y0 + p, x1 - 3.0 * p, y0 + 2.0 * p, f(seam));
-        c.rect(x0 + p, y0 + 3.0 * p, x0 + 2.0 * p, y1 - 3.0 * p, f(seam));
+/// Generated record-stock surface; labels and interactions stay with callers.
+pub fn panel(c: &mut Canvas<'_>, r: [f32; 4], _fill: u32, highlight: bool, opacity: f32) {
+    c.art_slice(
+        crate::art::Slice::of(crate::art::Theme::Paper, crate::art::Skin::Plate),
+        r,
+        0.2,
+        opacity,
+    );
+    if highlight {
+        c.art(
+            crate::art::Image::Stock(crate::art::generated::KEYS[15]),
+            [r[0] + 3.0, r[3] - 2.0, r[2] - 3.0, r[3]],
+            opacity,
+        );
     }
 }
 

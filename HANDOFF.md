@@ -4924,3 +4924,55 @@ fallback is not enriched twice. This only changes the lyrics-fetch worker; final
 Clippy and the 298 client + two CLI tests pass. The recorded full-trace A/B and
 watchdog candidate is ff9d85f1a8, before this worker-only fix; no claim is made that
 music-enabled performance was benchmarked.
+
+## 152 — Generated HUD artwork and record-library launcher (local; push held)
+
+The owner authorized extraction of original reference pixels, then explicitly
+requested image-generated artwork for every HUD mod, a redesigned top bar, and a
+replacement for the rejected launcher layout. The new launcher uses a generated
+Play sleeve with neighboring real covers, editorial type, live server/account
+information, a single authored cream Play ticket, and small catalogue navigation
+rows. The oversized framed panel, blank color squares and large bitmap heading
+are removed from Home. Both the Play ticket and the featured sleeve launch the
+selected server through the existing login checks. Device-code copy, verification
+URI, sign-in errors, selected server and updater remain live.
+
+Generated art covers all 20 HUD kinds, 16 Keystrokes states, the catalogue-spine
+header and full-resolution shared stock. Runtime PNGs retain their actual pixels;
+values, inventory items and real album images remain dynamic. Short counters use
+whole components; tall lists retain unwarped emblems on quiet printed stock.
+Legacy Cutstone HUD/control/icon sheets are no longer embedded. Numeric HUD-theme
+selections retain their indices as Minimal / Ink / Paper / Clear. Original 53
+poster files remain intact; Armor uses an explicit original-pixel reference
+sleeve override. The four original Armor icons and toolbar symbols also come from
+reference extraction.
+
+The asset kit's new `hud-generated-v2` folder contains every generated original,
+isolated sprite, runtime atlas and all 24 complete generation prompts. Repack with
+`tools/pack_bob_generated_hud.py` and `tools/pack_bob_launcher_art.py`, passing that
+folder. Reference extraction uses `tools/extract_bob_reference.py` with the main
+Armor mockup. No existing source-kit poster or sheet was changed. The checkout
+retains packed runtime art and provenance, rather than all full-resolution source
+variants.
+
+Validation: formatting, strict package Clippy, 299 Rust unit tests plus two login
+CLI tests, layer check and public-tree check pass. Thirteen owned-reference
+fixtures remain ignored in the ordinary test invocation; their gate passed in
+handoff 151 and UI-only changes do not alter those classes. Native captures cover
+Home, the four other launcher pages, the new header, all three HUD materials and
+several Gameplay sheets. Full performance comparison and watchdog evidence are
+recorded separately for this candidate. The task's keep-awake guard stays active
+through captures/benchmarks; Bobtrench is paused and resumed by the benchmark
+wrapper.
+
+Push remains held at the owner's request. The new header/HUD/launcher are
+intentional later redesigns. Remaining original-mockup differences in neighboring
+poster artwork, parchment, tray and rasterized glyphs must not be described as a
+pixel-perfect match. Earlier live-track provider limitations still apply.
+
+Final handoff-152 performance result: three alternating full-trace pairs against
+b912d3d895 at 960x600, scale 1, passed `BENCH_REGRESSION=0`. Paired-median lobby
+frame p50 -0.72%, CPU p99 -29.32%; flyover frame p50 -5.32%, CPU p99 -24.85%.
+Watchdog passed 234 packets and two windows. Both paused Bobtrench processes were
+resumed. These results measure world rendering, not music-provider latency or
+active-song animation performance.

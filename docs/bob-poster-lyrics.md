@@ -1,7 +1,8 @@
 # Poster menu assets and word-timed lyrics
 
-The poster menu loads the owner's 53 original 720 × 1040 PNGs, including the six
-corrected two-line titles. The client supplies placement and motion; it no longer
+The poster menu preserves the owner's 53 original 720 × 1040 PNGs, including the six
+corrected two-line titles. An explicit reference override now uses the original mockup pixels for Armor.
+The client supplies placement and motion; it no longer
 composes poster illustrations or lettering. The records remain unchanged when a
 module is disabled. A supplied motion sheet supplies the hover sheen and switch
 stamp.
@@ -97,3 +98,70 @@ have visible differences. The rendered game world also differs from the mockup's
 background. Geometry checks and a side-by-side/overlay comparison must not be
 reported as a pixel-perfect raster match. No changes to the validated source art
 are implied by this implementation.
+
+## Original-pixel corrections and shared surfaces
+
+The owner approved deterministic original-pixel extraction on December 5, 2026.
+`tools/extract_bob_reference.py /path/to/01-armor-appearance.png` extracts the
+four Armor HUD silhouettes, toolbar wordmark/search/close, and unwarps the fully
+visible Armor sleeve. Outputs live in `art/reference/`; their source hash, crop
+rectangles and extraction method live in `extraction.json`. The source kit's 53
+PNGs remain intact. `finished.rs` and its generator explicitly select the Armor
+reference override. The HUD/header sprites occupy the previously unused chrome
+atlas tail, without an additional GPU layer. Alpha matting estimates the local
+background; edge samples and the sleeve's hand-traced alpha boundary still need
+visual review and are not claimed pixel-exact.
+
+Every HUD material, shared control, launcher icon, mode badge and module symbol
+now routes to the poster kit. The old Cutstone PNGs are no longer embedded or
+loaded. Numeric HUD-theme preferences retain their saved indices but now select
+Minimal, Ink, Paper and Clear. Paper uses dark default lettering; ink and pressed
+cobalt controls use cream. Main-menu search, profiles, all 53 module sheets and
+the Lyrics tabs retain the poster interaction model. Functional values and
+click targets remain live, rather than a flattened screenshot.
+
+Remaining reference differences include the settings parchment, neighboring
+poster art, tray texture, control shading and live font rasterization. Push is
+held at the owner's request; source asset integrity does not satisfy that gate.
+
+## Bespoke generated HUD artwork and new header
+
+The owner subsequently requested image-generated components for every HUD mod
+and explicitly asked to redesign the top bar. That supersedes original-pixel
+matching for those surfaces. `art/hud-generated/` records 22 original generated
+PNGs: one dedicated kit per HUD kind (20), the catalogue-spine header, and
+a full-resolution shared panel sheet. Originals and isolated sprites are exported
+in the asset kit under `hud-generated-v2/`.
+Keystrokes includes 16 separate key/backing/indicator states. The complete final
+prompts and built-in tool provenance are in `production-jobs.json`.
+
+`tools/pack_bob_generated_hud.py /path/to/hud-generated-v2` isolates connected alpha silhouettes, crops and
+resizes their original pixels into `hud-poster-plates.png`,
+`hud-poster-stock.png` and `poster-shell-stock.png`. It does not draw replacements for the generated art.
+`art/generated.rs` records the actual atlas rectangles. The 20 HUD kinds select
+their own generated backing, with a reserved illustration column and live values
+rendered separately. Keys and shared buttons use generated states. The header
+uses the generated record-jacket spine: an ink brand field, continuous cream
+catalogue index, cobalt selection strip and ink action area, replacing the old
+rounded pill bar. Search, category transitions and click regions use the revised
+geometry. The source kit's original posters remain unchanged.
+
+## Record-library launcher
+
+The owner rejected the first launcher reskin. The replacement uses a dedicated
+image-generated record-library composition: a Play sleeve flanked by real
+Keystrokes and Potions covers, editorial type on quiet ink stock, one cream Play
+ticket, and small server/Mods/Settings catalogue rows. The giant framed panel,
+blank color swatches, oversized bitmap heading and repeated keycap textures are
+removed from Home. Geometry and hit testing use the same fitted composition.
+The cover itself also launches the selected server. Sign-in state, player face,
+copy code, verification URI, server choice and updater remain live.
+
+`tools/pack_bob_launcher_art.py /path/to/hud-generated-v2` isolates and unwarps the
+original pixels of the generated Play sleeve and its printed Play ticket. The
+client places those PNGs; it does not approximate their illustration, paper or
+fixed button lettering. The complete 24 generation prompts are retained with
+source references. All raw generated originals and isolated components are in
+the asset kit; the checkout embeds only packed runtime PNGs and small reference
+overrides. Shared controls use full-resolution stock with safe inner slice cuts,
+so corner wear is preserved without smearing border pixels across the button.
