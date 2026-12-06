@@ -1625,7 +1625,7 @@ impl Menu {
                 let ink = if live {
                     art::INK
                 } else {
-                    style::fade(art::INK, 0.45)
+                    style::fade(art::INK, 0.68)
                 };
                 centered_text(canvas, text, rect, BODY, ink);
             }

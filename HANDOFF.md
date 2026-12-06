@@ -5050,3 +5050,39 @@ HUD materials, the mod-menu header and all eight cover placements. Full-size
 captures, contact sheets, checks and the itemized audit are stored in the
 external `dec05-codex154` validation folder. Layer/public-tree checks and the
 protected-file hash are recorded with the final local commit. No push or A/B.
+
+## 155 — Fix the 154 CPU-tail regression (App layout), darker disabled Undo
+
+Previous commit 229cfd3c19. 154 passed the gate but its trace A/B failed: in-game CPU frame
+time p99 (frame minus GPU) +144% lobby / +166% flyover against b912d3d895, frame p50 unchanged,
+consistent in every pair and in position-swapped runs. Quiet A/Bs (QUIET_ALL=1, Bobtrench
+SIGSTOPped and resumed, three alternating pairs) bisected it to `launcher.rs`, although the
+bench never constructs the launcher: 154 + launcher.rs@153 + hud_mods.rs@153 matched b912
+(+1.5% / +0.3%), while 154 with only hud_mods reverted, with 153's art layers, with
+`#[inline(never)]` on `Launcher::draw`, or on every public `Launcher` method stayed regressed
+(+95..+166%). Hot-function sizes (`Canvas::system_text`, `quad`, `render`, `art_slice`,
+`window_event`) were unchanged, so this was not inlining.
+
+Cause: 154 removed `Launcher::started: Instant` (16 bytes). `App` stores `Option<Launcher>`
+inline, so the change re-laid-out `App` and doubled the CPU tail without any launcher code
+running. Restoring the field (documented in place, otherwise unused) fixes it. The specific
+layout-sensitive hot field (likely a cache-line split or false sharing with a worker thread) is
+not yet identified; until it is, treat `Launcher`/`App` size changes as performance changes and
+A/B them. A proper fix would isolate that field (e.g. cache-line alignment) or box rarely-used
+`App` members.
+
+The editor's disabled Undo now uses ink at 68% (was 45%; still faint on parchment).
+
+Checks on this tree: workshop gate all PASS (FMT, CLIPPY, CLIPPY_ALLOC, LAYERS, TREE,
+TRACE_TESTS, PY_TESTS, REFERENCE incl. 312 native tests, RELEASE, WATCHDOG 234 packets / 2
+windows, PRIVACY). Quiet A/B vs b912d3d895, 960x600 scale 1, three pairs:
+- first run: lobby cpu_p99 -9.50%, flyover cpu_p99 -0.81%, flyover p50 -1.24%; lobby p50
+  +6.67% (pairs +0.34/+6.67/+9.30%) with the machine under load (Claude desktop renderer ~140%
+  CPU) — BENCH_REGRESSION=1, recorded, not loosened;
+- unchanged rerun: lobby p50 -4.86%, lobby cpu_p99 -2.12%, flyover p50 -1.30%, flyover cpu_p99
+  -4.40% — BENCH_REGRESSION=0.
+An earlier build with the same struct layout (plus inline hints) also passed: -0.22% / -0.34%
+cpu_p99. Full evidence: validation dec05-claude/REGRESSION-154.md and the ab-*.out logs.
+
+Known follow-up: at small windows (960x600) the editor's bottom hint strip overlaps HUD cards
+placed mid-screen; the Items header text overlaps its plate glyph.

@@ -560,6 +560,13 @@ pub struct Launcher {
     pinger: Pinger,
     news: Vec<Entry>,
     news_page: usize,
+    /// When this launcher opened. Unread since the 154 redesign, but kept:
+    /// `App` holds `Option<Launcher>` inline, and removing these 16 bytes
+    /// shifted `App`'s layout enough to double the in-game CPU frame-time
+    /// tail (p99) in the trace bench without running any launcher code.
+    /// See HANDOFF 155 before changing this struct's size.
+    #[allow(dead_code)]
+    started: std::time::Instant,
     /// Home's account menu (Sign out) is open.
     account_menu: bool,
 }
@@ -575,6 +582,7 @@ impl Launcher {
             pinger: Pinger::default(),
             news: news(include_str!("../NEWS.md")),
             news_page: 0,
+            started: std::time::Instant::now(),
             account_menu: false,
         }
     }
