@@ -585,7 +585,12 @@ impl App {
                 }
             },
         };
-        if let Err(error) = spawn_game(&format!("{host}:{port}"), &options::handoff(&session)) {
+        let display = self.renderer.as_ref().and_then(|r| display_of(&r.window));
+        if let Err(error) = spawn_game(
+            &format!("{host}:{port}"),
+            &options::handoff(&session),
+            display.as_deref(),
+        ) {
             self.notice(format!("Couldn't start the game: {error}"));
             return;
         }
@@ -634,7 +639,12 @@ impl App {
 
     fn back_to_launcher(&mut self, event_loop: &ActiveEventLoop) {
         if self.from_launcher {
-            reopen_launcher();
+            reopen_launcher(
+                self.renderer
+                    .as_ref()
+                    .and_then(|r| display_of(&r.window))
+                    .as_deref(),
+            );
             event_loop.exit();
             return;
         }
@@ -1498,6 +1508,15 @@ impl ApplicationHandler for App {
                 winit::dpi::Size::Logical(LogicalSize::new(f64::from(width), f64::from(height)))
             })
             .with_min_inner_size(LogicalSize::new(320.0, 240.0));
+        // The launcher and the game it starts open on the same display: the
+        // one named in `BOB_DISPLAY` (the other window's), else the main one.
+        let attributes = match (!self.bench && self.smoke_frames.is_none())
+            .then(|| display_origin(event_loop, &self.settings.video.window_size))
+            .flatten()
+        {
+            Some(position) => attributes.with_position(position),
+            None => attributes,
+        };
         let result = event_loop
             .create_window(attributes)
             .map_err(|error| error.to_string())
@@ -3227,6 +3246,40 @@ impl ApplicationHandler for App {
     }
 }
 
+/// The display `window` is on, as `BOB_DISPLAY` carries it: its desktop
+/// origin in physical pixels, "x,y".
+fn display_of(window: &Window) -> Option<String> {
+    let origin = window.current_monitor()?.position();
+    Some(format!("{},{}", origin.x, origin.y))
+}
+
+/// Where a new window goes so it opens centred on the display `BOB_DISPLAY`
+/// names (the launcher's, for the game; the game's, for the launcher it
+/// reopens), or on the main display when there is none.
+fn display_origin(
+    event_loop: &ActiveEventLoop,
+    window_size: &[u32; 2],
+) -> Option<winit::dpi::PhysicalPosition<i32>> {
+    let wanted = std::env::var("BOB_DISPLAY").ok().and_then(|value| {
+        let (x, y) = value.split_once(',')?;
+        Some((x.trim().parse::<i32>().ok()?, y.trim().parse::<i32>().ok()?))
+    });
+    let monitor = wanted
+        .and_then(|(x, y)| {
+            event_loop
+                .available_monitors()
+                .find(|m| m.position().x == x && m.position().y == y)
+        })
+        .or_else(|| event_loop.primary_monitor())?;
+    let scale = monitor.scale_factor();
+    let (origin, size) = (monitor.position(), monitor.size());
+    let width = (f64::from(window_size[0]) * scale).round() as i32;
+    let height = (f64::from(window_size[1]) * scale).round() as i32;
+    let x = origin.x + ((size.width as i32 - width) / 2).max(0);
+    let y = origin.y + ((size.height as i32 - height) / 2).max(0);
+    Some(winit::dpi::PhysicalPosition::new(x, y))
+}
+
 /// 96% of the window's display refresh period (16 ms at 60 Hz, 8 ms at
 /// 120 Hz), or 16 ms when the display does not report a rate. Redrawing back
 /// to back instead starves CoreAnimation of its drawables on the main thread.
@@ -3592,14 +3645,18 @@ fn main() -> Result<(), Box<dyn Error>> {
 /// Start the game for `address` and write the launcher's `handoff` line to
 /// its stdin. Its log goes to `game.log` beside the settings; nothing it
 /// logs carries a token.
-fn spawn_game(address: &str, handoff: &str) -> std::io::Result<()> {
+fn spawn_game(address: &str, handoff: &str, display: Option<&str>) -> std::io::Result<()> {
     use std::io::Write;
     use std::process::{Command, Stdio};
     let log = updater::support_dir().and_then(|dir| {
         std::fs::create_dir_all(&dir).ok()?;
         std::fs::File::create(dir.join("game.log")).ok()
     });
-    let mut child = Command::new(updater::program()?)
+    let mut command = Command::new(updater::program()?);
+    if let Some(display) = display {
+        command.env("BOB_DISPLAY", display);
+    }
+    let mut child = command
         .arg("--play")
         .arg(address)
         .stdin(Stdio::piped())
@@ -3614,10 +3671,14 @@ fn spawn_game(address: &str, handoff: &str) -> std::io::Result<()> {
 
 /// Open the launcher again after the game, from the program on disk (so an
 /// update installed meanwhile is the one that opens).
-fn reopen_launcher() {
+fn reopen_launcher(display: Option<&str>) {
     use std::process::{Command, Stdio};
     if let Ok(program) = updater::program() {
-        let _ = Command::new(program)
+        let mut command = Command::new(program);
+        if let Some(display) = display {
+            command.env("BOB_DISPLAY", display);
+        }
+        let _ = command
             .stdin(Stdio::null())
             .stdout(Stdio::null())
             .stderr(Stdio::null())

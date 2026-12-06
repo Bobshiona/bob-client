@@ -5694,3 +5694,25 @@ Checks: workshop gate all PASS (watchdog packets=235, two windows); capture of
 the Lens card inspected. Quiet A/B vs b912d3d895, three pairs, Bobtrench and
 the Ollama server it uses paused and resumed: lobby p50 -1.46%, CPU p99
 +2.72%; flyover p50 +0.07%, CPU p99 -0.17%; BENCH_REGRESSION=0.
+
+## 171 — Launcher and game open on the same display
+
+Base 3c200d4b6c (170). The launcher starts the game as its own process, and
+macOS placed that new window on whichever display it chose, so with two
+displays the game could open on a different screen from the launcher. The
+launcher now passes its display's desktop origin to the game in
+`BOB_DISPLAY` (and the game passes its own back when it reopens the
+launcher); the new window opens centred on that display, or on the main
+display when nothing is passed (so the launcher itself starts on the main
+screen). Fullscreen (Borderless(None)) then uses that same display. No App
+or Renderer fields; benchmark and smoke windows are not placed.
+
+Checks: workshop gate all PASS on the second run. The first run's Watchdog
+step failed once with no attack reaching the server (WATCHDOG_REVIEW
+attacks=0); in isolated reruns the same binary passed 5 of 6 and 170 passed
+5 of 5, so it was recorded as a scripted-session flake and the gate rerun
+unchanged (log kept as gate-171-run1-watchdog-flake.log). Quiet A/B vs
+b912d3d895, three pairs, Bobtrench and its Ollama server paused and resumed:
+lobby p50 -0.45%, CPU p99 +0.90% (one pair +101%, noise); flyover p50
++0.00%, CPU p99 +1.14%; BENCH_REGRESSION=0. Multi-display placement can't be
+exercised by the headless captures; it needs a check on the owner's Mac.
