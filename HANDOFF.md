@@ -5682,3 +5682,15 @@ Final binary SHA-256:
 0b3fd0c4a8a412d11f4a61ab076b33d8a212d3079bd0101c459b9d24b04fc860.
 Evidence: ~/Developer/horizon-189-validation/dec06-codex169/.
 Remaining queue: boats/minecarts, remaining mobs and Lens contrast.
+
+## 170 — Lens lyric neighbours readable on dark covers
+
+Base b9a943dbcc (169). The Lens animation drew the words around the focused
+one in the cover's second colour; on a dark cover (the sample's navy) that
+was dark on the dark card. Neighbours now take that colour lifted 65% toward
+the card's cream, so they keep a hint of the cover and read. Lens only.
+
+Checks: workshop gate all PASS (watchdog packets=235, two windows); capture of
+the Lens card inspected. Quiet A/B vs b912d3d895, three pairs, Bobtrench and
+the Ollama server it uses paused and resumed: lobby p50 -1.46%, CPU p99
++2.72%; flyover p50 +0.07%, CPU p99 -0.17%; BENCH_REGRESSION=0.

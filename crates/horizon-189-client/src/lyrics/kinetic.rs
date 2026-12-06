@@ -298,7 +298,14 @@ pub(super) fn draw(
                 weight,
                 argb(
                     alpha * (0.45 + 0.55 * (-d * d).exp()),
-                    if i == active { color(i) } else { secondary },
+                    // Neighbours keep a hint of the cover's second colour,
+                    // lifted toward the card's cream: a dark cover colour
+                    // was dark on the dark card.
+                    if i == active {
+                        color(i)
+                    } else {
+                        mix(secondary, 0xF4E9D6, 0.65)
+                    },
                 ),
             );
         }
