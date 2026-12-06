@@ -702,7 +702,7 @@ fn player(
             let used = (entity.flags & 0x10 != 0).then_some(entity.use_ticks as f32);
             let held = out.len();
             crate::hand::third_person(out, hand, item, registry, sneaking, used, cast);
-            if let Some(layer) = glint_layer.filter(|_| has_glint(item)) {
+            if let Some(layer) = glint_layer.filter(|_| item.id != 397 && has_glint(item)) {
                 item_glint(glint, &out[held..], layer, millis);
             }
         } else if let Some(layer) = held_texture(item.id).map(|t| t as u32) {
@@ -1350,8 +1350,10 @@ fn dropped_item(
     let age = entity.age as f32 + partial;
     let hover = noise(id as u64) * PI * 2.0;
     let bob = (age / 10.0 + hover).sin() * 0.1 + 0.1;
-    let cube = block_item(item);
-    let (lift, scale) = if cube {
+    let cube = block_item(item) || item.id == 397;
+    let (lift, scale) = if item.id == 397 {
+        (0.0, 1.0)
+    } else if cube {
         (3.0 / 16.0, 0.25)
     } else {
         (2.0 / 16.0, 0.5)
@@ -1383,7 +1385,9 @@ fn dropped_item(
         }
         part *= Mat4::from_translation(Vec3::new(0.0, lift, 0.0))
             * Mat4::from_scale(Vec3::splat(scale));
-        if cube {
+        if item.id == 397 {
+            crate::head_items::mesh(out, part, item);
+        } else if cube {
             registry.held_block(out, item, part);
         } else if let Some(layer) = registry.item_layer(item) {
             registry.item_mesh(
@@ -2956,14 +2960,43 @@ pub fn player_head(out: &mut Vec<Vertex>, head: &Head, skin: u32) {
 
 /// `TileEntitySkullRenderer` with `ModelSkeletonHead` (or the player head).
 pub fn skull(out: &mut Vec<Vertex>, at: Vec3, facing: u8, kind: u8, rotation: u8, light: f32) {
-    let texture = match kind {
+    let texture = skull_texture(kind);
+    skull_model(out, at, facing, rotation, texture as u32, kind == 3, light);
+}
+
+/// Vanilla's five skull material choices (TileEntitySkullRenderer).
+pub(crate) fn skull_texture(kind: u8) -> Texture {
+    match kind {
         1 => Texture::WitherSkeleton,
         2 => Texture::Zombie,
         3 => Texture::Steve,
         4 => Texture::Creeper,
         _ => Texture::Skeleton,
-    };
-    skull_model(out, at, facing, rotation, texture as u32, kind == 3, light);
+    }
+}
+/// RenderItem.renderItem and TileEntityItemStackRenderer.renderByItem's
+/// builtin skull chain, after the item's camera transform, in block units.
+pub(crate) fn item_skull(out: &mut Vec<Vertex>, m: Mat4, kind: u8, layer: u32) {
+    let pixel = m
+        * Mat4::from_rotation_y(PI)
+        * Mat4::from_translation(Vec3::new(0.0, -0.25, 0.0))
+        * Mat4::from_scale(Vec3::new(-1.0 / 16.0, -1.0 / 16.0, 1.0 / 16.0));
+    add(
+        out,
+        pixel,
+        cuboid(0.0, 0.0, [-4.0, -8.0, -4.0], [8, 8, 8]),
+        layer,
+        [1.0; 3],
+    );
+    if kind == 3 {
+        add(
+            out,
+            pixel,
+            cuboid(32.0, 0.0, [-4.0, -8.0, -4.0], [8, 8, 8]).inflated(0.25),
+            layer,
+            [1.0; 3],
+        );
+    }
 }
 
 fn skull_model(

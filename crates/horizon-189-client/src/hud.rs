@@ -758,7 +758,9 @@ pub fn item_slot(
         }
         true
     });
-    let drawn = drawn || block_icon(canvas, registry, item, x, y);
+    let drawn = drawn
+        || crate::head_items::icon(canvas, item, x, y)
+        || block_icon(canvas, registry, item, x, y);
     if !drawn {
         match registry.item_layer(item) {
             Some(layer) => {
@@ -770,8 +772,7 @@ pub fn item_slot(
                     canvas.item_glint(layer, glint, x, y, crate::models::millis());
                 }
             }
-            // No sprite (player heads, until they render): a quiet mark
-            // rather than the raw item id.
+            // A missing pack sprite gets a quiet mark rather than its raw id.
             None => {
                 canvas.text("?", x + 6.0, y + 4.0, 0xFFA0_A0A0, true);
             }

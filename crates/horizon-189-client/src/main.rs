@@ -28,6 +28,7 @@ mod glass;
 mod greedy;
 mod hand;
 mod hardness;
+mod head_items;
 mod hud;
 mod hud_mods;
 mod inventory;

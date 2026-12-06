@@ -931,10 +931,7 @@ impl Entities {
                 {
                     let owner = item
                         .as_ref()
-                        .filter(|i| i.id == 397 && i.damage == 3)
-                        .and_then(|i| i.nbt.as_ref())
-                        .and_then(|tag| tag.get("SkullOwner"))
-                        .and_then(crate::block_entities::Owner::from_nbt)
+                        .and_then(crate::block_entities::Owner::from_item)
                         .map(std::sync::Arc::new);
                     *target = item;
                     let index = match slot {

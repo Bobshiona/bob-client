@@ -5525,3 +5525,50 @@ Final binary SHA-256:
 Evidence: ~/Developer/horizon-189-validation/dec06-codex165/.
 Skull inventory/held-item rendering and Home's record flankers are the next
 separate queue items; skull helmets are included here.
+
+## 166 — Skull item icons and held heads
+
+Base f77c7fcad8 (165). Item 397 now uses its builtin skull model in inventory,
+hotbar, first person, third person and dropped-item rendering. Variants 0/1/2/4
+use skeleton/wither/zombie/creeper materials; variant 3 uses SkullOwner's
+textures property, with Steve fallback. Invalid metadata falls back to skeleton.
+The runtime needs no account, API key or manual files for these textures:
+server-supplied properties feed the existing asynchronous skins::Loader.
+
+References: owned 1.8.9 javap for RenderItem (bjh),
+TileEntityItemStackRenderer (bfi) and BuiltInModel (bos, isGui3d=true), the
+owned skull_* item model camera transforms, and the existing
+TileEntitySkullRenderer geometry. All five variants use the same camera
+transform chain. Builtin heads skip the generated-item glint, as vanilla does.
+No UI art assets or fonts changed; material pixels come from owned resources
+or the existing validated Mojang texture pipeline.
+
+A boxed thread-local cache caps item profiles at 128, queues only recently
+visible profiles (120-frame grace, periodically pruned), and avoids allocating
+itself when no textured head is drawn. Icon projection is cached once; each
+face keeps all four corners under either ModelBox winding. Unit checks cover
+projection bounds/closed faces, shared texture identity, bounded residency,
+and stale-slot fallback after inactivity. Head identity uses the texture value
+rather than an owner Id that a server menu may reuse; equipment/helmet heads
+use the same identity. No App/Renderer/UI fields or settings keys changed;
+App still measures 10,576 bytes, Entity 496 and Settings 704.
+
+Checks: full gate PASS (fmt, strict and alloc-count Clippy, layers/tree,
+trace/Python tests, reference 339 client + 2 CLI tests, owned constructor oracle,
+release, Watchdog 234 packets / two windows, privacy). Final native inventory,
+fallback, two distinct public custom textures, first/third person and skull
+helmet captures were inspected. The custom textures deliberately shared one
+owner Id; both rendered distinctly and loaded through the existing worker.
+The inventory capture caught a winding error before release; the corrected
+four-corner projection has a regression check. A stale shared release
+dependency was rebuilt before the final binary; the final gate evidence is
+gate-run-2 plus gate-finish, and captures-final uses that final binary.
+
+Quiet A/B vs b912d3d895, QUIET_ALL=1, three alternating pairs, Bobtrench and
+children paused/resumed, unchanged limits: lobby p50 -2.70%, CPU p99 +1.12%;
+flyover p50 -0.21%, CPU p99 +0.78%. BENCH_REGRESSION=0. All three pairs
+were close; no rerun. This gates default gameplay, not a menu filled with
+custom heads. Final binary SHA-256:
+e36043f95334577feaa2c11ca607229fcf628f7a066505c6fb09693630bb9ce0.
+Evidence: ~/Developer/horizon-189-validation/dec06-codex166/.
+Home's random record flankers remain the final separate queue item.

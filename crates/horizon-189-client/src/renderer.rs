@@ -94,6 +94,7 @@ impl Renderer {
         gui_scale: u32,
         fov: f32,
     ) -> Result<Self, Box<dyn Error>> {
+        crate::head_items::clear();
         let mut descriptor = wgpu::InstanceDescriptor::new_without_display_handle();
         // Enforce Metal explicitly. Environment backend overrides cannot select
         // an alternative API for this executable.
@@ -502,21 +503,25 @@ impl Renderer {
         let Some(scene) = &mut self.scene else {
             return Ok(());
         };
+        crate::head_items::begin_frame();
         let own_uuid = own.map(|(uuid, _)| *uuid);
         // The loader's active set is exactly the entities' UUIDs and our own:
         // one hash probe per skin instead of a scan of every entity.
-        self.skin_loader.retain(
-            entities
-                .iter()
-                .map(|(_, e)| e.uuid)
-                .chain(own_uuid)
-                .chain(heads.iter().map(|head| head.uuid))
-                .chain(
-                    entities
-                        .iter()
-                        .flat_map(|(_, e)| e.equipment_heads.iter().flatten().map(|o| o.uuid)),
-                ),
-        );
+        crate::head_items::with_profiles(|profiles| {
+            self.skin_loader.retain(
+                entities
+                    .iter()
+                    .map(|(_, e)| e.uuid)
+                    .chain(profiles.iter().map(|(uuid, _)| *uuid))
+                    .chain(own_uuid)
+                    .chain(heads.iter().map(|head| head.uuid))
+                    .chain(
+                        entities
+                            .iter()
+                            .flat_map(|(_, e)| e.equipment_heads.iter().flatten().map(|o| o.uuid)),
+                    ),
+            );
+        });
         self.skins
             .retain(|uuid, _| self.skin_loader.is_active(*uuid));
         self.skin_images
@@ -538,6 +543,11 @@ impl Renderer {
                 self.skin_loader.request(owner.uuid, &owner.profile);
             }
         }
+        crate::head_items::with_profiles(|profiles| {
+            for (uuid, profile) in profiles {
+                self.skin_loader.request(*uuid, profile);
+            }
+        });
         while let Some(result) = self.skin_loader.poll_result() {
             match result {
                 Ok(loaded) => {
@@ -566,6 +576,7 @@ impl Renderer {
                             loaded.slim
                         );
                         self.skin_images.insert(loaded.uuid, loaded);
+                        crate::head_items::bindings_changed();
                     }
                 }
                 Err((_, error)) => {
@@ -573,6 +584,7 @@ impl Renderer {
                 }
             }
         }
+        crate::head_items::sync(&self.skins);
         let mut vertices = std::mem::take(&mut self.entity_vertices);
         vertices.clear();
         let [mut crack, mut glint, mut through, mut tested, mut lines] =
@@ -862,6 +874,7 @@ impl Renderer {
         }
         self.pose = PositionLook::default();
         self.skins.clear();
+        crate::head_items::clear();
         self.skin_images.clear();
         self.skin_loader.reset();
         if let Some(scene) = &mut self.scene {

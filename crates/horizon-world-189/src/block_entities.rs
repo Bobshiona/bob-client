@@ -76,6 +76,26 @@ pub struct Owner {
 }
 
 impl Owner {
+    /// Item identities follow the texture, even if a menu reuses an owner Id.
+    pub fn from_item(item: &horizon_protocol_47::nbt::Item) -> Option<Self> {
+        if item.id != 397 || item.damage != 3 {
+            return None;
+        }
+        let mut owner = Self::from_nbt(item.nbt.as_ref()?.get("SkullOwner")?)?;
+        let value = &owner
+            .profile
+            .properties
+            .iter()
+            .find(|p| p.name == "textures")?
+            .value;
+        owner.uuid = value
+            .bytes()
+            .fold(0x6c62_272e_07bb_0142_62b8_2175_6295_c58d, |hash, byte| {
+                (hash ^ u128::from(byte)).wrapping_mul(0x0000_0000_0100_0000_0000_0000_0000_013b)
+            });
+        Some(owner)
+    }
+
     pub fn from_nbt(tag: &Tag) -> Option<Self> {
         let name = tag
             .get("Name")

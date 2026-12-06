@@ -382,6 +382,16 @@ fn held_item(
     used: Option<f32>,
     cast: bool,
 ) {
+    if item.id == 397 {
+        crate::head_items::mesh(
+            out,
+            m * Mat4::from_scale(Vec3::splat(2.0))
+                * rotate(-180.0, Y)
+                * Mat4::from_scale(Vec3::splat(0.55)),
+            item,
+        );
+        return;
+    }
     if (1..198).contains(&item.id) && !flat_block(item.id) {
         // `ItemRenderer.renderItem` doubles 3D models, block item models
         // carry no first-person transform except these few, and
@@ -520,6 +530,10 @@ fn display(rotation: [f32; 3], translation: [f32; 3], scale: f32) -> Mat4 {
 
 /// The `THIRD_PERSON` display of the 1.8.9 item models, by item.
 fn third_person_display(item: &Item) -> Mat4 {
+    if item.id == 397 {
+        return display([180.0, -45.0, 0.0], [0.0, 1.0, -2.5], 0.25);
+    }
+
     if (1..198).contains(&item.id) && !flat_block(item.id) {
         let (rotation, translation) = match item.id {
             // Carpets, trapdoors, daylight sensors and snow layers.
@@ -577,7 +591,12 @@ pub(crate) fn third_person(
     // Every held item is doubled once: 3D (block) models by
     // `ItemRenderer.renderItem`, flat ones by `RenderItem.preTransform`.
     m *= Mat4::from_scale(Vec3::splat(2.0));
-    m = m * third_person_display(item) * Mat4::from_scale(Vec3::splat(0.5));
+    m *= third_person_display(item);
+    if item.id == 397 {
+        crate::head_items::mesh(out, m, item);
+        return;
+    }
+    m *= Mat4::from_scale(Vec3::splat(0.5));
     if block {
         registry.held_block(out, item, m);
     } else {
@@ -711,7 +730,7 @@ pub fn draw(
             held_item(out, m, item, registry, used, frame.cast);
             if let Some(layer) = registry
                 .sprite("enchanted_item_glint")
-                .filter(|_| crate::models::has_glint(item))
+                .filter(|_| item.id != 397 && crate::models::has_glint(item))
             {
                 crate::models::item_glint(glint, &out[start..], layer, frame.millis);
             }
