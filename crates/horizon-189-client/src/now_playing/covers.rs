@@ -138,6 +138,7 @@ fn masked(mut im: RgbaImage, corner: usize) -> RgbaImage {
 }
 
 pub fn prepare(bytes: &[u8], identity: &str) -> Option<Art> {
+    crate::fight_mode::wait();
     if bytes.len() > 8 << 20 {
         return None;
     }
@@ -149,6 +150,7 @@ pub fn prepare(bytes: &[u8], identity: &str) -> Option<Art> {
     limits.max_image_width = Some(4096);
     limits.max_image_height = Some(4096);
     reader.limits(limits);
+    crate::fight_mode::wait();
     let source = reader.decode().ok()?.into_rgba8();
     let square = imageops::resize(&source, 128, 128, FilterType::Lanczos3);
     let png = encode(&square)?;
@@ -181,6 +183,7 @@ pub fn prepare(bytes: &[u8], identity: &str) -> Option<Art> {
         .map_or(0xB8C5E8, |(_, c)| *c);
     let mut pngs = Vec::new();
     for corner in 0..3 {
+        crate::fight_mode::wait();
         pngs.push(encode(&masked(square.clone(), corner))?);
     }
     let (map, wool) = (map_palette(), wool_palette());
@@ -189,6 +192,7 @@ pub fn prepare(bytes: &[u8], identity: &str) -> Option<Art> {
         // Each block is its area's average, not one arbitrary source pixel.
         let averaged = imageops::resize(&square, grid, grid, FilterType::Triangle);
         for treatment in 0..TREATMENTS {
+            crate::fight_mode::wait();
             let mut small = averaged.clone();
             if treatment >= 3 {
                 let palette = if treatment <= 4 { &map } else { &wool };
@@ -218,6 +222,7 @@ pub fn prepare(bytes: &[u8], identity: &str) -> Option<Art> {
             }
             let large = imageops::resize(&small, 128, 128, FilterType::Nearest);
             for corner in 0..3 {
+                crate::fight_mode::wait();
                 pngs.push(encode(&masked(large.clone(), corner))?);
             }
         }

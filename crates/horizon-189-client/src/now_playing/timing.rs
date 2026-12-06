@@ -217,11 +217,13 @@ fn cached(track: &Track) -> Option<Vec<Line>> {
 }
 
 fn save(track: &Track, lines: &[Line]) {
+    crate::fight_mode::wait();
     if let Some(path) = cache_path(track)
         && let Some(dir) = path.parent()
     {
         let _ = std::fs::create_dir_all(dir);
         if let Ok(bytes) = serde_json::to_vec(lines) {
+            crate::fight_mode::wait();
             let temp = path.with_extension("tmp");
             if std::fs::write(&temp, bytes).is_ok() {
                 let _ = std::fs::rename(temp, path);
@@ -231,6 +233,7 @@ fn save(track: &Track, lines: &[Line]) {
 }
 
 pub(super) fn fetch(track: &Track) -> Option<Vec<Line>> {
+    crate::fight_mode::wait();
     // Optional passive override; the automatic waterfall never requires it.
     if let Some(path) = cache_path(track).map(|p| p.with_extension("yaml"))
         && path.metadata().is_ok_and(|m| m.len() <= 2 << 20)

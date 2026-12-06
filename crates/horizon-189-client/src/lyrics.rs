@@ -169,7 +169,7 @@ impl Default for Options {
     fn default() -> Self {
         Self {
             style: 0,
-            extras: [0, 3, 0, 0, 1, 2, 4, 0, 0, 0, 0, 0, 0, 1, 1, 1, 1, 1, 1, 0],
+            extras: [0, 3, 0, 0, 1, 2, 4, 0, 0, 0, 0, 0, 0, 1, 3, 1, 1, 1, 1, 0],
             art_anchor: [0.75, 0.25],
             size: 1,
             color: 0,
@@ -321,7 +321,7 @@ pub struct WorldLine {
     pub previous: Option<(String, f32)>,
     /// Clouds: the previous line breaks apart word by word instead of rising.
     pub scatter: bool,
-    /// The cover as 32 x 32 RGB pixels hung beside the line: 1 left, 2 right, 3 above.
+    /// The cover as 32 x 32 RGB pixels hung beside the line: 1 left, 2 right, 3 behind.
     pub cover: Option<(Vec<u8>, u8)>,
     /// Constellation: 0 off, else stars at the words joined by faint lines
     /// (the renderer's caller turns "at night" into on or off).
@@ -1430,6 +1430,17 @@ mod tests {
                 .lyric_position,
             1.0
         );
+    }
+
+    #[test]
+    fn sky_cover_defaults_behind_without_replacing_saved_choices() {
+        assert_eq!(Options::default().extras[14], 3);
+        assert_eq!(Options::parse(Some(&json!({}))).extras[14], 3);
+        for cover in 0..=3 {
+            let mut options = Options::default();
+            options.extras[14] = cover;
+            assert_eq!(Options::parse(Some(&options.to_json())).extras[14], cover);
+        }
     }
 
     #[test]

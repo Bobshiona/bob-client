@@ -21,6 +21,7 @@ mod connection;
 mod container_input;
 mod controls_screen;
 mod debug;
+mod fight_mode;
 mod frame_stats;
 mod gameplay;
 mod glass;
@@ -163,6 +164,8 @@ struct App {
     /// The Hide Lyrics key's toggle.
     lyrics_hidden: bool,
     fight: (Option<std::time::Instant>, u32, f32),
+    /// Fade and deferred-save state stay off App’s inline hot data.
+    fight_mode: Box<fight_mode::State>,
     /// `--smoke-lyrics`: a sample song instead of the Mac's.
     smoke_lyrics: Option<std::time::Instant>,
     network: Option<network::Network>,
@@ -1221,6 +1224,11 @@ impl App {
     }
 
     fn save_settings(&self) {
+        self.fight_mode.settings_pending.set(true);
+        if fight_mode::blocked() {
+            return;
+        }
+        self.fight_mode.settings_pending.set(false);
         if let Err(error) = self.settings.save() {
             eprintln!("SETTINGS_SAVE_FAILED {error}");
         }
@@ -1698,6 +1706,9 @@ impl ApplicationHandler for App {
                     return;
                 }
                 let frame_started = Instant::now();
+                if self.fight_mode.settings_pending.get() && !fight_mode::blocked() {
+                    self.save_settings();
+                }
                 // `Minecraft.runGameLoop`: the time since the last frame began.
                 if let Some(previous) = self.last_frame.replace(frame_started) {
                     let nanos = frame_started.duration_since(previous).as_nanos();
@@ -1884,6 +1895,21 @@ impl ApplicationHandler for App {
                     }
                     // Bridge Trainer: your own placements and sneaks, timed.
                     let t = &self.settings.toggles;
+                    // Track combat even when lyrics are off. Render work never waits.
+                    let at = frame_started;
+                    let (_, combo, health) = self.fight;
+                    let swung = self.fight_mode.activity(snapshot.swing, snapshot.hand.hurt);
+                    if snapshot.combo > combo || snapshot.vitals.health < health || swung {
+                        self.fight.0 = Some(at);
+                        self.fight_mode.hit(at);
+                    }
+                    self.fight.1 = snapshot.combo;
+                    self.fight.2 = snapshot.vitals.health;
+                    let fight = self
+                        .fight
+                        .0
+                        .map(|t| at.saturating_duration_since(t).as_secs_f32());
+                    self.fight_mode.update(fight, at);
                     // Lyrics: the Mac's Now Playing song while a style is on;
                     // a hit landed or taken dims them for a few seconds.
                     let mut options = self.settings.lyrics;
@@ -1896,16 +1922,13 @@ impl ApplicationHandler for App {
                         self.lyric_view = None;
                     } else {
                         let at = std::time::Instant::now();
-                        if self.music.is_none() && self.smoke_lyrics.is_none() && !preview {
+                        if self.music.is_none()
+                            && self.smoke_lyrics.is_none()
+                            && !preview
+                            && !fight_mode::blocked()
+                        {
                             self.music = Some(now_playing::Player::start());
                         }
-                        let (_, combo, health) = self.fight;
-                        if (snapshot.combo > combo) || snapshot.vitals.health < health {
-                            self.fight.0 = Some(at);
-                        }
-                        self.fight.1 = snapshot.combo;
-                        self.fight.2 = snapshot.vitals.health;
-                        let fight = self.fight.0.map(|t| at.duration_since(t).as_secs_f32());
                         let song = match self.smoke_lyrics {
                             Some(start) => Some(lyrics::sample(
                                 5.0 + at.duration_since(start).as_secs_f64() % 16.0,
@@ -1931,7 +1954,15 @@ impl ApplicationHandler for App {
                                 self.settings.lyrics.offset = 0;
                                 options.offset = 0;
                             }
-                            self.lyric_display.view(&song, options, yaw, fight, at)
+                            let sky = matches!(options.style, 3 | 4);
+                            self.lyric_display
+                                .view(&song, options, yaw, if sky { None } else { fight }, at)
+                                .map(|mut view| {
+                                    if let Some(world) = &mut view.world {
+                                        world.alpha *= self.fight_mode.alpha(at);
+                                    }
+                                    view
+                                })
                         });
                     }
                     if self.smoke_bridge {
@@ -2707,6 +2738,14 @@ impl ApplicationHandler for App {
                         .is_some_and(|limit| self.frames + 1 >= limit)
                         && (self.network.is_none() || renderer.world_ready())
                         && renderer.art_ready();
+                    if last && self.capture.is_some() {
+                        eprintln!(
+                            "LYRICS_FIGHT_CAPTURE alpha={:.3} quiet_blocked={} last_activity_ms={:?}",
+                            self.fight_mode.alpha(Instant::now()),
+                            fight_mode::blocked(),
+                            self.fight.0.map(|t| t.elapsed().as_millis())
+                        );
+                    }
                     let capture = if last { self.capture.take() } else { None };
                     if self
                         .smoke_frames
@@ -3114,6 +3153,10 @@ impl ApplicationHandler for App {
     fn exiting(&mut self, _event_loop: &ActiveEventLoop) {
         self.release_cursor();
         self.network.take();
+        if self.fight_mode.settings_pending.get() {
+            fight_mode::wait();
+            self.save_settings();
+        }
     }
 }
 
@@ -3251,6 +3294,7 @@ fn main() -> Result<(), Box<dyn Error>> {
         lyric_view: None,
         lyrics_hidden: false,
         fight: (None, 0, 0.0),
+        fight_mode: Default::default(),
         smoke_lyrics: options.smoke_lyrics.map(|_| std::time::Instant::now()),
         connection: {
             let mut screen =

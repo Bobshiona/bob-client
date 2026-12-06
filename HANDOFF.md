@@ -5336,3 +5336,33 @@ Padded copy (App + 16 bytes, the shift that doubled CPU p99 in 154), same
 setup: lobby p50 -4.41%, CPU p99 -19.64%; flyover p50 -0.70%, CPU p99
 -7.93%; BENCH_REGRESSION=0. One pad position only, so this shows the 154-style
 shift no longer moves the tail, not that no layout ever can.
+
+## 162 — Combat-aware Sky lyrics, fight-mode background deferral, Behind cover default
+
+Base dc1c77c2ec. Implemented by Codex; Codex hit its usage limit after the A/B,
+so Claude re-ran the gate, confirmed the release binary is byte-identical to
+the A/B'd one, inspected captures, and committed.
+
+- Sky cover defaults to Behind (Left/Right could sit off-screen beside a wide
+  line); saved choices are kept.
+- Fight detection (`fight_mode.rs`) watches local swing starts, rises of the
+  existing hurt countdown, landed-hit combo increments and health drops, using
+  the existing four-second fight window. Sky/Clouds fade to 25% in 250 ms,
+  hold, and return in 250 ms. Card/Subtitle keep their own combat setting. New
+  App data is behind one Box.
+- A monotonic atomic deadline admits non-gameplay background work only after
+  the fight plus three quiet seconds: provider requests and response parsing,
+  timing-cache reads/writes, cover base64/image decode and each variant encode
+  check it; one cover worker coalesces to the newest pending cover; settings
+  saves coalesce into a deferred atomic save with a graceful-exit flush.
+  Rendering keeps cached lyrics/art. An HTTP request or image operation
+  already underway is not cancelled; the next one waits. Gameplay traffic,
+  screenshots, world saves and updates are never delayed.
+
+Checks: workshop gate all PASS (re-run on the committed tree); 315 client unit
++ 2 CLI tests. Captures (day idle / combat / recovered, Clouds combat, night)
+inspected: 25% during damage, full after recovery. Quiet A/B vs b912d3d895,
+three pairs, Bobtrench paused and resumed: lobby p50 -0.93%, CPU p99 +3.32%;
+flyover p50 -0.14%, CPU p99 +1.06%; BENCH_REGRESSION=0. Lyrics are off in the
+bench trace, so this shows no regression, not the savings during real fetches.
+Evidence: ~/Developer/horizon-189-validation/dec06-codex162/.

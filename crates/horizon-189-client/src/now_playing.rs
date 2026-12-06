@@ -137,6 +137,8 @@ struct State {
     cache: HashMap<String, Lyrics>,
     fetched: HashMap<String, Instant>,
     covers: HashMap<String, Arc<Art>>,
+    pending_art: Option<(String, String)>,
+    cover_busy: bool,
 }
 
 pub struct Player {
@@ -222,6 +224,7 @@ impl Drop for Player {
 }
 
 fn watch(state: &Arc<Mutex<State>>, child: &Mutex<Option<Child>>, stop: &AtomicBool) {
+    crate::fight_mode::wait();
     let bridge = bridge::Bridge::prepare();
     let mut last_art: Option<(String, u64)> = None;
     while !stop.load(Ordering::Relaxed) {
@@ -268,7 +271,6 @@ fn watch(state: &Arc<Mutex<State>>, child: &Mutex<Option<Child>>, stop: &AtomicB
                 && !data.trim().is_empty()
                 && data.len() < 12_000_000
             {
-                use base64::Engine;
                 use std::hash::{Hash, Hasher};
                 let mut hash = std::collections::hash_map::DefaultHasher::new();
                 data.hash(&mut hash);
@@ -277,15 +279,7 @@ fn watch(state: &Arc<Mutex<State>>, child: &Mutex<Option<Child>>, stop: &AtomicB
                     continue;
                 }
                 last_art = Some(fingerprint);
-                if let Ok(bytes) = base64::engine::general_purpose::STANDARD.decode(data.trim())
-                    && let Some(art) = covers::prepare(&bytes, &key)
-                {
-                    let mut s = lock(state);
-                    if s.covers.len() >= 32 {
-                        s.covers.clear();
-                    }
-                    s.covers.insert(key, Arc::new(art));
-                }
+                queue_cover(state, key, data.trim().to_owned());
             }
         }
         if let Some(mut process) = lock(child).take() {
@@ -299,6 +293,55 @@ fn watch(state: &Arc<Mutex<State>>, child: &Mutex<Option<Child>>, stop: &AtomicB
             }
             std::thread::sleep(Duration::from_millis(500));
         }
+    }
+}
+
+/// One cover worker; metadata reports keep flowing while it waits. Newer
+/// artwork replaces queued work, rather than building every skipped cover.
+fn queue_cover(state: &Arc<Mutex<State>>, key: String, data: String) {
+    let mut s = lock(state);
+    s.pending_art = Some((key, data));
+    if s.cover_busy {
+        return;
+    }
+    s.cover_busy = true;
+    let shared = state.clone();
+    drop(s);
+    let spawned = std::thread::Builder::new()
+        .name("cover-preparation".into())
+        .spawn(move || {
+            use base64::Engine;
+            crate::scheduling::apply("cover-preparation", crate::scheduling::Class::Utility);
+            loop {
+                crate::fight_mode::wait();
+                let pending = {
+                    let mut s = lock(&shared);
+                    match s.pending_art.take() {
+                        Some(p) => Some(p),
+                        None => {
+                            s.cover_busy = false;
+                            None
+                        }
+                    }
+                };
+                let Some((key, data)) = pending else {
+                    return;
+                };
+                let art = base64::engine::general_purpose::STANDARD
+                    .decode(data)
+                    .ok()
+                    .and_then(|bytes| covers::prepare(&bytes, &key));
+                if let Some(art) = art {
+                    let mut s = lock(&shared);
+                    if s.covers.len() >= 32 {
+                        s.covers.clear();
+                    }
+                    s.covers.insert(key, Arc::new(art));
+                }
+            }
+        });
+    if spawned.is_err() {
+        lock(state).cover_busy = false;
     }
 }
 
@@ -336,6 +379,7 @@ fn report(state: &Arc<Mutex<State>>, report: Option<(Track, f64, bool)>) {
         let _ = std::thread::Builder::new()
             .name("lyrics".into())
             .spawn(move || {
+                crate::fight_mode::wait();
                 let found =
                     timing::fetch(&wanted).map_or(Lyrics::Missing, |l| Lyrics::Ready(Arc::new(l)));
                 lock(&state).cache.insert(key.clone(), found);
@@ -532,6 +576,7 @@ fn agent() -> ureq::Agent {
 }
 
 fn get_json(request: ureq::Request) -> Option<serde_json::Value> {
+    crate::fight_mode::wait();
     static BACKOFF: std::sync::OnceLock<Mutex<HashMap<String, Instant>>> =
         std::sync::OnceLock::new();
     let backoff = BACKOFF.get_or_init(Mutex::default);
@@ -555,12 +600,14 @@ fn get_json(request: ureq::Request) -> Option<serde_json::Value> {
         }
         Err(_) => return None,
     };
+    crate::fight_mode::wait();
     let mut body = String::new();
     response
         .into_reader()
         .take(2 << 20)
         .read_to_string(&mut body)
         .ok()?;
+    crate::fight_mode::wait();
     serde_json::from_str(&body).ok()
 }
 
