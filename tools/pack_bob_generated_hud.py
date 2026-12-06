@@ -73,7 +73,7 @@ module=root/'crates/horizon-189-client/src/art';module.mkdir(exist_ok=True)
 lines=['//! Image-generated source crops, packed by tools/pack_bob_generated_hud.py.','use crate::settings::HudKind;','pub(super) fn plate(kind: HudKind) -> (u32, [u32; 4]) {','    match kind {']
 for name,kind in zip(order,['Keystrokes','Cps','Fps','Armor','Potions','Coordinates','Ping','Clock','Direction','Items','Resources','Saturation','Held','Server','Pack','Memory','Day','Combo','Bridge','Lyrics']):
     r=records.get(name,records['fps']);lines.append(f'        HudKind::{kind} => ({r["layer"]}, {r["rect"]}),')
-lines+=['    }','}',f'pub const KEYS: [[u32; 4]; 16] = {keys};',f'pub const TOPBAR: [u32; 4] = {records["topbar"]["rect"]};',f'pub const SHELL: [[u32; 4]; 4] = {shell_rects};']
+lines+=['    }','}',f'pub const KEYS: [[u32; 4]; 16] = {keys};',f'#[cfg(test)]\npub const TOPBAR: [u32; 4] = {records["topbar"]["rect"]};',f'pub const SHELL: [[u32; 4]; 4] = {shell_rects};']
 (module/'generated.rs').write_text('\n'.join(lines)+'\n')
 (source/'atlas.json').write_text((metadata/'atlas.json').read_text())
 print('Packed 20 bespoke HUD kits and top bar and shared stocks into three 1024px atlases')

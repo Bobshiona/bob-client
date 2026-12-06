@@ -179,16 +179,25 @@ fn content(kind: HudKind, frame: &ModFrame<'_>, canvas: &Canvas<'_>, editing: bo
                 .iter()
                 .map(|(_, n)| width(&n.to_string()))
                 .fold(width("0"), f32::max);
-            (18.0 + w.ceil(), (rows.len().max(1) as f32) * 18.0 - 2.0)
+            (
+                (28.0 + w.ceil()).max(
+                    width(if kind == HudKind::Items {
+                        "Items"
+                    } else {
+                        "Resources"
+                    }) + 4.0,
+                ),
+                14.0 + (rows.len().max(1) as f32) * 18.0 - 2.0,
+            )
         }
         HudKind::Held => {
             let (name, detail) = held_lines(frame, canvas).unwrap_or_else(|| {
                 (
-                    "Held Item Info".to_owned(),
-                    "Name and durability".to_owned(),
+                    "No item held".to_owned(),
+                    "Equip an item to preview".to_owned(),
                 )
             });
-            (20.0 + width(&name).max(width(&detail)).ceil(), 16.0)
+            (24.0 + width(&name).max(width(&detail)).ceil(), 24.0)
         }
         HudKind::Keystrokes => (3.0 * KEY + 2.0 * GAP, 4.0 * KEY + 3.0 * GAP - 8.0),
         // The poster set's pieces, each with what's left in percent.
@@ -210,7 +219,10 @@ fn content(kind: HudKind, frame: &ModFrame<'_>, canvas: &Canvas<'_>, editing: bo
         }
         HudKind::Armor => (18.0, 4.0 * 17.0),
         HudKind::Bridge => (BRIDGE_W, 2.0 * LINE + 4.0 + BRIDGE_H),
-        HudKind::Lyrics => crate::lyrics::card_size(canvas, frame.lyrics),
+        HudKind::Lyrics => {
+            let (w, h) = crate::lyrics::card_size(canvas, frame.lyrics);
+            (w + 16.0, h + 12.0)
+        }
         HudKind::Potions => {
             let lines = potion_lines(frame, canvas);
             if lines.is_empty() {
@@ -595,6 +607,45 @@ pub(crate) fn rounded(
 /// A card on one of the theme's surfaces (the plain card without a theme),
 /// as its Appearance asks: no background, or soft or square corners on its
 /// own colour.
+fn status_tab(kind: HudKind) -> Option<usize> {
+    Some(match kind {
+        HudKind::Clock => 0,
+        HudKind::Day => 1,
+        HudKind::Server => 2,
+        HudKind::Pack => 3,
+        HudKind::Memory => 4,
+        HudKind::Fps => 5,
+        HudKind::Cps => 6,
+        HudKind::Ping => 7,
+        _ => return None,
+    })
+}
+fn liner(c: &mut Canvas<'_>, r: [f32; 4], opacity: f32) {
+    let [x, y, w, h] = crate::art::refinements::LINER;
+    let cut = 64.0;
+    c.art_slice(
+        Slice {
+            layer: 3,
+            us: [
+                x as f32,
+                x as f32 + cut,
+                (x + w) as f32 - cut,
+                (x + w) as f32,
+            ],
+            vs: [
+                y as f32,
+                y as f32 + cut,
+                (y + h) as f32 - cut,
+                (y + h) as f32,
+            ],
+            edges: [6.0; 4],
+        },
+        r,
+        1.0,
+        opacity,
+    );
+}
+
 fn card_skin(
     canvas: &mut Canvas<'_>,
     kind: HudKind,
@@ -604,6 +655,46 @@ fn card_skin(
     mark: Mark,
     look: Look,
 ) {
+    if look.fill.is_some() && look.corners == 0 {
+        if kind == HudKind::Lyrics {
+            liner(canvas, rect, mark.opacity() * look.alpha);
+            mark.brackets(canvas, rect);
+            return;
+        }
+        if let Some(index) = status_tab(kind) {
+            if let Some(t) = skinned(canvas, theme) {
+                canvas.art_slice(
+                    Slice::of(t, Skin::Plate),
+                    rect,
+                    UNIT,
+                    mark.opacity() * look.alpha,
+                );
+            } else if let Some(fill) = look.fill {
+                rounded(canvas, rect, 2.0, fill);
+            }
+            canvas.art(
+                Image::Refined(crate::art::refinements::TABS[index]),
+                [rect[0] + 2.0, rect[1] + 2.0, rect[0] + 14.0, rect[1] + 14.0],
+                mark.opacity(),
+            );
+            mark.brackets(canvas, rect);
+            return;
+        }
+        if kind == HudKind::Held {
+            if let Some(t) = skinned(canvas, theme) {
+                canvas.art_slice(
+                    Slice::of(t, Skin::Plate),
+                    rect,
+                    UNIT,
+                    mark.opacity() * look.alpha,
+                );
+            } else if let Some(fill) = look.fill {
+                rounded(canvas, rect, 2.0, fill);
+            }
+            mark.brackets(canvas, rect);
+            return;
+        }
+    }
     let off = matches!(mark, Mark::Idle { off: true });
     match (look.fill, look.corners) {
         (None, _) => {}
@@ -804,7 +895,11 @@ pub fn draw(
     for kind in HudKind::ALL {
         let hud = frame.settings.hud(kind);
         let mut look = Look::of(hud);
-        if theme == Some(Theme::Paper) && hud.text == 0 {
+        if theme == Some(Theme::Paper)
+            && hud.text == 0
+            && kind != HudKind::Lyrics
+            && !(kind == HudKind::Armor && hud.style == 0)
+        {
             look.text = 0xFF2A_2118;
             look.dim = 0xB02A_2118;
         }
@@ -851,7 +946,7 @@ pub fn draw(
         let keys = kind == HudKind::Keystrokes;
         let illustration = if !keys
             && !matches!(kind, HudKind::Armor | HudKind::Held | HudKind::Lyrics)
-            && theme == Some(Theme::Ink)
+            && (theme == Some(Theme::Ink) || status_tab(kind).is_some())
         {
             14.0
         } else {
@@ -883,7 +978,7 @@ pub fn draw(
                 if hud.fill == 0 && hud.corners == 0 {
                     if hud.background {
                         canvas.art(
-                            Image::Hud(HudKind::Armor),
+                            Image::Refined(crate::art::refinements::ARMOR_FADE),
                             rect,
                             mark.opacity() * f32::from(hud.opacity) / 100.0,
                         );
@@ -998,17 +1093,32 @@ pub fn draw(
             }
             HudKind::Items | HudKind::Resources => {
                 card(canvas, kind, theme, rect, mark, look);
+                canvas.system_text(
+                    if kind == HudKind::Items {
+                        "Items"
+                    } else {
+                        "Resources"
+                    },
+                    x + PAD,
+                    y + PAD,
+                    LINE,
+                    Weight::Semibold,
+                    look.text,
+                );
                 for (i, (item, total)) in counter_rows(kind, frame.inventory, editing)
                     .iter()
                     .enumerate()
                 {
-                    let ly = y + PAD + i as f32 * 18.0;
+                    let ly = y + PAD + 14.0 + i as f32 * 18.0;
                     slot(canvas, theme, x + PAD, ly, mark);
                     crate::hud::item_slot(canvas, registry, item, x + PAD, ly);
                     let color = if *total == 0 { look.dim } else { look.text };
                     canvas.system_text(
                         &total.to_string(),
-                        x + PAD + 18.0,
+                        rect[2]
+                            - PAD
+                            - 4.0
+                            - canvas.system_width(&total.to_string(), LINE, Weight::Semibold),
                         ly + 4.0,
                         LINE,
                         Weight::Semibold,
@@ -1018,14 +1128,20 @@ pub fn draw(
             }
             HudKind::Held => {
                 card(canvas, kind, theme, rect, mark, look);
-                slot(canvas, theme, x + PAD, y + PAD, mark);
                 if let Some(item) = frame.held {
+                    slot(canvas, theme, x + PAD, y + PAD, mark);
                     crate::hud::item_slot(canvas, registry, item, x + PAD, y + PAD);
+                } else {
+                    canvas.art_fit(
+                        Image::Module(crate::art::Module::HeldItemInfo),
+                        [x + PAD, y + PAD, x + PAD + 16.0, y + PAD + 16.0],
+                        mark.opacity(),
+                    );
                 }
                 let (name, detail) = held_lines(frame, canvas).unwrap_or_else(|| {
                     (
-                        "Held Item Info".to_owned(),
-                        "Name and durability".to_owned(),
+                        "No item held".to_owned(),
+                        "Equip an item to preview".to_owned(),
                     )
                 });
                 canvas.system_text(
@@ -1039,7 +1155,7 @@ pub fn draw(
                 canvas.system_text(
                     &detail,
                     x + PAD + 20.0,
-                    y + PAD + 8.0,
+                    y + PAD + 12.0,
                     LINE,
                     Weight::Regular,
                     look.dim,
@@ -1052,6 +1168,12 @@ pub fn draw(
                     frame.yaw,
                     [x + PAD, y + PAD, x + PAD + STRIP, y + PAD + LINE + 6.0],
                     true,
+                    look.text,
+                    if theme == Some(Theme::Paper) {
+                        look.text
+                    } else {
+                        look.dim
+                    },
                 );
             }
             HudKind::Combo => {
@@ -1071,7 +1193,13 @@ pub fn draw(
             }
             HudKind::Lyrics => {
                 card(canvas, kind, theme, rect, mark, look);
-                crate::lyrics::draw_card(canvas, frame.lyrics, x + PAD, y + PAD, look.dim);
+                crate::lyrics::draw_card(
+                    canvas,
+                    frame.lyrics,
+                    x + PAD + 8.0,
+                    y + PAD + 6.0,
+                    look.dim,
+                );
             }
             HudKind::Bridge => {
                 card(canvas, kind, theme, rect, mark, look);
@@ -1104,7 +1232,14 @@ pub fn draw(
 /// The compass strip: the eight points 60 degrees either side of where the
 /// player faces, faded toward the ends, and on the plain card a notch at the
 /// centre (a skin brings its own marker).
-fn compass(canvas: &mut Canvas<'_>, yaw: f32, [x0, y0, x1, y1]: [f32; 4], notch: bool) {
+fn compass(
+    canvas: &mut Canvas<'_>,
+    yaw: f32,
+    [x0, y0, x1, y1]: [f32; 4],
+    notch: bool,
+    text: u32,
+    dim: u32,
+) {
     const POINTS: [(&str, f32); 8] = [
         ("N", 0.0),
         ("NE", 45.0),
@@ -1125,7 +1260,7 @@ fn compass(canvas: &mut Canvas<'_>, yaw: f32, [x0, y0, x1, y1]: [f32; 4], notch:
         }
         let fade = 1.0 - (off.abs() / 60.0).powi(2);
         let cardinal = label.len() == 1;
-        let color = style::fade(if cardinal { TEXT } else { DIM }, fade);
+        let color = style::fade(if cardinal { text } else { dim }, fade);
         let w = canvas.system_width(label, LINE, Weight::Semibold);
         canvas.system_text(
             label,

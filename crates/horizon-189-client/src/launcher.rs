@@ -10,7 +10,7 @@
 use crate::{
     settings::{CROSSHAIRS, HudKind, Settings},
     status::{Pinger, State},
-    ui::{Canvas, ICONS, Layout},
+    ui::{Canvas, Layout},
     updater::Status,
 };
 use horizon_auth::Session;
@@ -87,18 +87,6 @@ impl Page {
             Page::News => "News",
             Page::Mods => "Mods",
             Page::Settings => "Settings",
-        }
-    }
-
-    /// The page's poster icon on the rail.
-    fn icon(self) -> crate::art::Image {
-        use crate::art::{Image, Launcher as Icon};
-        match self {
-            Page::Home => Image::Mark,
-            Page::Servers => Image::Launcher(Icon::Servers),
-            Page::News => Image::Launcher(Icon::Updates),
-            Page::Mods => Image::Launcher(Icon::Mods),
-            Page::Settings => Image::Launcher(Icon::Settings),
         }
     }
 }
@@ -406,12 +394,8 @@ fn view(layout: Layout) -> View {
 }
 
 const LEFT: f32 = 16.0;
-const TOP: f32 = 52.0;
 /// The right-hand column's width.
-const COLUMN: f32 = 200.0;
-const ROW_H: f32 = 28.0;
 /// Mods and settings rows, and their buttons' widths.
-const LINE_H: f32 = 24.0;
 const MOD_BUTTON: f32 = 46.0;
 const SETTING_BUTTON: f32 = 66.0;
 
@@ -419,46 +403,95 @@ fn inside(rect: [f32; 4], (x, y): (f32, f32)) -> bool {
     x >= rect[0] && x < rect[2] && y >= rect[1] && y < rect[3]
 }
 
-/// A hotbar slot and its label.
-fn nav(index: usize) -> [f32; 4] {
-    let y = TOP + 6.0 + index as f32 * 28.0;
-    [LEFT, y, LEFT + 96.0, y + 22.0]
+/// The same 1671 × 941 catalogue space used by Home, fitted to the window.
+#[derive(Clone, Copy)]
+struct Library {
+    k: f32,
+    x: f32,
+    y: f32,
 }
-
-/// Server rows that fit on the Servers page.
-fn rows(view: View) -> usize {
-    (((view.height - 104.0 - TOP + 4.0) / (ROW_H + 4.0)).floor() as usize).max(1)
+impl Library {
+    fn new(v: View) -> Self {
+        let k = (v.width / 1671.0).min(v.height / 941.0);
+        Self {
+            k,
+            x: (v.width - 1671.0 * k) / 2.0,
+            y: (v.height - 941.0 * k) / 2.0,
+        }
+    }
+    fn r(self, [a, b, c, d]: [f32; 4]) -> [f32; 4] {
+        [
+            self.x + a * self.k,
+            self.y + b * self.k,
+            self.x + c * self.k,
+            self.y + d * self.k,
+        ]
+    }
+    fn text(
+        self,
+        c: &mut Canvas<'_>,
+        t: &str,
+        x: f32,
+        y: f32,
+        size: f32,
+        w: crate::sysfont::Weight,
+        color: u32,
+    ) {
+        c.system_text(
+            t,
+            self.x + x * self.k,
+            self.y + y * self.k,
+            size * self.k,
+            w,
+            color,
+        );
+    }
 }
-
-/// The first row shown so that `selected` is visible.
+fn nav(index: usize, view: View) -> [f32; 4] {
+    Library::new(view).r([
+        50.0,
+        565.0 + index as f32 * 54.0,
+        380.0,
+        611.0 + index as f32 * 54.0,
+    ])
+}
+fn rows(_view: View) -> usize {
+    6
+}
 fn first_row(selected: usize, rows: usize) -> usize {
     (selected + 1).saturating_sub(rows)
 }
-
-/// The panel the Mods and Settings rows sit in.
 fn sheet(view: View) -> [f32; 4] {
-    let x1 = view.width - LEFT;
-    [x1 - 340.0, TOP, x1, TOP + 8.0 * LINE_H + 14.0]
+    Library::new(view).r([460.0, 225.0, 1615.0, 850.0])
 }
-
-/// Row `index` of a two-column list in `sheet`: the whole row, and its
-/// `button`-wide button on the right.
-fn line(sheet: [f32; 4], index: usize, rows: usize, button: f32) -> ([f32; 4], [f32; 4]) {
-    let (column, row) = (index / rows, index % rows);
-    let width = (sheet[2] - sheet[0] - 18.0) / 2.0;
-    let x = sheet[0] + 7.0 + column as f32 * (width + 4.0);
-    let y = sheet[1] + 8.0 + row as f32 * LINE_H;
-    let row = [x, y, x + width, y + 20.0];
-    (row, [row[2] - button, y, row[2], y + 20.0])
+fn line(s: [f32; 4], index: usize, rows: usize, _button: f32) -> ([f32; 4], [f32; 4]) {
+    let k = (s[2] - s[0]) / 1155.0;
+    let width = (s[2] - s[0] - 104.0 * k) / 2.0;
+    let x = s[0] + 32.0 * k + (index / rows) as f32 * (width + 40.0 * k);
+    let y = s[1] + 32.0 * k + (index % rows) as f32 * (if rows == 4 { 112.0 } else { 62.0 }) * k;
+    let r = [x, y, x + width, y + 50.0 * k];
+    let bw = if rows == 4 { 205.0 } else { 112.0 };
+    (r, [r[2] - bw * k, y + 5.0 * k, r[2], y + 45.0 * k])
 }
-
-/// Everything clickable on `page`, in hit-test order.
+fn library_control(c: &mut Canvas<'_>, src: [u32; 4], r: [f32; 4], k: f32) {
+    let [x, y, w, h] = src;
+    let e = 12.0_f32.min(w as f32 / 3.0).min(h as f32 / 3.0);
+    c.art_slice(
+        crate::art::Slice {
+            layer: 16,
+            us: [x as f32, x as f32 + e, (x + w) as f32 - e, (x + w) as f32],
+            vs: [y as f32, y as f32 + e, (y + h) as f32 - e, (y + h) as f32],
+            edges: [e; 4],
+        },
+        r,
+        k * 0.5,
+        1.0,
+    );
+}
 fn geometry(page: Page, view: View, servers: usize, first: usize) -> Vec<(Target, [f32; 4])> {
-    let x1 = view.width - LEFT;
-    let x0 = x1 - COLUMN;
+    let home = home_layout(view);
+    let l = Library::new(view);
     if page == Page::Home {
-        // The account menu's item first: it lies over the panel when open.
-        let home = home_layout(view);
         return vec![
             (Target::SignOut, home.sign_out),
             (Target::Account, home.account),
@@ -472,59 +505,49 @@ fn geometry(page: Page, view: View, servers: usize, first: usize) -> Vec<(Target
             (Target::Nav(Page::Settings), home.settings),
         ];
     }
-    let _ = (x0, servers);
-    let mut targets: Vec<(Target, [f32; 4])> = Page::ALL
+    let mut out: Vec<_> = Page::ALL
         .iter()
         .enumerate()
-        .map(|(i, &page)| (Target::Nav(page), nav(i)))
+        .map(|(i, &p)| (Target::Nav(p), nav(i, view)))
         .collect();
-    targets.push((Target::Account, [x1 - 64.0, 14.0, x1, 34.0]));
-    targets.push((Target::Copy, [x1 - 136.0, 14.0, x1 - 70.0, 34.0]));
+    out.push((Target::Account, home.account));
+    out.push((Target::Copy, l.r([1110.0, 30.0, 1410.0, 82.0])));
     match page {
-        Page::Home => {}
         Page::Servers => {
-            let x0 = x1 - COLUMN - 60.0;
-            for (k, i) in (first..servers).take(rows(view)).enumerate() {
-                let y = TOP + k as f32 * (ROW_H + 4.0);
-                targets.push((Target::Remove(i), [x1 - 18.0, y + 4.0, x1 - 6.0, y + 16.0]));
-                targets.push((Target::Server(i), [x0, y, x1, y + ROW_H]));
+            for (row, i) in (first..servers).take(rows(view)).enumerate() {
+                let y = 250.0 + row as f32 * 72.0;
+                out.push((Target::Remove(i), l.r([1555.0, y + 8.0, 1590.0, y + 34.0])));
+                out.push((Target::Server(i), l.r([492.0, y, 1590.0, y + 66.0])));
             }
-            let bottom = view.height - 14.0;
-            targets.push((Target::Play, [x0, bottom - 40.0, x1, bottom]));
-            targets.push((Target::Add, [x1 - 50.0, bottom - 68.0, x1, bottom - 48.0]));
-            targets.push((Target::Field, [x0, bottom - 68.0, x1 - 56.0, bottom - 48.0]));
+            out.push((Target::Field, l.r([492.0, 731.0, 1470.0, 775.0])));
+            out.push((Target::Add, l.r([1490.0, 731.0, 1590.0, 775.0])));
+            out.push((Target::Play, l.r([1285.0, 791.0, 1590.0, 838.0])));
         }
         Page::News => {
-            let bottom = view.height - 14.0;
-            targets.push((
-                Target::NewsBack,
-                [x1 - 50.0, bottom - 20.0, x1 - 26.0, bottom],
-            ));
-            targets.push((Target::NewsNext, [x1 - 24.0, bottom - 20.0, x1, bottom]));
+            out.push((Target::NewsBack, l.r([1450.0, 788.0, 1510.0, 833.0])));
+            out.push((Target::NewsNext, l.r([1530.0, 788.0, 1590.0, 833.0])));
         }
         Page::Mods => {
-            let s = sheet(view);
             for i in 0..MODS.len() {
-                targets.push((Target::Mod(i), line(s, i, 8, MOD_BUTTON).0));
+                out.push((Target::Mod(i), line(sheet(view), i, 8, MOD_BUTTON).0));
             }
         }
         Page::Settings => {
-            let s = sheet(view);
             for (i, setting) in SETTINGS.iter().enumerate() {
-                let (row, button) = line(s, i, 4, SETTING_BUTTON);
+                let (r, b) = line(sheet(view), i, 4, SETTING_BUTTON);
                 if setting.switch() {
-                    targets.push((Target::Setting(i, 0), row));
+                    out.push((Target::Setting(i, 0), r));
                 } else {
-                    let mid = (button[0] + button[2]) / 2.0;
-                    targets.push((Target::Setting(i, -1), [row[0], row[1], mid, row[3]]));
-                    targets.push((Target::Setting(i, 1), [mid, row[1], row[2], row[3]]));
+                    let mid = (b[0] + b[2]) / 2.0;
+                    out.push((Target::Setting(i, -1), [r[0], r[1], mid, r[3]]));
+                    out.push((Target::Setting(i, 1), [mid, r[1], r[2], r[3]]));
                 }
             }
-            let y = s[1] + 8.0 + 4.0 * LINE_H + 10.0;
-            targets.push((Target::Restart, [s[2] - 66.0, y, s[2] - 7.0, y + 20.0]));
+            out.push((Target::Restart, l.r([1410.0, 788.0, 1590.0, 833.0])));
         }
+        Page::Home => {}
     }
-    targets
+    out
 }
 
 pub struct Launcher {
@@ -537,7 +560,6 @@ pub struct Launcher {
     pinger: Pinger,
     news: Vec<Entry>,
     news_page: usize,
-    started: std::time::Instant,
     /// Home's account menu (Sign out) is open.
     account_menu: bool,
 }
@@ -553,7 +575,6 @@ impl Launcher {
             pinger: Pinger::default(),
             news: news(include_str!("../NEWS.md")),
             news_page: 0,
-            started: std::time::Instant::now(),
             account_menu: false,
         }
     }
@@ -747,6 +768,12 @@ impl Launcher {
     /// Whether `target` takes clicks now: Home's state-dependent controls
     /// exist only while they are drawn.
     fn live(&self, target: Target, update: &Status) -> bool {
+        if target == Target::Copy {
+            return matches!(self.account(), Account::Waiting { .. });
+        }
+        if target == Target::Restart {
+            return matches!(update, Status::Ready(_));
+        }
         if self.page != Page::Home {
             return true;
         }
@@ -880,133 +907,7 @@ impl Launcher {
             canvas.scale = 1.0;
             return;
         }
-        let targets = self.targets(view, settings);
-        let rect = |target| targets.iter().find(|(t, _)| *t == target).map(|(_, r)| *r);
-        let hover = |target| rect(target).is_some_and(|r| inside(r, mouse));
-        // Home's brand, and a rail of poster cards: the page's icon,
-        // its name and its number key.
-        canvas.art(
-            crate::art::Image::Mark,
-            [LEFT - 2.0, 8.0, LEFT + 32.0, 42.0],
-            1.0,
-        );
-        mc(canvas, "BOB CLIENT", LEFT + 38.0, 14.0, 3.0, WHITE);
-        for (i, page) in Page::ALL.iter().enumerate() {
-            use crate::art::Control;
-            let r = nav(i);
-            let selected = *page == self.page;
-            let hovered = inside(r, mouse);
-            let card = if selected {
-                Control::CardSelected
-            } else if hovered {
-                Control::CardHover
-            } else {
-                Control::CardNormal
-            };
-            canvas.art_frame(card, r, 5.0, 1.0);
-            canvas.art_fit(
-                page.icon(),
-                [r[0] + 4.0, r[1] + 3.0, r[0] + 20.0, r[3] - 3.0],
-                1.0,
-            );
-            let color = if selected || hovered { WHITE } else { MUTED };
-            mc(canvas, page.label(), r[0] + 25.0, r[1] + 7.0, 1.0, color);
-            let key = (i + 1).to_string();
-            let w = mc_width(canvas, &key, 1.0);
-            mc(canvas, &key, r[2] - 7.0 - w, r[1] + 7.0, 1.0, DARK_GRAY);
-        }
-        self.header(canvas, view, skin, &rect, &hover);
-        match self.page {
-            Page::Home => {}
-            Page::Servers => self.servers(canvas, settings, &targets, &rect, mouse),
-            Page::News => self.news_page(canvas, view, &rect, &hover),
-            Page::Mods => {
-                let s = sheet(view);
-                panel(canvas, s);
-                for (i, entry) in MODS.iter().enumerate() {
-                    let (row, control) = line(s, i, 8, MOD_BUTTON);
-                    let label = match entry.value(settings) {
-                        Value::Switch(true) => "ON".to_owned(),
-                        Value::Switch(false) => "OFF".to_owned(),
-                        Value::Choice(text) => text,
-                    };
-                    let on = !matches!(entry.value(settings), Value::Switch(false));
-                    let color = if on { WHITE } else { MUTED };
-                    mc(
-                        canvas,
-                        entry.title(),
-                        row[0] + 3.0,
-                        row[1] + 6.0,
-                        1.0,
-                        color,
-                    );
-                    let lit = matches!(entry.value(settings), Value::Switch(true));
-                    button(
-                        canvas,
-                        button_rect(control),
-                        &label,
-                        inside(row, mouse),
-                        lit,
-                    );
-                }
-                // The launcher keeps the core switches; every mod is in the
-                // game's own Mods menu.
-                let (hint, _) = line(s, MODS.len(), 8, MOD_BUTTON);
-                mc(
-                    canvas,
-                    "All mods: Right Shift in game",
-                    hint[0] + 3.0,
-                    hint[1] + 6.0,
-                    1.0,
-                    MUTED_DARK,
-                );
-            }
-            Page::Settings => {
-                let s = sheet(view);
-                let bottom = s[1] + 8.0 + 4.0 * LINE_H + 40.0;
-                panel(canvas, [s[0], s[1], s[2], bottom]);
-                for (i, setting) in SETTINGS.iter().enumerate() {
-                    let (row, control) = line(s, i, 4, SETTING_BUTTON);
-                    let label = match setting.value(settings) {
-                        Value::Switch(true) => "ON".to_owned(),
-                        Value::Switch(false) => "OFF".to_owned(),
-                        Value::Choice(text) => format!("< {text} >"),
-                    };
-                    mc(
-                        canvas,
-                        setting.title(),
-                        row[0] + 3.0,
-                        row[1] + 6.0,
-                        1.0,
-                        WHITE,
-                    );
-                    let lit = matches!(setting.value(settings), Value::Switch(true));
-                    button(
-                        canvas,
-                        button_rect(control),
-                        &label,
-                        inside(row, mouse),
-                        lit,
-                    );
-                }
-                let y = s[1] + 8.0 + 4.0 * LINE_H + 10.0;
-                canvas.rect(s[0] + 7.0, y - 5.0, s[2] - 7.0, y - 4.0, 0x60B4_B6B2);
-                let room = s[2]
-                    - s[0]
-                    - if matches!(update, Status::Ready(_)) {
-                        90.0
-                    } else {
-                        20.0
-                    };
-                let status = fit(canvas, &update.label(), room, 1.0);
-                mc(canvas, &status, s[0] + 10.0, y + 6.0, 1.0, GRAY);
-                if matches!(update, Status::Ready(_))
-                    && let Some(restart) = rect(Target::Restart)
-                {
-                    button(canvas, restart, "Restart", hover(Target::Restart), true);
-                }
-            }
-        }
+        self.library_page(canvas, view, skin, settings, update, mouse, island);
         self.notice_line(canvas, view);
         canvas.scale = 1.0;
     }
@@ -1025,7 +926,14 @@ impl Launcher {
             );
             for (i, line) in lines.iter().take(shown).enumerate() {
                 let line = fit(canvas, line, view.width - 2.0 * LEFT - 12.0, 1.0);
-                mc(canvas, &line, LEFT + 6.0, y + i as f32 * 11.0, 1.0, YELLOW);
+                mc(
+                    canvas,
+                    &line,
+                    LEFT + 6.0,
+                    y + i as f32 * 11.0,
+                    1.0,
+                    0xFFF2_E3C0,
+                );
             }
         }
     }
@@ -1281,260 +1189,430 @@ impl Launcher {
         }
     }
 
-    fn header(
+    fn library_page(
         &self,
-        canvas: &mut Canvas<'_>,
+        c: &mut Canvas<'_>,
         view: View,
         skin: &dyn Fn(u128) -> Option<u32>,
-        rect: &dyn Fn(Target) -> Option<[f32; 4]>,
-        hover: &dyn Fn(Target) -> bool,
-    ) {
-        let x1 = view.width - LEFT;
-        let Some(chip) = rect(Target::Account) else {
-            return;
-        };
-        let right = |canvas: &mut Canvas<'_>, text: &str, right: f32, color: u32| {
-            let text = fit(canvas, text, right - 180.0, 1.0);
-            let w = mc_width(canvas, &text, 1.0);
-            mc(canvas, &text, right - w, 20.0, 1.0, color);
-        };
-        match self.account() {
-            Account::Checking => right(canvas, "Checking your account...", x1, GRAY),
-            Account::SignedOut => {
-                right(canvas, "Signed out", chip[0] - 8.0, GRAY);
-                button(canvas, chip, "Sign in", hover(Target::Account), true);
-            }
-            Account::Failed(reason) => {
-                right(canvas, &reason, chip[0] - 8.0, GRAY);
-                button(canvas, chip, "Retry", hover(Target::Account), true);
-            }
-            Account::Waiting { uri, code } => {
-                let site = uri
-                    .trim_start_matches("https://")
-                    .trim_start_matches("www.");
-                if let Some(copy) = rect(Target::Copy) {
-                    right(
-                        canvas,
-                        &format!("Enter {code} at {site}"),
-                        copy[0] - 8.0,
-                        WHITE,
-                    );
-                    button(canvas, copy, "Copy code", hover(Target::Copy), false);
-                }
-                button(canvas, chip, "Waiting", false, false);
-            }
-            Account::SignedIn(session) => {
-                button(canvas, chip, "Sign out", hover(Target::Account), false);
-                let name = &session.profile.username;
-                let w = mc_width(canvas, name, 1.0);
-                let x = chip[0] - 8.0 - w;
-                mc(canvas, name, x, 20.0, 1.0, WHITE);
-                if let Some(layer) = skin(session.profile.uuid) {
-                    let base = canvas.scale;
-                    canvas.scale = base * 2.0;
-                    canvas.skin_face(layer, (x - 20.0) / 2.0, 16.0 / 2.0);
-                    canvas.scale = base;
-                }
-            }
-        }
-    }
-
-    /// A server in vanilla's tooltip frame: name, players and the server
-    /// list's ping bars; the selected one in a white frame.
-    #[allow(clippy::too_many_arguments)]
-    fn server_card(
-        &self,
-        canvas: &mut Canvas<'_>,
-        r: [f32; 4],
-        index: usize,
-        name: &str,
-        address: &str,
         settings: &Settings,
-        hovered: bool,
-    ) {
-        let selected = index == self.selected;
-        let card = if selected {
-            crate::art::Control::CardSelected
-        } else if hovered {
-            crate::art::Control::CardHover
-        } else {
-            crate::art::Control::CardNormal
-        };
-        canvas.art_frame(card, r, 5.0, 1.0);
-        let name_color = if hovered || selected {
-            WHITE
-        } else {
-            0xFFE0_E0E0
-        };
-        let name_width = r[2] - r[0] - 33.0;
-        let title = fit(canvas, name, name_width, 1.0);
-        mc(canvas, &title, r[0] + 7.0, r[1] + 6.0, 1.0, name_color);
-        let state = self.state(settings, index);
-        let line = match &state {
-            Some(State::Online(info)) => format!("{} playing", thousands(info.online)),
-            Some(State::Pinging) => "Pinging...".to_owned(),
-            _ => "Can't reach".to_owned(),
-        };
-        let lower = if r[3] - r[1] > 30.0 {
-            r[1] + 22.0
-        } else {
-            r[1] + 16.0
-        };
-        let mut x = r[0] + 7.0;
-        if r[3] - r[1] <= 30.0 && name != address {
-            x += mc_width(canvas, &title, 1.0) + 8.0;
-            let address = fit(canvas, address, r[2] - 22.0 - x, 1.0);
-            mc(canvas, &address, x, r[1] + 6.0, 1.0, MUTED_DARK);
-            x = r[0] + 7.0;
-        }
-        mc(canvas, &line, x, lower, 1.0, GRAY);
-        // `GuiServerList` ping icon from icons.png.
-        let (u, v) = match &state {
-            Some(State::Online(info)) => {
-                let bars = match info.ping_ms {
-                    0..150 => 0.0,
-                    150..300 => 1.0,
-                    300..600 => 2.0,
-                    600..1000 => 3.0,
-                    _ => 4.0,
-                };
-                (0.0, 176.0 + bars * 8.0)
-            }
-            Some(State::Pinging) => {
-                let frame = (self.started.elapsed().as_millis() / 100 % 8) as u16;
-                let step = if frame > 4 { 8 - frame } else { frame };
-                (10.0, 176.0 + f32::from(step) * 8.0)
-            }
-            _ => (0.0, 216.0),
-        };
-        canvas.sprite(ICONS, r[2] - 17.0, r[1] + 6.0, u, v, 10.0, 8.0, [1.0; 4]);
-        if let Some(State::Online(info)) = &state {
-            let ms = format!("{} ms", info.ping_ms);
-            let w = mc_width(canvas, &ms, 1.0);
-            mc(canvas, &ms, r[2] - 7.0 - w, lower, 1.0, MUTED_DARK);
-        }
-    }
-
-    fn servers(
-        &self,
-        canvas: &mut Canvas<'_>,
-        settings: &Settings,
-        targets: &[(Target, [f32; 4])],
-        rect: &dyn Fn(Target) -> Option<[f32; 4]>,
+        update: &Status,
         mouse: (f32, f32),
+        island: bool,
     ) {
-        for &(target, r) in targets {
-            let Target::Server(i) = target else {
-                continue;
-            };
-            let (name, address) = &settings.servers[i];
-            self.server_card(canvas, r, i, name, address, settings, inside(r, mouse));
-            if (i == self.selected || inside(r, mouse))
-                && let Some(x) = rect(Target::Remove(i))
-            {
-                let color = if inside(x, mouse) { 0xFFFF_5555 } else { GRAY };
-                mc(canvas, "x", x[0] + 3.0, r[3] - 12.0, 1.0, color);
-            }
+        use crate::art::{Image, Slice};
+        use crate::menu::poster::controls as kit;
+        use crate::sysfont::Weight as W;
+        const CREAM: u32 = 0xFFF2_E3C0;
+        const INK: u32 = 0xFF2A_2118;
+        const MUTED: u32 = 0xFF776B58;
+        const BLUE: u32 = 0xFF2645D9;
+        let l = Library::new(view);
+        let k = l.k;
+        let targets = self.targets(view, settings);
+        let rect = |t| targets.iter().find(|(v, _)| *v == t).map(|(_, r)| *r);
+        let over = |r| inside(r, mouse);
+        c.rect(
+            0.0,
+            0.0,
+            view.width,
+            view.height,
+            if island { 0xED131313 } else { 0xFF131313 },
+        );
+        c.art(Image::Mark, l.r([68.0, 29.0, 123.0, 78.0]), 1.0);
+        l.text(c, "BOB CLIENT", 174.0, 24.0, 52.0, W::Display, CREAM);
+        l.text(c, "/ 1.8.9", 398.0, 39.0, 24.0, W::Mono, CREAM);
+        let r = l.r([50.0, 97.0, 1621.0, 98.0]);
+        c.rect(r[0], r[1], r[2], r[3], 0x99F2E3C0);
+        let account = self.account();
+        let label = match &account {
+            Account::SignedIn(_) => "Sign out",
+            Account::Checking => "Checking...",
+            Account::Waiting { .. } => "Waiting...",
+            Account::Failed(_) => "Retry sign in",
+            _ => "Sign in",
+        };
+        let a = home_layout(view).account;
+        let font = 22.0 * k;
+        let width = c.system_width(label, font, W::Mono);
+        c.system_text(label, a[2] - width, a[1] + 16.0 * k, font, W::Mono, CREAM);
+        if let Account::SignedIn(session) = &account
+            && let Some(layer) = skin(session.profile.uuid)
+        {
+            face(c, layer, a[0] - 30.0 * k, a[1] + 17.0 * k, 24.0 * k);
         }
-        if let Some(field) = rect(Target::Field) {
-            // The poster input; cobalt-edged while it has focus.
-            let control = if self.field.is_some() {
-                crate::art::Control::CardSelected
-            } else {
-                crate::art::Control::Input
-            };
-            canvas.art_frame(control, inset(field, -1.0), 4.0, 1.0);
-            let (text, color) = match &self.field {
-                Some(text) => (format!("{text}_"), 0xFFE0_E0E0),
-                None => ("Add a server address".to_owned(), MUTED_DARK),
-            };
-            mc(canvas, &text, field[0] + 4.0, field[1] + 6.0, 1.0, color);
-        }
-        if let Some(add) = rect(Target::Add) {
-            button(canvas, add, "Add", inside(add, mouse), false);
-        }
-        if let Some(play) = rect(Target::Play) {
-            // Home's Launch, for the selected server.
-            let over = inside(play, mouse);
-            let control = if over {
-                crate::art::Control::PrimaryPressed
-            } else {
-                crate::art::Control::PrimaryNormal
-            };
-            canvas.art_frame(control, play, 8.0, 1.0);
-            let w = mc_width(canvas, "Play", 2.0) + 28.0;
-            let x = ((play[0] + play[2] - w) / 2.0).round();
-            canvas.art_fit(
-                crate::art::Image::Launcher(crate::art::Launcher::Launch),
-                [x, play[1] + 8.0, x + 24.0, play[1] + 32.0],
-                1.0,
+        if let Account::Waiting { code, .. } = &account
+            && let Some(r) = rect(Target::Copy)
+        {
+            c.system_text(
+                &format!("Copy {code} →"),
+                r[0],
+                r[1] + 15.0 * k,
+                19.0 * k,
+                W::Mono,
+                CREAM,
             );
-            mc(canvas, "Play", x + 30.0, play[1] + 13.0, 2.0, WHITE);
         }
-    }
-
-    fn news_page(
-        &self,
-        canvas: &mut Canvas<'_>,
-        view: View,
-        rect: &dyn Fn(Target) -> Option<[f32; 4]>,
-        hover: &dyn Fn(Target) -> bool,
-    ) {
-        let x1 = view.width - LEFT;
-        let sheet = [x1 - 260.0, TOP, x1, view.height - 40.0];
-        panel(canvas, sheet);
-        let panel = sheet;
-        let index = self.news_page.min(self.news.len().saturating_sub(1));
-        if let Some(entry) = self.news.get(index) {
-            let x = panel[0] + 10.0;
-            mc(canvas, &entry.title, x, panel[1] + 10.0, 1.0, GREEN);
-            let mut y = panel[1] + 26.0;
-            for line in &entry.lines {
-                for (k, part) in wrap(canvas, line, panel[2] - panel[0] - 30.0)
-                    .iter()
-                    .enumerate()
+        let account_detail = match &account {
+            Account::Waiting { uri, .. } => {
+                Some((uri.trim_start_matches("https://").to_owned(), CREAM))
+            }
+            Account::Failed(reason) => Some((reason.clone(), 0xFFE0432B)),
+            _ => None,
+        };
+        if let Some((mut detail, color)) = account_detail {
+            let font = 16.0 * k;
+            if c.system_width(&detail, font, W::Mono) > 500.0 * k {
+                while !detail.is_empty()
+                    && c.system_width(&format!("{detail}…"), font, W::Mono) > 500.0 * k
                 {
-                    if y > panel[3] - 12.0 {
-                        break;
-                    }
-                    if k == 0 {
-                        mc(canvas, "-", x, y, 1.0, GREEN);
-                    }
-                    mc(canvas, part, x + 10.0, y, 1.0, 0xFFE0_E0E0);
-                    y += 10.0;
+                    detail.pop();
                 }
-                y += 4.0;
+                detail.push('…');
+            }
+            l.text(c, &detail, 1110.0, 108.0, 16.0, W::Mono, color);
+        }
+        c.art_fit(
+            Image::Library(self.page as u8 - 1),
+            l.r([75.0, 142.0, 367.0, 537.0]),
+            1.0,
+        );
+        for (i, page) in Page::ALL.iter().enumerate() {
+            let r = nav(i, view);
+            let on = *page == self.page;
+            let color = if on || over(r) { CREAM } else { 0xFFA89C87 };
+            let y = r[1] + 9.0 * k;
+            c.system_text(&format!("{:02}", i + 1), r[0], y, 19.0 * k, W::Mono, color);
+            c.system_text(
+                page.label(),
+                r[0] + 55.0 * k,
+                y - 4.0 * k,
+                30.0 * k,
+                W::Display,
+                color,
+            );
+            if on {
+                c.art(
+                    Image::Refined(crate::art::refinements::KEYS[3]),
+                    [
+                        r[0] + 55.0 * k,
+                        r[3] - 5.0 * k,
+                        r[2] - 10.0 * k,
+                        r[3] - 2.0 * k,
+                    ],
+                    1.0,
+                );
             }
         }
-        let count = self.news.len().max(1);
-        let page = format!("Page {} of {count}", index + 1);
-        let w = mc_width(canvas, &page, 1.0);
-        mc(canvas, &page, x1 - 58.0 - w, view.height - 26.0, 1.0, GRAY);
-        if let Some(back) = rect(Target::NewsBack) {
-            button(canvas, back, "<", hover(Target::NewsBack), false);
-        }
-        if let Some(next) = rect(Target::NewsNext) {
-            button(canvas, next, ">", hover(Target::NewsNext), false);
+        l.text(
+            c,
+            &self.page.label().to_uppercase(),
+            460.0,
+            134.0,
+            64.0,
+            W::Display,
+            CREAM,
+        );
+        let paper = sheet(view);
+        c.art_slice(
+            Slice {
+                layer: 15,
+                us: [0.0, 80.0, 944.0, 1024.0],
+                vs: [0.0, 80.0, 915.0, 995.0],
+                edges: [80.0; 4],
+            },
+            paper,
+            k * 0.5,
+            1.0,
+        );
+        let row_rule = |c: &mut Canvas<'_>, r: [f32; 4]| {
+            c.rect(r[0], r[3] + 3.0 * k, r[2], r[3] + 4.0 * k, 0x302A2118)
+        };
+        match self.page {
+            Page::Servers => {
+                for &(target, r) in &targets {
+                    let Target::Server(i) = target else { continue };
+                    let (name, address) = &settings.servers[i];
+                    let on = i == self.selected;
+                    let color = if on { BLUE } else { INK };
+                    c.system_text(
+                        name,
+                        r[0] + 16.0 * k,
+                        r[1] + 3.0 * k,
+                        28.0 * k,
+                        W::Label,
+                        color,
+                    );
+                    c.system_text(
+                        address,
+                        r[0] + 16.0 * k,
+                        r[1] + 36.0 * k,
+                        18.0 * k,
+                        W::Mono,
+                        MUTED,
+                    );
+                    let state = self.state(settings, i);
+                    let status = match state {
+                        Some(State::Online(info)) => {
+                            format!("{} players · {} ms", thousands(info.online), info.ping_ms)
+                        }
+                        Some(State::Pinging) => "Connecting...".to_owned(),
+                        _ => "Unavailable".to_owned(),
+                    };
+                    let font = 17.0 * k;
+                    let width = c.system_width(&status, font, W::Mono);
+                    c.system_text(
+                        &status,
+                        r[2] - 70.0 * k - width,
+                        r[1] + 24.0 * k,
+                        font,
+                        W::Mono,
+                        MUTED,
+                    );
+                    if (on || over(r))
+                        && let Some(remove) = rect(Target::Remove(i))
+                    {
+                        c.system_text("×", remove[0] + 5.0 * k, remove[1], 24.0 * k, W::Body, INK);
+                    }
+                    if on {
+                        let x = r[0] + 2.0 * k;
+                        c.rect(x, r[1] + 4.0 * k, x + 3.0 * k, r[3] - 4.0 * k, BLUE);
+                    }
+                    row_rule(c, r);
+                }
+                if let Some(r) = rect(Target::Field) {
+                    library_control(c, kit::VALUE_BOX, r, k);
+                    let value = self
+                        .field
+                        .as_ref()
+                        .map_or("Add a server address".to_owned(), |s| format!("{s}|"));
+                    let font = 21.0 * k;
+                    let width = c.system_width(&value, font, W::Mono);
+                    c.system_text(
+                        &value,
+                        r[0] + 12.0 * k,
+                        r[1] + 11.0 * k,
+                        font.min((r[2] - r[0] - 24.0 * k) / width.max(1.0) * font),
+                        W::Mono,
+                        INK,
+                    );
+                }
+                for (t, label) in [(Target::Add, "Add"), (Target::Play, "PLAY")] {
+                    if let Some(r) = rect(t) {
+                        library_control(
+                            c,
+                            if t == Target::Play {
+                                kit::POSITION_BUTTON
+                            } else {
+                                kit::RESET_BUTTON
+                            },
+                            r,
+                            k,
+                        );
+                        let font = if t == Target::Play { 30.0 } else { 22.0 } * k;
+                        let w = c.system_width(label, font, W::Label);
+                        c.system_text(
+                            label,
+                            (r[0] + r[2] - w) / 2.0,
+                            r[1] + 9.0 * k,
+                            font,
+                            W::Label,
+                            if t == Target::Play { CREAM } else { INK },
+                        );
+                        if t == Target::Play {
+                            c.system_text(
+                                "→",
+                                r[2] - 40.0 * k,
+                                r[1] + 9.0 * k,
+                                27.0 * k,
+                                W::Mono,
+                                CREAM,
+                            );
+                        }
+                    }
+                }
+            }
+            Page::Mods | Page::Settings => {
+                let mods = self.page == Page::Mods;
+                let count = if mods { MODS.len() } else { SETTINGS.len() };
+                for i in 0..count {
+                    let (r, control) = line(
+                        paper,
+                        i,
+                        if mods { 8 } else { 4 },
+                        if mods { MOD_BUTTON } else { SETTING_BUTTON },
+                    );
+                    let (title, value) = if mods {
+                        (MODS[i].title(), MODS[i].value(settings))
+                    } else {
+                        (SETTINGS[i].title(), SETTINGS[i].value(settings))
+                    };
+                    c.system_text(title, r[0], r[1] + 12.0 * k, 23.0 * k, W::Label, INK);
+                    match value {
+                        Value::Switch(on) => {
+                            let w = 57.0 * k;
+                            let h = 29.0 * k;
+                            let mid = (r[1] + r[3]) / 2.0;
+                            c.art(
+                                Image::Poster(8, if on { kit::TOGGLE_ON } else { kit::TOGGLE_OFF }),
+                                [control[2] - w, mid - h / 2.0, control[2], mid + h / 2.0],
+                                1.0,
+                            );
+                            let diameter = 24.0 * k;
+                            let thumb_x = if on {
+                                control[2] - 2.5 * k - diameter
+                            } else {
+                                control[2] - w + 2.5 * k
+                            };
+                            c.art(
+                                Image::Poster(8, kit::TOGGLE_KNOB),
+                                [
+                                    thumb_x,
+                                    mid - diameter / 2.0,
+                                    thumb_x + diameter,
+                                    mid + diameter / 2.0,
+                                ],
+                                1.0,
+                            );
+                        }
+                        Value::Choice(value) => {
+                            library_control(c, kit::VALUE_BOX, control, k);
+                            let font = 21.0 * k;
+                            let width = c.system_width(&value, font, W::Body);
+                            let font = font
+                                .min((control[2] - control[0] - 35.0 * k) / width.max(1.0) * font);
+                            let width = c.system_width(&value, font, W::Body);
+                            c.system_text(
+                                &value,
+                                (control[0] + control[2] - width) / 2.0,
+                                control[1] + 9.0 * k,
+                                font,
+                                W::Body,
+                                INK,
+                            );
+                            if !mods {
+                                c.system_text(
+                                    "‹",
+                                    control[0] + 6.0 * k,
+                                    control[1] + 6.0 * k,
+                                    24.0 * k,
+                                    W::Body,
+                                    INK,
+                                );
+                                c.system_text(
+                                    "›",
+                                    control[2] - 15.0 * k,
+                                    control[1] + 6.0 * k,
+                                    24.0 * k,
+                                    W::Body,
+                                    INK,
+                                );
+                            }
+                        }
+                    }
+                    row_rule(c, r);
+                }
+                if mods {
+                    l.text(
+                        c,
+                        "All 53 records · Right Shift in game",
+                        493.0,
+                        805.0,
+                        19.0,
+                        W::Mono,
+                        MUTED,
+                    );
+                } else {
+                    l.text(c, &update.label(), 493.0, 800.0, 18.0, W::Mono, MUTED);
+                    if matches!(update, Status::Ready(_))
+                        && let Some(r) = rect(Target::Restart)
+                    {
+                        library_control(c, kit::RESET_BUTTON, r, k);
+                        c.system_text(
+                            "Restart",
+                            r[0] + 24.0 * k,
+                            r[1] + 11.0 * k,
+                            22.0 * k,
+                            W::Body,
+                            INK,
+                        );
+                    }
+                }
+            }
+            Page::News => {
+                let index = self.news_page.min(self.news.len().saturating_sub(1));
+                if let Some(entry) = self.news.get(index) {
+                    let x = paper[0] + 34.0 * k;
+                    let room = paper[2] - x - 40.0 * k;
+                    let title_size = 38.0 * k;
+                    let tw = c.system_width(&entry.title, title_size, W::Display);
+                    c.system_text(
+                        &entry.title,
+                        x,
+                        paper[1] + 30.0 * k,
+                        title_size.min(room / tw.max(1.0) * title_size),
+                        W::Display,
+                        INK,
+                    );
+                    let mut y = paper[1] + 95.0 * k;
+                    for para in &entry.lines {
+                        let mut line = String::new();
+                        for word in para.split_whitespace() {
+                            let candidate = if line.is_empty() {
+                                word.to_owned()
+                            } else {
+                                format!("{line} {word}")
+                            };
+                            if c.system_width(&candidate, 24.0 * k, W::Body) > room
+                                && !line.is_empty()
+                            {
+                                if y < paper[3] - 85.0 * k {
+                                    c.system_text(&line, x, y, 24.0 * k, W::Body, INK);
+                                }
+                                y += 32.0 * k;
+                                line = word.to_owned();
+                            } else {
+                                line = candidate;
+                            }
+                        }
+                        if !line.is_empty() && y < paper[3] - 85.0 * k {
+                            c.system_text(&line, x, y, 24.0 * k, W::Body, INK);
+                        }
+                        y += 50.0 * k;
+                    }
+                }
+                l.text(
+                    c,
+                    &format!("{:02} / {:02}", index + 1, self.news.len().max(1)),
+                    493.0,
+                    800.0,
+                    20.0,
+                    W::Mono,
+                    MUTED,
+                );
+                for (t, label) in [(Target::NewsBack, "←"), (Target::NewsNext, "→")] {
+                    if let Some(r) = rect(t) {
+                        library_control(c, kit::RESET_BUTTON, r, k);
+                        c.system_text(
+                            label,
+                            r[0] + 17.0 * k,
+                            r[1] + 8.0 * k,
+                            24.0 * k,
+                            W::Mono,
+                            INK,
+                        );
+                    }
+                }
+            }
+            Page::Home => {}
         }
     }
 }
 
-const WHITE: u32 = 0xFFFF_FFFF;
-/// Chat colours: `§7`, `§8` and `§e`.
-const GRAY: u32 = 0xFFAA_AAAA;
-const DARK_GRAY: u32 = 0xFF55_5555;
-/// Secondary text on poster ink: grey that stays readable.
-const MUTED_DARK: u32 = 0xFF80_8480;
-const YELLOW: u32 = 0xFFFF_FF55;
-
-/// Minecraft's font at `size` times, with its drop shadow; returns the
-/// width drawn.
+/// Bundled poster typography for launcher notices.
 fn mc(canvas: &mut Canvas<'_>, text: &str, x: f32, y: f32, size: f32, color: u32) -> f32 {
-    let base = canvas.scale;
-    canvas.scale = base * size;
-    let w = canvas.text(text, x / size, y / size, color, true);
-    canvas.scale = base;
-    w * size
+    let font = 8.0 * size;
+    canvas.system_text(text, x, y, font, crate::sysfont::Weight::Body, color);
+    canvas.system_width(text, font, crate::sysfont::Weight::Body)
 }
 
 /// Fit dynamic labels without shrinking the pixel font or splitting UTF-8.
@@ -1555,30 +1633,10 @@ fn fit(canvas: &Canvas<'_>, text: &str, width: f32, size: f32) -> String {
 }
 
 fn mc_width(canvas: &Canvas<'_>, text: &str, size: f32) -> f32 {
-    canvas.res.width(text) as f32 * size
+    canvas.system_width(text, 8.0 * size, crate::sysfont::Weight::Body)
 }
 
-/// A poster button with its label centred: cobalt when `lit` (a switch
-/// that's on, the main action), ink otherwise; lighter under the mouse.
-fn button(canvas: &mut Canvas<'_>, r: [f32; 4], label: &str, hover: bool, lit: bool) {
-    use crate::art::Control;
-    let control = match (lit, hover) {
-        (true, false) => Control::PrimaryNormal,
-        (true, true) => Control::PrimaryPressed,
-        (false, false) => Control::SecondaryNormal,
-        (false, true) => Control::CardHover,
-    };
-    canvas.art_frame(control, r, 4.0, 1.0);
-    centred(canvas, label, r, 1.0, WHITE);
-}
-
-/// A row's button, a unit shorter top and bottom so stacked rows keep a gap.
-fn button_rect(r: [f32; 4]) -> [f32; 4] {
-    [r[0], r[1] + 1.0, r[2], r[3] - 1.0]
-}
-
-/// The poster stone panel round `r`, its frame just outside so content
-/// laid out for `r` clears the border.
+/// Printed stock behind a launcher notice.
 fn panel(canvas: &mut Canvas<'_>, r: [f32; 4]) {
     canvas.art_frame(crate::art::Control::Panel, inset(r, -6.0), 10.0, 1.0);
 }
@@ -1621,19 +1679,9 @@ fn wrap(canvas: &Canvas<'_>, text: &str, width: f32) -> Vec<String> {
 /// The Ink ground behind the launcher: charcoal, darker at the foot.
 const GROUND_TOP: u32 = 0xFF22_2322;
 const GROUND_BOTTOM: u32 = 0xFF17_1817;
-const GREEN: u32 = 0xFF6C_86FF;
-const MUTED: u32 = 0xFFB4_B6B2;
 
 fn inset([x0, y0, x1, y1]: [f32; 4], by: f32) -> [f32; 4] {
     [x0 + by, y0 + by, x1 - by, y1 - by]
-}
-
-/// Minecraft's font centred in `r` vertically and horizontally.
-fn centred(canvas: &mut Canvas<'_>, text: &str, r: [f32; 4], size: f32, color: u32) {
-    let w = mc_width(canvas, text, size);
-    let x = ((r[0] + r[2] - w) / 2.0).round();
-    let y = ((r[1] + r[3] - 8.0 * size) / 2.0).round();
-    mc(canvas, text, x, y, size, color);
 }
 
 /// A skin's face, `side` units square at (x, y).
@@ -1854,7 +1902,7 @@ mod tests {
     fn news_reads_titles_and_lines_and_pages_stop_at_the_ends() {
         let entries = news(include_str!("../NEWS.md"));
         assert!(entries.len() >= 3);
-        assert_eq!(entries[0].title, "Twenty new mods and HUD skins");
+        assert_eq!(entries[0].title, "Your client, on record");
         assert!(
             entries
                 .iter()

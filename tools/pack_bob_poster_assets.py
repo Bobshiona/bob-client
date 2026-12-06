@@ -22,8 +22,12 @@ for path in posters:
         assert im.size == (720, 1040) and im.mode == 'RGBA', path.name
     shutil.copyfile(path, out / 'posters' / path.name)
     manifest['posters'][path.stem] = hashlib.sha256(path.read_bytes()).hexdigest()
-shutil.copyfile(source / 'sample_cover.png', out / 'sample-cover.png')
-manifest['sample_cover'] = hashlib.sha256((source / 'sample_cover.png').read_bytes()).hexdigest()
+if (out / 'sample-cover-1024.png').exists():
+    with Image.open(out / 'sample-cover-1024.png') as im:
+        im.resize((512,512),Image.Resampling.LANCZOS).save(out / 'sample-cover.png')
+else:
+    shutil.copyfile(source / 'sample_cover.png', out / 'sample-cover.png')
+manifest['sample_cover'] = hashlib.sha256((out / 'sample-cover.png').read_bytes()).hexdigest()
 # Existing art layers are 1024 square. UV packing is lossless for controls;
 # the sheet is scaled once to fit that layer (the runtime fits it to the sleeve).
 canvas = Image.new('RGBA', (1024, 1024))
@@ -46,7 +50,7 @@ assert y + row <= 1024
 canvas.save(out / 'poster-controls.png', optimize=True)
 module = client / 'src/menu/poster'
 (module / 'controls.rs').write_text('//! Lossless slices of sheet_17_controls_2x.png. See tools/pack_bob_poster_assets.py.\n' + ''.join(
-    f'pub(super) const {name}: [u32; 4] = {rect};\n' for name, rect in sorted(rects.items())))
+    f'pub(crate) const {name}: [u32; 4] = {rect};\n' for name, rect in sorted(rects.items())))
 (module / 'finished.rs').write_text('//! Original finished poster PNGs; no template compositing.\nuse crate::menu::Entry;\n'
     'pub(super) fn finished(entry: Entry) -> Option<&\'static [u8]> {\n    Some(match entry.id() {\n' + ''.join(
         f'        "{p.stem}" => include_bytes!("../../../art/{"reference" if p.stem == "hud_armor" else "posters"}/{p.name}"),\n' for p in posters) + '        _ => return None,\n    })\n}\n')

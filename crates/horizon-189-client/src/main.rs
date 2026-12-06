@@ -1910,7 +1910,9 @@ impl ApplicationHandler for App {
                         let in_game = options.lobbies_only && snapshot.game_mode != 2;
                         self.lyric_display.set_hidden(self.lyrics_hidden || in_game);
                         self.lyric_view = song.and_then(|song| {
-                            if song.track.app == "Idle" {
+                            if song.track.app == "Idle"
+                                || (self.smoke_frames.is_some() && self.capture.is_some())
+                            {
                                 options.toast = false;
                             }
                             if self.lyric_display.track_changed(&song.track) {
@@ -2365,6 +2367,13 @@ impl ApplicationHandler for App {
                             return;
                         }
                         if let Some(snapshot) = &snapshot {
+                            // Only isolated smoke captures: never clear a player's live history or an explicitly opened chat preview.
+                            if self.smoke_frames.is_some()
+                                && self.capture.is_some()
+                                && !self.chat.open
+                            {
+                                self.chat.clear();
+                            }
                             let (hud, chat) = (&mut self.hud, &mut self.chat);
                             let tab_held = self.tab_held || self.smoke_tab;
                             let sample = self.metrics.sample(self.started.elapsed());

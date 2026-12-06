@@ -1,7 +1,7 @@
 //! Native Right Shift mod drawer: warm charcoal, orange and cream. Favorites,
 //! search and quick actions share a compact inventory; card bodies open real
 //! settings, with the actual HUD visible behind them and a drag editor.
-mod poster;
+pub(crate) mod poster;
 
 use crate::workshop_art as art;
 use crate::{
@@ -1509,10 +1509,13 @@ impl Menu {
 
     /// The editor's Organize and Undo buttons, in the hint bar.
     fn editor_buttons(layout: Layout) -> ([f32; 4], [f32; 4]) {
-        let w = layout.width;
+        let total = (layout.width - 16.0).min(420.0);
+        let x = (layout.width - total) / 2.0;
+        // Keep the editor chrome above the vanilla hotbar/health reserve.
+        let y = layout.height - 86.0;
         (
-            [w - 128.0, 8.0, w - 72.0, 26.0],
-            [w - 68.0, 8.0, w - 10.0, 26.0],
+            [x + total - 110.0, y, x + total - 54.0, y + 22.0],
+            [x + total - 50.0, y, x + total, y + 22.0],
         )
     }
 
@@ -1619,12 +1622,23 @@ impl Menu {
                 (undo, "Undo", self.undo.is_some()),
             ] {
                 art::button(canvas, rect, art::PAPER, live && inside(rect, mouse), 1.0);
-                let ink = if live { art::INK } else { style::MUTED };
+                let ink = if live {
+                    art::INK
+                } else {
+                    style::fade(art::INK, 0.45)
+                };
                 centered_text(canvas, text, rect, BODY, ink);
             }
             let label = "Drag to move  ·  Scroll to resize  ·  Right Shift to finish";
-            let hint = [8.0, 6.0, w - 134.0, 28.0];
-            art::panel(canvas, hint, art::PAPER, false, 1.0);
+            let total = (w - 16.0).min(420.0);
+            let left = (w - total) / 2.0;
+            let hint = [left, organize[1], organize[0] - 6.0, organize[3]];
+            canvas.art_slice(
+                crate::art::Slice::of(crate::art::Theme::Paper, crate::art::Skin::Plate),
+                hint,
+                0.25,
+                1.0,
+            );
             fit_text(
                 canvas,
                 label,

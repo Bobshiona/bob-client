@@ -90,9 +90,10 @@ Validation captures can use `--smoke-lyrics 1 --smoke-lyrics-preset 0..5` and
 
 ## Visual acceptance boundary
 
-Asset integrity is exact: the 53 packaged poster PNGs and fallback cover are
-byte-identical to the supplied files, and every control slice retains its source
-pixels. The original mockup and those supplied assets are not themselves pixel
+The 53 packaged poster PNGs remain byte-identical to the supplied files, and
+the supplied 2x controls retain their source pixels. Handoff 154 intentionally
+replaces the runtime fallback cover with generated artwork and retains its
+1024 px master; the original kit cover is unchanged. The original mockup and those supplied assets are not themselves pixel
 identical. Printed artwork, paper texture, icon silhouettes and rasterized glyphs
 have visible differences. The rendered game world also differs from the mockup's
 background. Geometry checks and a side-by-side/overlay comparison must not be
@@ -165,3 +166,28 @@ source references. All raw generated originals and isolated components are in
 the asset kit; the checkout embeds only packed runtime PNGs and small reference
 overrides. Shared controls use full-resolution stock with safe inner slice cuts,
 so corner wear is preserved without smearing border pixels across the button.
+
+## Handoff 154 refinements
+
+All launcher pages now share Home's record-library typography and navigation.
+The four additional category covers are image-generated assets, while server
+rows, settings and toggles remain functional controls over the supplied
+parchment. The News file describes the current release rather than retired HUD
+skins. The shared 2x control constants are crate-visible for this reuse.
+
+`tools/pack_bob_refinements.py /path/to/refinements-v3` packs the new seamless
+header, small-scale status tabs and keycaps, dedicated Lyrics liner, feathered
+Armor fade and category covers into reserved atlas layers 3 and 4. It retains a
+1024 px Floating Stone master and produces the 512 px runtime cover. The original
+kit's older cover remains unchanged; the runtime cover's manifest hash now
+records the regenerated artwork. The poster packer preserves that cover override
+when repacking the original kit.
+
+The HUD editor uses a short nine-sliced strip above the vanilla hotbar reserve.
+Count columns have a distinct header row and right padding; Held Item's empty
+state uses a glyph and unruled text. Lyrics content gets equal outer insets in
+all cover placements, with the dedicated dark liner protecting contrast across
+HUD themes. Direction uses theme-appropriate text colours. Isolated smoke
+captures clear closed chat and omit the song toast; live user history and
+explicit open-chat previews are preserved. Claude's kinetic preset file is not
+modified in this round. The owner retains the push and A/B gates.

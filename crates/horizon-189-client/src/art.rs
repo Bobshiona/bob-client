@@ -6,6 +6,7 @@
 
 pub(crate) mod generated;
 mod launcher;
+pub(crate) mod refinements;
 
 /// Side of one art layer in texels.
 pub const SIZE: u32 = 1024;
@@ -196,6 +197,7 @@ impl Slice {
 
 /// Launcher actions, using the poster kit's screen-print symbols.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[allow(dead_code)]
 pub enum Launcher {
     Launch,
     /// Reserved account symbol; Home uses the player's actual face.
@@ -214,6 +216,7 @@ pub enum Launcher {
 
 /// Shared control roles, all rendered with poster-kit surfaces.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[allow(dead_code)]
 pub enum Control {
     CardNormal,
     CardHover,
@@ -250,6 +253,8 @@ pub enum Image {
     Hud(crate::settings::HudKind),
     /// A crop of the image-generated stock atlas.
     Stock([u32; 4]),
+    Refined([u32; 4]),
+    Library(u8),
     Launcher(Launcher),
     /// The standalone B mark (`brand/bob-mark.png`).
     Mark,
@@ -274,6 +279,8 @@ impl Image {
         match self {
             Image::Hud(kind) => generated::plate(kind),
             Image::Stock(rect) => (6, rect),
+            Image::Refined(rect) => (3, rect),
+            Image::Library(i) => (4, refinements::COVERS[usize::from(i.min(3))]),
             Image::Module(module) => {
                 // Bespoke screen-print symbols from the poster kit, in Module order.
                 const SYMBOLS: [u32; 54] = [
@@ -293,18 +300,18 @@ impl Image {
                 Skin::KeycapPressed
                 | Skin::MouseLeftPressed
                 | Skin::MouseRightPressed
-                | Skin::SlotHighlight => (6, generated::KEYS[1]),
+                | Skin::SlotHighlight => (3, refinements::KEYS[1]),
                 Skin::BarTrack | Skin::Divider => (6, generated::KEYS[12]),
                 Skin::BarGreen | Skin::BarYellow | Skin::BarRed => (6, generated::KEYS[15]),
                 Skin::CompassMarker => icon(20),
                 Skin::Slot => (6, generated::KEYS[2]),
                 Skin::Keycap | Skin::MouseLeft | Skin::MouseRight => (
-                    6,
-                    generated::KEYS[if theme == Theme::Paper { 2 } else { 0 }],
+                    3,
+                    refinements::KEYS[if theme == Theme::Paper { 2 } else { 0 }],
                 ),
                 Skin::KeycapWide => (
-                    6,
-                    generated::KEYS[if theme == Theme::Paper { 6 } else { 4 }],
+                    3,
+                    refinements::KEYS[if theme == Theme::Paper { 2 } else { 0 }],
                 ),
                 _ => match theme {
                     Theme::Paper => (1, generated::SHELL[1]),
@@ -466,6 +473,16 @@ fn layer(index: u32) -> Result<Vec<f32>, String> {
     match index {
         0 => {
             let sheet = decode(include_bytes!("../art/launcher-sleeves.png"))?;
+            let image = resample(&sheet, [0, 0, SIZE, SIZE], SIZE, SIZE);
+            blit(&mut layer, &image, 0, 0);
+        }
+        3 | 4 => {
+            let png: &[u8] = if index == 3 {
+                include_bytes!("../art/poster-refinements.png")
+            } else {
+                include_bytes!("../art/library-covers.png")
+            };
+            let sheet = decode(png)?;
             let image = resample(&sheet, [0, 0, SIZE, SIZE], SIZE, SIZE);
             blit(&mut layer, &image, 0, 0);
         }
@@ -868,7 +885,7 @@ mod tests {
                 Skin::ComboBurst,
             ] {
                 let slice = Slice::of(theme, skin);
-                assert!(slice.layer == 1 || (5..=16).contains(&slice.layer));
+                assert!(matches!(slice.layer, 1 | 3 | 5..=16));
                 assert!(
                     slice.us[0] <= slice.us[1]
                         && slice.us[1] < slice.us[2]

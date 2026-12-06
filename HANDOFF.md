@@ -4998,3 +4998,55 @@ render code changes; the A/B for the next push must include this commit.
 
 Push remains held: launcher pages Servers / News / Mods / Settings still use the legacy design,
 and News text still names Cutstone skins.
+
+## 154 — Record-library launcher pages and HUD audit fixes (local; no push)
+
+Continues directly from Claude's `761a9cdad4` / handoff 153. The contents of
+`lyrics/kinetic.rs` are unchanged from that commit. No A/B or performance gate was
+run: the owner is coordinating those checks separately. Push remains held.
+
+Servers, News, Mods and Settings now use Home's fitted record-library design
+space, header and bundled Barlow/Plex typography. Each has a dedicated generated
+category sleeve, a catalogue navigation rail and the supplied nine-sliced
+parchment / 2x controls. Server selection, add/remove/play, numeric settings,
+mod switches (including their separate knob sprites), News pagination and
+account/code-copy actions remain live. Home's Mods and Settings links enter the
+redesigned pages. Old bitmap headings, hotbar navigation and blue launcher card
+buttons are removed. News was rewritten for the record UI, live HUD editor and
+current lyric styles; obsolete skin names and release claims are gone.
+
+HUD fixes from the audit:
+- The instruction strip is a shorter nine-sliced material, grouped with
+  Organize/Undo above the vanilla hotbar reserve. It clears Armor, Coordinates,
+  health and hunger. Disabled Undo uses ink at 45% opacity.
+- Direction receives its actual look colours; Paper uses dark labels, including
+  the neighbouring bearings. Armor uses an authored feathered alpha backing,
+  with no material outline; editor corner brackets remain intentional guides.
+- Item/Resource lists have separate header rows and a right inset for counts.
+  Held Item's empty preview uses a glyph and explanatory text on quiet stock,
+  with no missing-image square or rule through the subtitle.
+- The Lyrics card has a dedicated quiet liner material across HUD themes and
+  symmetrical content padding for every cover placement. Pale lyric text stays
+  on dark ink in Paper too. No kinetic-preset code was changed.
+- Isolated smoke captures clear closed chat before drawing and disable the song
+  toast. Ordinary player screenshots/history and open-chat previews are not
+  cleared.
+
+Image generation supplied ten new source assets: a seamless-ended header, a
+bold thumbnail-readable Floating Stone cover, matched eight-tab icon sheet,
+four simplified keycap states, a nine-slice-safe Lyrics liner, four launcher
+category covers and Armor's feathered backing. Raw outputs, 16/32 px tab crops,
+1024 px cover master and prompts are retained in the asset kit's
+`refinements-v3` folder. Runtime PNGs and crop metadata are packed by
+`tools/pack_bob_refinements.py`. Packing crops/resizes the authored art and
+normalizes the fade's alpha; it does not repaint illustrations. The older sample
+cover is preserved in the original kit. The 53 original mod poster PNGs are
+unchanged.
+
+Validation: formatting, strict package Clippy, 299 unit tests and two login CLI
+tests pass. Thirteen owned-reference fixtures remain ignored in the ordinary
+invocation. Native captures at 1671x941 cover all five launcher pages, all four
+HUD materials, the mod-menu header and all eight cover placements. Full-size
+captures, contact sheets, checks and the itemized audit are stored in the
+external `dec05-codex154` validation folder. Layer/public-tree checks and the
+protected-file hash are recorded with the final local commit. No push or A/B.

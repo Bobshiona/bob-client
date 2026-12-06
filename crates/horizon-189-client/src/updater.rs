@@ -369,7 +369,7 @@ pub fn adopt_name(bundle: &Path) -> std::io::Result<PathBuf> {
     Ok(named)
 }
 
-/// The Cutstone kit's app icon (`brand/Bob.icns`) as the bundle's only icon.
+/// Bob Client's app icon (`brand/Bob.icns`) as the bundle's only icon.
 /// Updates install it too, and the bundle's new date tells Finder and the
 /// Dock to show it rather than their cached copy.
 fn write_icon(bundle: &Path) -> std::io::Result<()> {

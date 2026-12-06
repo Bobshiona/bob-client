@@ -1,0 +1,160 @@
+{
+  "rects": {
+    "header": [
+      0,
+      0,
+      1024,
+      77
+    ],
+    "liner": [
+      0,
+      128,
+      1024,
+      332
+    ],
+    "key-0": [
+      0,
+      512,
+      120,
+      118
+    ],
+    "key-1": [
+      128,
+      512,
+      120,
+      117
+    ],
+    "key-2": [
+      256,
+      512,
+      120,
+      118
+    ],
+    "key-3": [
+      384,
+      512,
+      120,
+      117
+    ],
+    "armor-fade": [
+      768,
+      512,
+      192,
+      256
+    ]
+  },
+  "keys": [
+    [
+      0,
+      512,
+      120,
+      118
+    ],
+    [
+      128,
+      512,
+      120,
+      117
+    ],
+    [
+      256,
+      512,
+      120,
+      118
+    ],
+    [
+      384,
+      512,
+      120,
+      117
+    ]
+  ],
+  "tabs": [
+    [
+      512,
+      512,
+      32,
+      32
+    ],
+    [
+      552,
+      512,
+      32,
+      32
+    ],
+    [
+      592,
+      512,
+      32,
+      32
+    ],
+    [
+      632,
+      512,
+      32,
+      32
+    ],
+    [
+      512,
+      552,
+      32,
+      32
+    ],
+    [
+      552,
+      552,
+      32,
+      32
+    ],
+    [
+      592,
+      552,
+      32,
+      32
+    ],
+    [
+      632,
+      552,
+      32,
+      32
+    ]
+  ],
+  "covers": [
+    [
+      0,
+      0,
+      345,
+      500
+    ],
+    [
+      512,
+      0,
+      345,
+      500
+    ],
+    [
+      0,
+      512,
+      345,
+      500
+    ],
+    [
+      512,
+      512,
+      348,
+      500
+    ]
+  ],
+  "source_hashes": {
+    "status-tabs-source.png": "2b5e1e208f5fe98e72f856c577d02a085f3d709e23d10e72371b3fb6ace066d3",
+    "armor-fade-source.png": "1bdc3e19e4bdba6b1fbadece302869968070f5d53b5562114f900195da192414",
+    "page-servers-source.png": "2a27dbf56d1b04875b1eabdd2a5f01fa817a783483e0ed5355a04df02fb48671",
+    "header-source.png": "8fac744aaaef8ad36d2738c102cc78c9a37286ada48de8acfbffba82bccc284b",
+    "keys-source.png": "56a5d71310bb69540abc4c9e04c213f32c9f2956e5584bf03bd3e9392cadf6cc",
+    "page-mods-source.png": "8616b2993bbdb645c79d0dc609d921e8b454f5fdfa7b23c34d55d91d6a03e52f",
+    "lyrics-liner-source.png": "7889955d5c7a3930a91e8af28d9c2d8efbbb6c549701e8ee58a05cb75584375b",
+    "page-settings-source.png": "b5beab3d082a542c7bcca07d75959205dcd7c1c0e726048c2866f5a7eaad6736",
+    "page-news-source.png": "826842a8f7f41241000e4445e7aae2daf469cb0d460ba95880b83ac398f440bd",
+    "sample-cover-source.png": "f39910cfc24c3af2f48428ed0657149a522c7000c9411d6df46dc0bcd24b2514"
+  }
+}

@@ -30,7 +30,7 @@ const LIP: u32 = 5;
 const SHEET: u32 = 7;
 const CONTROLS: u32 = 8;
 
-mod controls;
+pub(crate) mod controls;
 use controls::*;
 
 /// The segmented control's pieces: left, middle, right.
@@ -988,7 +988,7 @@ pub(super) fn draw(menu: &Menu, canvas: &mut Canvas<'_>, settings: &Settings, mo
         }
     }
     // The top bar last, over everything.
-    canvas.art(Image::Stock(crate::art::generated::TOPBAR), s.bar, e);
+    canvas.art(Image::Refined(crate::art::refinements::HEADER), s.bar, e);
     canvas.art(chrome(WORDMARK), s.logo, e);
     let b = s.bar;
     let bar_mid = (b[1] + b[3]) / 2.0;

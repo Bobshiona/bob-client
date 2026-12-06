@@ -1,0 +1,100 @@
+[
+  {
+    "id": "header",
+    "prompt": "Edit this standalone Bob Client navigation rail. Keep its very wide silhouette, near-black printed-paper ends, cream catalogue centre, subtle exposed paper edge, controlled sleeve wear and flat front-facing perspective. REMOVE the cobalt vertical strip at the centre's left end and REMOVE the gold vertical rule at the right end. Replace the centre as ONE finished warm cream liner-note inset with clean seamless ends against the black stock: no coloured join, no tiny seam slivers, no decorative vertical rules anywhere. The cream centre spans approximately x=35% to x=78%; left 35% quiet ink for brand, right 22% quiet ink for actions. Keep centres clear for runtime labels. No text, icons, pills, labels, gold marks, blue strips, extra symbols, checker patterns or cast shadows. Genuine transparent outside silhouette. This must read as one purpose-designed record-jacket navigation piece, not several glued assets.",
+    "transparent": true,
+    "reference_files": [
+      "topbar-source.png"
+    ],
+    "source_file": "header-source.png",
+    "tool": "image_gen (built-in)"
+  },
+  {
+    "id": "sample-cover",
+    "prompt": "Redesign this fictional Floating Stone album cover for Bob Client to read clearly at 32 pixels. A square 1024x1024 master. One large unmistakable floating block silhouette, occupying 65% of the image, centred with generous space. An isometric stone cube reduced to THREE broad flat planes, cream top, near-black shadow side, muted cream face against a solid cobalt background. Only cobalt, warm cream, near-black. Big simple pixel-stepped silhouette, strong negative space, no tiny fragments or floating particles. No text, no rings, no checker, no fine outlines, no halftone dots, no distressed border or scratches. The record-cover screen-print family survives through bold flat ink and block geometry, not noise. At a 32x32 thumbnail this must be a single iconic floating cube with clear light/dark planes. Flat graphic album art, not a 3D render, no lighting effects or gradients.",
+    "transparent": false,
+    "reference_files": [
+      "sample-cover.png"
+    ],
+    "source_file": "sample-cover-source.png",
+    "tool": "image_gen (built-in)"
+  },
+  {
+    "id": "status-tabs",
+    "prompt": "Transform this noisy FPS component into a production sprite sheet of EIGHT matched small HUD icon tabs, laid out exactly 4 columns by 2 rows, separated on genuine transparent alpha. NO long counter fields, only individual square tabs. All eight have the SAME flat cobalt blue stock and warm cream glyph, simple slightly clipped square corners, no distressed edges or decorative print marks. Design specifically for 16px and 32px display: glyphs use bold pixel geometry on an imaginary 16x16 grid, at least 2-grid-unit strokes, no halftone, shading, fine outline, texture inside glyphs or tiny details. In row order: CLOCK (simple clock circle + two hands), DAY (square sun), SERVER (three connected square nodes), PACK (two stacked record sleeves), MEMORY (solid RAM chip + four large pins), FPS (three rising solid bars), CPS (simple two-button mouse), PING (three thick stepped signal arcs). Each centred in its identical blue tab with generous internal margin. Coherent family, immediately readable at 16px. No labels, numbers, letters, scenery, outlines around tabs, fake checkerboard or background.",
+    "transparent": true,
+    "reference_files": [
+      "fps-source.png"
+    ],
+    "source_file": "status-tabs-source.png",
+    "tool": "image_gen (built-in)"
+  },
+  {
+    "id": "keys",
+    "prompt": "Redesign this keycap sheet for actual 24\u201340 pixel HUD key size. Output ONLY four square keycaps in a precise 2x2 grid on real alpha transparency: top-left mustard with near-black ink edge (rest); top-right near-black with mustard edge (pressed); bottom-left warm cream with ink edge (Paper rest); bottom-right cobalt with cream edge (alternate pressed). Flat screen-printed card stock, very simple two-step corner cuts, mostly straight edges. ONE small broad corner nick at most, NO fine teeth, deckled zigzags, checker strips, dots, grain noise, folded bevels, metal, leather, shadows or extra motifs. Very quiet flat centres for live W/A/S/D lettering. Thin strong border and simple silhouette stay crisp at 30px. Preserve the album palette and printed-paper character through colour and the tiny controlled corner cut, not a distressed texture. No letters or text. Each sprite fully separate with transparent gutter.",
+    "transparent": true,
+    "reference_files": [
+      "keystrokes-source.png"
+    ],
+    "source_file": "keys-source.png",
+    "tool": "image_gen (built-in)"
+  },
+  {
+    "id": "lyrics-liner",
+    "prompt": "Replace this generic music HUD card with a dedicated Bob Client record-sleeve liner-note material, empty and production-ready for nine-slicing. One isolated horizontal rectangle about 3:1, front-on flat 2D on real alpha. A quiet near-black printed-paper centre, subtle warm cream fibrous outer rim, a small restrained cobalt folded paper tab ONLY at the extreme top-left outer corner. No window for album art, no text, no symbols, no equalizer, no rules through the interior, no album illustration. Keep the entire centre and a generous inner 12% padding absolutely clear for live track title, artist and lyric lines in every cover placement. Straight smooth material edges and modest corners, restrained broad paper nicks, no tiny teeth or loud scuffs. Nine-slice safe: all decoration confined to an outer rim, broad uniform inner field. Refined record sleeve and its liner, not stone/leather, not a generic glossy dashboard, no perspective or external shadow.",
+    "transparent": true,
+    "reference_files": [
+      "lyrics-source.png"
+    ],
+    "source_file": "lyrics-liner-source.png",
+    "tool": "image_gen (built-in)"
+  },
+  {
+    "id": "page-servers",
+    "prompt": "Transform this approved album sleeve into ONE finished new category cover for Bob Client's launcher library. Upright flat portrait 720:1040 proportions, transparent outside subtly worn paper, no tilt/perspective or cast shadow. Same masterful cream/near-black screen print, heavy condensed italic headline, halftoned pixel art, controlled paper wear. Small BOB CLIENT masthead and a fine rule; category title exactly as specified, no other words or fake small text. Strong bespoke graphic composition with generous title clearance, NOT a UI screenshot, not metal/leather/stone panel, no tiny noisy detail. Title SERVERS. Olive green printed stock. Cream pixel-art network: three floating block islands connected by a bold stepped route, small square signal motif; title fully readable.",
+    "transparent": true,
+    "reference_files": [
+      "hud_armor.png"
+    ],
+    "source_file": "page-servers-source.png",
+    "tool": "image_gen (built-in)"
+  },
+  {
+    "id": "page-news",
+    "prompt": "Transform this approved album sleeve into ONE finished new category cover for Bob Client's launcher library. Upright flat portrait 720:1040 proportions, transparent outside subtly worn paper, no tilt/perspective or cast shadow. Same masterful cream/near-black screen print, heavy condensed italic headline, halftoned pixel art, controlled paper wear. Small BOB CLIENT masthead and a fine rule; category title exactly as specified, no other words or fake small text. Strong bespoke graphic composition with generous title clearance, NOT a UI screenshot, not metal/leather/stone panel, no tiny noisy detail. Title NEWS. Cream paper with near-black ink and small red-orange registration accent. Large folded liner-note / newspaper sheet pixel silhouette with two bold abstract column shapes, one dramatic diagonal print rule; no legible text within the illustrated sheet. Editorial record label character.",
+    "transparent": true,
+    "reference_files": [
+      "hud_armor.png"
+    ],
+    "source_file": "page-news-source.png",
+    "tool": "image_gen (built-in)"
+  },
+  {
+    "id": "page-mods",
+    "prompt": "Transform this approved album sleeve into ONE finished new category cover for Bob Client's launcher library. Upright flat portrait 720:1040 proportions, transparent outside subtly worn paper, no tilt/perspective or cast shadow. Same masterful cream/near-black screen print, heavy condensed italic headline, halftoned pixel art, controlled paper wear. Small BOB CLIENT masthead and a fine rule; category title exactly as specified, no other words or fake small text. Strong bespoke graphic composition with generous title clearance, NOT a UI screenshot, not metal/leather/stone panel, no tiny noisy detail. Title MODS. Mustard stock with near-black and cream ink. Bold pixel-art modular cube split into four interlocking blocks, small chestplate and crosshair motifs confined below title, sparse checker strip at bottom. Distinct from Keystrokes cover.",
+    "transparent": true,
+    "reference_files": [
+      "hud_armor.png"
+    ],
+    "source_file": "page-mods-source.png",
+    "tool": "image_gen (built-in)"
+  },
+  {
+    "id": "page-settings",
+    "prompt": "Transform this approved album sleeve into ONE finished new category cover for Bob Client's launcher library. Upright flat portrait 720:1040 proportions, transparent outside subtly worn paper, no tilt/perspective or cast shadow. Same masterful cream/near-black screen print, heavy condensed italic headline, halftoned pixel art, controlled paper wear. Small BOB CLIENT masthead and a fine rule; category title exactly as specified, no other words or fake small text. Strong bespoke graphic composition with generous title clearance, NOT a UI screenshot, not metal/leather/stone panel, no tiny noisy detail. Title SETTINGS. Cobalt blue printed stock with cream and near-black ink. Three bold pixel mixing faders at different heights, like a record-studio console translated into block geometry. Strong simple composition, no real controls or labels baked into the artwork.",
+    "transparent": true,
+    "reference_files": [
+      "hud_armor.png"
+    ],
+    "source_file": "page-settings-source.png",
+    "tool": "image_gen (built-in)"
+  },
+  {
+    "id": "armor-fade",
+    "prompt": "Production HUD alpha asset: ONE soft feathered dark ink backing for four armor icon/percentage rows. A narrow vertical 3:4 dark charcoal vignette, with an almost uniform quiet translucent centre and edges fading completely and smoothly to real transparency on all four sides. No visible hard boundary, no outline, no rim, no rounded rectangle shape, no paper fibres, no ornament, no text, no icons, no bevel, no shadow cast on a backdrop. Neutral near-black RGB only, opacity around 55% in centre with a broad soft 10\u201315% feather at perimeter. The game world must show through. Isolated alpha gradient, not a screenshot, not blue or white background.",
+    "transparent": true,
+    "reference_files": [],
+    "source_file": "armor-fade-source.png",
+    "tool": "image_gen (built-in)"
+  }
+]
