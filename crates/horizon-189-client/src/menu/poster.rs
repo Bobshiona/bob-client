@@ -698,7 +698,7 @@ fn sheet(entry: Entry, m: Mock, rise: f32, tab: SheetTab, settings: &Settings) -
                 .map(|(&t, r)| (t, at(r)))
                 .collect();
             let extras: &[u8] = match tab {
-                SheetTab::Layout => &[3, 4, 5, 6],
+                SheetTab::Layout => &[3, 4, 5, 6, 13],
                 SheetTab::Appearance => &[1, 2, 7, 8, 9],
                 SheetTab::Behavior => &[0, 10, 11, 12],
             };

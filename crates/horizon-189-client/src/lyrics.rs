@@ -32,7 +32,7 @@ pub const COLORS: [(&str, [u32; 2]); 7] = [
 pub const OPACITIES: [(&str, f32); 4] = [("40%", 0.4), ("60%", 0.6), ("80%", 0.8), ("100%", 1.0)];
 pub const MOTIONS: [&str; 4] = ["Fade", "Rise", "Type", "None"];
 /// Every value is exposed in the tabbed Lyrics sleeve, including offline preview.
-pub const EXTRA_OPTIONS: [(&str, &str, &[&str]); 13] = [
+pub const EXTRA_OPTIONS: [(&str, &str, &[&str]); 14] = [
     (
         "lyrics_preset",
         "Animation",
@@ -53,7 +53,15 @@ pub const EXTRA_OPTIONS: [(&str, &str, &[&str]); 13] = [
     (
         "lyrics_art_palette",
         "Cover palette",
-        &["Full colour", "Quantized", "Dithered"],
+        &[
+            "Full colour",
+            "Quantized",
+            "Dithered",
+            "Minecraft map",
+            "Minecraft map dithered",
+            "Wool",
+            "Wool dithered",
+        ],
     ),
     (
         "lyrics_art_location",
@@ -94,6 +102,13 @@ pub const EXTRA_OPTIONS: [(&str, &str, &[&str]); 13] = [
     ("lyrics_preview", "Floating Stone preview", &["Off", "On"]),
     ("lyrics_micro_icons", "Micro accents", &["Off", "On"]),
     ("lyrics_reduced_motion", "Reduce motion", &["Off", "On"]),
+    (
+        "lyrics_sky_motion",
+        "Sky animation",
+        &[
+            "Classic", "Glow", "Rise", "Wave", "Pop", "Depth", "Arc", "Fall", "Spin", "Echo",
+        ],
+    ),
 ];
 /// While you fight (a hit landed or taken in the last few seconds).
 pub const COMBAT: [&str; 3] = ["Dim", "Hide", "Keep"];
@@ -105,7 +120,7 @@ pub const FIGHT_SECONDS: f32 = 4.0;
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Options {
     pub style: u8,
-    pub extras: [u8; 13],
+    pub extras: [u8; 14],
     pub art_anchor: [f32; 2],
     pub size: u8,
     pub color: u8,
@@ -131,7 +146,7 @@ impl Default for Options {
     fn default() -> Self {
         Self {
             style: 0,
-            extras: [0, 3, 0, 0, 1, 2, 4, 0, 0, 0, 0, 0, 0],
+            extras: [0, 3, 0, 0, 1, 2, 4, 0, 0, 0, 0, 0, 0, 1],
             art_anchor: [0.75, 0.25],
             size: 1,
             color: 0,
@@ -275,6 +290,113 @@ pub struct WorldLine {
     pub scale: f32,
     pub color: [f32; 3],
     pub alpha: f32,
+    /// Word-by-word choreography (`Sky animation`); empty draws `text` whole.
+    pub words: Vec<SkyWord>,
+    /// Arc: words follow the horizon around you instead of a flat line.
+    pub arc: bool,
+    /// Echo: the previous line and how far (0..1) it has risen and faded.
+    pub previous: Option<(String, f32)>,
+}
+
+/// One word of a sky line, relative to where the line would place it.
+#[derive(Clone, Debug, PartialEq)]
+pub struct SkyWord {
+    pub text: String,
+    /// Offset in label pixels; `dy` is up.
+    pub dx: f32,
+    pub dy: f32,
+    /// Blocks farther away than the line.
+    pub depth: f32,
+    pub scale: f32,
+    /// Roll in radians.
+    pub spin: f32,
+    pub alpha: f32,
+    pub color: [f32; 3],
+}
+
+/// Per-word sky motion at `position` (absolute song seconds). Every preset
+/// samples the same absolute word clock, so seeks and frame drops land on the
+/// same pose. Reduced motion keeps only the sung/unsung contrast.
+#[allow(clippy::too_many_arguments)]
+pub fn sky_words(
+    preset: u8,
+    words: &[crate::now_playing::timing::Word],
+    position: f64,
+    seconds: f32,
+    color: u8,
+    karaoke: bool,
+    reduced: bool,
+) -> Vec<SkyWord> {
+    let n = words.len();
+    words
+        .iter()
+        .enumerate()
+        .map(|(i, w)| {
+            let age = (position - w.start) as f32;
+            let sung = age >= 0.0;
+            let lit = if sung || !karaoke { 1.0 } else { 0.4 };
+            let flash = if sung { (-age * 4.0).exp() } else { 0.0 };
+            let base = rgb(word_color(color, i, n, seconds));
+            let glow = base.map(|c| c + (1.0 - c) * 0.3 * flash);
+            let mut word = SkyWord {
+                text: w.text.trim().to_owned(),
+                dx: 0.0,
+                dy: 0.0,
+                depth: 0.0,
+                scale: 1.0,
+                spin: 0.0,
+                alpha: lit,
+                color: if sung { glow } else { base },
+            };
+            if reduced {
+                return word;
+            }
+            // Words start moving a moment before they are sung, so they land on the beat.
+            let enter = kinetic::spring(age + 0.25);
+            match preset {
+                // Glow (and Arc, Echo): a soft brightening and swell as each word lands.
+                1 | 6 | 9 => word.scale = 1.0 + 0.08 * flash,
+                // Rise: unsung words wait low and dim, then spring up into place.
+                2 => {
+                    word.dy = -7.0 * (1.0 - enter);
+                    word.alpha = lit * (0.35 + 0.65 * enter.clamp(0.0, 1.0));
+                }
+                // Wave: a slow swell travels along the line; the sung word rides highest.
+                3 => {
+                    word.dy = (seconds * 3.2 - i as f32 * 0.7).sin() * 1.6 + 3.0 * flash;
+                }
+                // Pop: each word bursts in and settles, lifting clear of its
+                // neighbours rather than swelling into them; unsung words sit small.
+                4 => {
+                    word.scale = if sung { 1.0 + 0.18 * flash } else { 0.9 };
+                    word.dy = 4.0 * flash;
+                }
+                // Depth: words fly in from far behind the line and settle.
+                5 => {
+                    word.depth = 7.0 * (1.0 - enter);
+                    word.alpha = lit * enter.clamp(0.0, 1.0).max(0.15);
+                    word.dy = (seconds * 0.6 + i as f32).sin() * 0.6;
+                }
+                // Fall: words hang hidden above and drop into place with a bounce.
+                7 => {
+                    word.dy = 16.0 * (1.0 - enter);
+                    word.alpha = if age < -0.6 {
+                        0.0
+                    } else {
+                        lit * enter.clamp(0.0, 1.0)
+                    };
+                }
+                // Spin: words roll in from a tilt while growing to size.
+                8 => {
+                    word.spin = (1.0 - enter) * 0.7;
+                    word.scale = 0.7 + 0.3 * enter;
+                    word.alpha = lit * (0.5 + 0.5 * enter.clamp(0.0, 1.0));
+                }
+                _ => {}
+            }
+            word
+        })
+        .collect()
 }
 
 /// This frame's lyric, worked out once and drawn by whichever style is on.
@@ -449,6 +571,19 @@ impl Display {
             }
         });
         let seconds = at.duration_since(started).as_secs_f32();
+        let words = match (&now.lyrics, index) {
+            (Lyrics::Ready(lines), Some(i)) => crate::now_playing::timing::estimated(
+                &lines[i],
+                lines.get(i + 1).map_or(lines[i].start + 4.0, |l| l.start),
+            ),
+            _ => Vec::new(),
+        };
+        let previous = match (&now.lyrics, index) {
+            (Lyrics::Ready(lines), Some(i)) if i > 0 => {
+                Some(lines[i - 1].text.clone()).filter(|s| !s.is_empty())
+            }
+            _ => None,
+        };
         let world = (options.style >= 3 && !current.is_empty()).then(|| {
             let (elevation, yaw) = if options.style == 3 {
                 (24.0, self.anchor)
@@ -457,6 +592,7 @@ impl Display {
                 (40.0, self.anchor + (seconds * 1.5) % 360.0)
             };
             let fade = motion_alpha(options.motion, age);
+            let sky = options.extras[13];
             WorldLine {
                 text: shown(options.motion, &current, age).replace('♪', "~ ~ ~"),
                 next: next.clone().filter(|_| options.next_line),
@@ -464,25 +600,31 @@ impl Display {
                 elevation,
                 scale: 0.18 * options.scale() * if options.style == 4 { 1.4 } else { 1.0 },
                 color: rgb(word_color(options.color, 0, 1, seconds)),
-                alpha: alpha * fade,
+                alpha: alpha * if sky == 0 { fade } else { 1.0 },
+                words: if sky == 0 {
+                    Vec::new()
+                } else {
+                    sky_words(
+                        sky,
+                        &words,
+                        position,
+                        seconds,
+                        options.color,
+                        options.karaoke,
+                        options.extras[12] != 0,
+                    )
+                },
+                arc: sky == 6 && options.extras[12] == 0,
+                previous: previous
+                    .clone()
+                    .filter(|_| sky == 9 && age < 1.2 && options.extras[12] == 0)
+                    .map(|p| (p, age / 1.2)),
             }
         });
-        let words = match (&now.lyrics, index) {
-            (Lyrics::Ready(lines), Some(i)) => crate::now_playing::timing::estimated(
-                &lines[i],
-                lines.get(i + 1).map_or(lines[i].start + 4.0, |l| l.start),
-            ),
-            _ => Vec::new(),
-        };
         Some(View {
             words,
             lyric_position: position,
-            previous: match (&now.lyrics, index) {
-                (Lyrics::Ready(lines), Some(i)) if i > 0 => {
-                    Some(lines[i - 1].text.clone()).filter(|s| !s.is_empty())
-                }
-                _ => None,
-            },
+            previous,
             options,
             title: now.track.title.clone(),
             artist: now.track.artist.clone(),
@@ -1223,6 +1365,42 @@ mod tests {
         assert_eq!(word_pop(-0.1), 0.0);
         assert!((word_pop(0.15) - 1.6).abs() < 1e-4);
         assert_eq!(word_pop(0.4), 0.0);
+    }
+
+    #[test]
+    fn sky_words_follow_the_absolute_word_clock() {
+        use crate::now_playing::timing::Word;
+        let words: Vec<Word> = ["one ", "block ", "at ", "a ", "time"]
+            .iter()
+            .enumerate()
+            .map(|(i, t)| Word {
+                text: (*t).to_owned(),
+                start: 10.0 + i as f64 * 0.5,
+                end: 10.5 + i as f64 * 0.5,
+            })
+            .collect();
+        // Same position, same pose: seeks and dropped frames land identically.
+        for preset in 0..10 {
+            assert_eq!(
+                sky_words(preset, &words, 11.1, 3.0, 0, true, false),
+                sky_words(preset, &words, 11.1, 3.0, 0, true, false)
+            );
+        }
+        let fall = sky_words(7, &words, 10.6, 0.0, 0, true, false);
+        assert_eq!(fall[0].text, "one");
+        assert!(fall[0].alpha > 0.5, "sung words have landed");
+        assert_eq!(fall[4].alpha, 0.0, "words far from their time stay hidden");
+        // Reduce motion: no movement, only sung/unsung contrast.
+        for preset in 1..10 {
+            for w in sky_words(preset, &words, 11.1, 3.0, 0, true, true) {
+                assert_eq!(
+                    (w.dx, w.dy, w.depth, w.scale, w.spin),
+                    (0.0, 0.0, 0.0, 1.0, 0.0)
+                );
+            }
+        }
+        let karaoke = sky_words(1, &words, 10.6, 0.0, 0, true, true);
+        assert!(karaoke[0].alpha > karaoke[4].alpha);
     }
 
     #[test]

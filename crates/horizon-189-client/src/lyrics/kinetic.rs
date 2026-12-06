@@ -3,7 +3,7 @@
 use super::{View, argb, mix, word_color};
 use crate::{sysfont::Weight, ui::Canvas};
 
-fn spring(age: f32) -> f32 {
+pub(super) fn spring(age: f32) -> f32 {
     if age <= 0.0 {
         return 0.0;
     }

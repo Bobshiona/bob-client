@@ -3382,6 +3382,12 @@ fn main() -> Result<(), Box<dyn Error>> {
             if let Some(placement) = options.smoke_lyrics_art {
                 settings.lyrics.extras[3] = placement;
             }
+            if let Some(sky) = options.smoke_lyrics_sky {
+                settings.lyrics.extras[13] = sky;
+            }
+            if let Some(palette) = options.smoke_lyrics_palette {
+                settings.lyrics.extras[2] = palette;
+            }
             if options.low_fire {
                 settings.toggles.low_fire = true;
             }

@@ -5187,3 +5187,47 @@ Settings scrolling. Evidence and exact binary:
 (AUDIT.md, validation.json, protected-files.json, client-158). Every build/test/
 capture checked pgrep -f bob-bench-ab.sh. No A/B, Bobtrench signals or push;
 owner retains the gate.
+
+## 159 — Word-by-word sky lyric animations; Minecraft map and wool album-cover palettes
+
+Previous commit 2ac6184385 (158, Codex). No art is drawn: covers are the playing album art
+re-coloured; sky words are the existing world label font.
+
+Sky lyrics (Sky and Clouds styles): new Lyrics > Layout option **Sky animation** (default Glow).
+Classic keeps the old whole-line text and motions. The rest give each word its own transform,
+sampled from the absolute word clock (`lyrics::sky_words`, unit-tested: identical pose for the
+same song position, Reduce motion removes all movement and keeps the sung/unsung contrast):
+- Glow: sung words brighten and swell slightly as they land; unsung words wait at 40%.
+- Rise: unsung words wait low and dim, then spring up into place.
+- Wave: a slow swell travels along the line; the sung word rides highest.
+- Pop: each word bursts in and lifts clear of its neighbours, then settles.
+- Depth: words fly in from 7 blocks behind the line.
+- Arc: each word gets its own compass angle, so the line curves around you like a banner.
+- Fall: words hang hidden above and drop into place with a bounce.
+- Spin: words roll in from a tilt while growing to size.
+- Echo: Glow, plus the line just sung drifts up and dissolves.
+Words use the per-word colour gradient (Lyrics Color). Instrumental gaps fall back to the whole
+line. `models::sky_lyric` renders the per-word path with the same shadow and depth testing.
+
+Album covers: Cover palette adds Minecraft map, Minecraft map dithered, Wool and Wool dithered.
+Map colours are `MapColor` (1.8.9 `arn`) values read from the jar's static initializer, at the
+three survival map shades (x180/220/255 / 255, `arn.a(int)`); Wool is `EnumDyeColor`'s map
+colours (`zd`: white = snow, index 8; orange..black = 15..29). Floyd-Steinberg dithering for the
+dithered variants. Pixel grids now area-average each block (Triangle filter on the 128 px cover)
+instead of sampling one pixel. A Minecraft palette with Cover pixels = Original uses the 32 px
+grid so it always reads as Minecraft. Unit test checks the jar values and that every pixel of a
+palette variant is a palette colour. 87 variants per track (was 39), built on the metadata worker.
+
+Validation flags: --smoke-lyrics-sky 0..9, --smoke-lyrics-palette 0..6.
+
+Checks: workshop gate all PASS on 2ac6184385 + this change (FMT, CLIPPY, CLIPPY_ALLOC, LAYERS,
+TREE, TRACE_TESTS, PY_TESTS, REFERENCE incl. 312 native tests, RELEASE, WATCHDOG 234 packets /
+2 windows, PRIVACY); 306 client unit tests + 2 login CLI tests. Captures of all ten sky presets
+and the five cover palettes inspected (Arc order, Pop overlap and Spin legibility fixed after the
+first pass). Quiet A/B vs b912d3d895, three pairs, Bobtrench paused and resumed:
+- first run: lobby p50 +16.28% (pairs +39.95/+16.28/+6.78%), others pass — BENCH_REGRESSION=1,
+  with ospredictiond (~60% CPU), siriactionsd and coreduetd busy (not paused by quiet_ab);
+- unchanged rerun: lobby p50 +3.65%, lobby cpu_p99 +3.36%, flyover p50 -1.12%, flyover cpu_p99
+  +2.78% — BENCH_REGRESSION=0. Both are recorded; the gate was not loosened. This also covers
+  158, which had no A/B of its own. Lyrics are off in the bench, so the new paths are not timed
+  there; sky words add one label per word only while Sky/Clouds is on.

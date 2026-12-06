@@ -85,6 +85,9 @@ pub struct Options {
     pub smoke_lyrics: Option<u8>,
     pub smoke_lyrics_preset: Option<u8>,
     pub smoke_lyrics_art: Option<u8>,
+    /// Validation only: the Sky animation (0..=9) and cover palette (0..=6).
+    pub smoke_lyrics_sky: Option<u8>,
+    pub smoke_lyrics_palette: Option<u8>,
     pub smoke_armor_hud: bool,
     /// Validation only: the launcher page to open, 0 to 4.
     pub smoke_page: usize,
@@ -359,6 +362,12 @@ impl Options {
                 }
                 "--smoke-lyrics-art" => {
                     options.smoke_lyrics_art = Some(value()?.parse::<u8>()?.min(7))
+                }
+                "--smoke-lyrics-sky" => {
+                    options.smoke_lyrics_sky = Some(value()?.parse::<u8>()?.min(9))
+                }
+                "--smoke-lyrics-palette" => {
+                    options.smoke_lyrics_palette = Some(value()?.parse::<u8>()?.min(6))
                 }
                 "--smoke-armor-hud" => options.smoke_armor_hud = true,
                 "--smoke-lyrics" => {

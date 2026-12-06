@@ -2082,19 +2082,86 @@ pub fn sky_lyric(
     };
     let below =
         Mat4::from_translation(Vec3::new(0.0, 11.0, 0.0)) * Mat4::from_scale(Vec3::splat(0.65));
-    // A shadow a pixel down-right and a little farther, as the font's own.
-    put(
-        at(SKY_DISTANCE, 1.0),
-        &line.text,
-        [0.12; 3],
-        line.alpha * 0.5,
-    );
-    put(
-        at(SKY_DISTANCE - 0.1, 0.0),
-        &line.text,
-        line.color,
-        line.alpha,
-    );
+    if line.words.is_empty() {
+        // A shadow a pixel down-right and a little farther, as the font's own.
+        put(
+            at(SKY_DISTANCE, 1.0),
+            &line.text,
+            [0.12; 3],
+            line.alpha * 0.5,
+        );
+        put(
+            at(SKY_DISTANCE - 0.1, 0.0),
+            &line.text,
+            line.color,
+            line.alpha,
+        );
+    } else {
+        // Word by word: each placed where the whole line would put it, then
+        // moved, scaled and rolled about its own centre.
+        let space = font.width(" ") as f32;
+        let widths: Vec<f32> = line
+            .words
+            .iter()
+            .map(|w| font.width(&w.text) as f32)
+            .collect();
+        let total = widths.iter().sum::<f32>() + space * widths.len().saturating_sub(1) as f32;
+        let mut x = -total / 2.0;
+        for (word, &width) in line.words.iter().zip(&widths) {
+            let centre = x + width / 2.0;
+            x += width + space;
+            if word.alpha <= 0.0 || word.text.is_empty() {
+                continue;
+            }
+            // Arc: the word gets its own compass angle (its arc length over the
+            // sky distance) and dips a little toward the ends, like a banner.
+            let (yaw, elevation, across) = if line.arc {
+                // 10% extra spacing: each word faces the eye, so neighbours
+                // on a curve otherwise touch at their inner corners.
+                let angle = (centre * 1.1 * f / SKY_DISTANCE).to_degrees();
+                (
+                    line.yaw + angle,
+                    line.elevation - angle * angle * 0.003,
+                    0.0,
+                )
+            } else {
+                (line.yaw, line.elevation, centre)
+            };
+            let (y, u) = (yaw.to_radians(), elevation.to_radians());
+            let dir = Vec3::new(-y.sin() * u.cos(), u.sin(), y.cos() * u.cos());
+            let place = |distance: f32, shift: f32| {
+                Mat4::from_translation(eye + dir * distance)
+                    * Mat4::from_rotation_y((-yaw).to_radians())
+                    * Mat4::from_rotation_x((-elevation).to_radians())
+                    * Mat4::from_scale(Vec3::new(-f, -f, f))
+                    * Mat4::from_translation(Vec3::new(shift, shift, 0.0))
+                    * Mat4::from_translation(Vec3::new(across + word.dx, -word.dy, 0.0))
+                    * Mat4::from_rotation_z(word.spin)
+                    * Mat4::from_scale(Vec3::splat(word.scale))
+            };
+            let alpha = line.alpha * word.alpha;
+            put(
+                place(SKY_DISTANCE + word.depth, 1.0),
+                &word.text,
+                [0.12; 3],
+                alpha * 0.5,
+            );
+            put(
+                place(SKY_DISTANCE - 0.1 + word.depth, 0.0),
+                &word.text,
+                word.color,
+                alpha,
+            );
+        }
+    }
+    // Echo: the line just sung drifts up and dissolves.
+    if let Some((previous, risen)) = &line.previous {
+        let up = Mat4::from_translation(Vec3::new(0.0, -14.0 - 22.0 * risen, 0.0))
+            * Mat4::from_scale(Vec3::splat(0.85 - 0.15 * risen));
+        let fade = line.alpha * (1.0 - risen) * 0.6;
+        put(at(SKY_DISTANCE, 1.0) * up, previous, [0.12; 3], fade * 0.5);
+        put(at(SKY_DISTANCE - 0.1, 0.0) * up, previous, line.color, fade);
+    }
     if let Some(next) = &line.next {
         put(
             at(SKY_DISTANCE, 1.0) * below,
