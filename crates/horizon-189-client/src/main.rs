@@ -23,6 +23,7 @@ mod controls_screen;
 mod debug;
 mod fight_mode;
 mod frame_stats;
+mod framed_art;
 mod gameplay;
 mod glass;
 mod greedy;

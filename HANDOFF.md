@@ -5625,3 +5625,60 @@ d305fca991272362ecbfe7f1ec118431b0e475b14b8d0b31f716696f051996fb.
 Evidence: ~/Developer/horizon-189-validation/dec06-codex168/.
 Remaining queue: frames/paintings/maps, boats/minecarts, remaining mobs,
 and Lens unsung-word contrast.
+
+## 169 — Frames, paintings and framed maps
+
+Base 7443269f70 (168). S10 Spawn Painting and S34 Maps are decoded with
+bounded icon counts, validated 128x128 patch bounds and exact payload sizes.
+Item-frame watcher 8 supplies the displayed item and watcher 9 its rotation.
+Frames draw the owned item_frame normal/map blockstate models, not a box;
+items include generated sprites, blocks, skulls and enchantment glint.
+Filled maps draw live server pixels, with vanilla quarter-turn frame rotation
+and green frame markers. Late patches and icon-only updates are supported.
+
+Painting dimensions/offsets are the 26 EnumArt facts; hanging positions use
+EntityHanging's anchor, horizontal facing, 0.46875 offset and even-size shift.
+RenderPainting's tiled front/back/edge geometry retains all original texels
+by splitting the 256px painting sheet into four 128px layers at runtime.
+No Mojang files or generated UI art are committed. References: owned javap
+RenderItemFrame (bjg), RenderPainting (bjr), EntityHanging (un), EntityItemFrame
+(uo), EntityPainting/EnumArt (uq), S10 (fo), S34 (gu), MapColor (arn) and
+MapItemRenderer.Instance (avq). tools/test_189_hanging_art.py compares
+painting facts and all 140 nonempty palette shades to the owned classes.
+Resource checks compare every painting-sheet pixel and both frame geometries.
+
+Map residency is capped at 64 GPU slots (4 MiB), with a boxed render-thread
+cache and shared pixel buffers; icon-only updates avoid pixel copies/uploads.
+The five owned static layers add 0.3125 MiB. Server map storage is capped at
+256 records, evicting unreferenced data first. App's empty entity tracker is
+inline: an initial capture caught a 48-byte growth before benchmarking. Its
+profile/map book now sits behind a Box in the old profile-map footprint,
+with reserved bytes and a size regression check. App is again 10,576 bytes,
+Entity 496 and Settings 704. No App/Renderer/Scene fields were added. Cache
+state clears on world reset and surface-format scene reconstruction.
+
+Final full gate PASS (gate-run-5): fmt, strict and alloc-count Clippy,
+layers/tree, trace/Python tests, reference, both owned constructor/art oracles,
+release, privacy and Watchdog (234 packets / two windows; down/up 1, attacks 5).
+Six native final capture groups were inspected: empty/item/block/skull/map
+frames, rotated map copies, small/large paintings, atlas-quadrant crossings,
+and all four hanging directions. Earlier captures and failed development
+checks are retained separately; captures-final uses the final binary.
+
+Quiet A/B vs b912d3d895, three alternating pairs, unchanged limits. Initial
+medians: lobby p50 -7.90%, CPU p99 -3.02%; flyover -2.21% / -2.71%, PASS.
+Unchanged confirmation: lobby +10.19% / -4.55%, flyover +0.79% / +0.21%;
+BENCH_REGRESSION=1 (lobby p50), so push stayed held. Bobtrench had an active
+localhost Ollama connection; its inference worker was consuming substantial
+CPU outside the paused Bobtrench tree. A further unchanged-binary run also
+paused the linked Ollama service and worker (861/96406) via the cleanup trap.
+Final medians: lobby p50 +1.08%, CPU p99 +16.29%; flyover +2.24% / +0.61%.
+BENCH_REGRESSION=0. First-pair variance remains in the raw results; all three
+reports are retained, no limits relaxed and no speedup claimed. All paused
+processes resumed, including Bobtrench 859 and child 1384. This is the default
+trace regression gate, not a scene packed with changing map art.
+
+Final binary SHA-256:
+0b3fd0c4a8a412d11f4a61ab076b33d8a212d3079bd0101c459b9d24b04fc860.
+Evidence: ~/Developer/horizon-189-validation/dec06-codex169/.
+Remaining queue: boats/minecarts, remaining mobs and Lens contrast.

@@ -37,6 +37,13 @@ pub enum EntityPacket {
         head_yaw: i8,
         metadata: Vec<(u8, Meta)>,
     },
+    SpawnPainting {
+        id: i32,
+        title: String,
+        anchor: [i32; 3],
+        facing: u8,
+    },
+    Map(MapUpdate),
     SpawnOrb {
         id: i32,
         position: [i32; 3],
@@ -81,6 +88,17 @@ pub enum EntityPacket {
         id: i32,
         animation: u8,
     },
+}
+
+/// S34's bounded rectangular map patch; zero columns carries icons only.
+#[derive(Clone, Debug, PartialEq)]
+pub struct MapUpdate {
+    pub id: i32,
+    pub scale: u8,
+    /// Packed type/rotation, signed x and signed y.
+    pub icons: Vec<[u8; 3]>,
+    pub rect: [u8; 4],
+    pub pixels: Vec<u8>,
 }
 
 fn bytes<const N: usize>(input: &mut impl Read) -> io::Result<[u8; N]> {
@@ -175,6 +193,50 @@ pub fn decode(id: i32, fields: &[u8]) -> io::Result<Option<EntityPacket>> {
                 head_yaw,
                 metadata: read_metadata(&mut input)?,
             }
+        }
+        0x10 => EntityPacket::SpawnPainting {
+            id: read_varint(&mut input)?,
+            title: read_string(&mut input, 13)?,
+            anchor: position(i64::from_be_bytes(bytes(&mut input)?)),
+            facing: bytes::<1>(&mut input)?[0] % 4,
+        },
+        0x34 => {
+            let id = read_varint(&mut input)?;
+            let scale = bytes::<1>(&mut input)?[0];
+            let count = read_varint(&mut input)?;
+            if !(0..=4096).contains(&count) {
+                return Err(invalid("Invalid map icon count"));
+            }
+            let mut icons = Vec::with_capacity(count as usize);
+            for _ in 0..count {
+                icons.push(bytes(&mut input)?);
+            }
+            let columns = bytes::<1>(&mut input)?[0];
+            let (rect, pixels) = if columns > 0 {
+                let rows = bytes::<1>(&mut input)?[0];
+                let x = bytes::<1>(&mut input)?[0];
+                let y = bytes::<1>(&mut input)?[0];
+                let count = read_varint(&mut input)?;
+                if rows == 0
+                    || u16::from(x) + u16::from(columns) > 128
+                    || u16::from(y) + u16::from(rows) > 128
+                    || count != i32::from(columns) * i32::from(rows)
+                {
+                    return Err(invalid("Invalid map patch"));
+                }
+                let mut pixels = vec![0; count as usize];
+                input.read_exact(&mut pixels)?;
+                ([x, y, columns, rows], pixels)
+            } else {
+                ([0; 4], Vec::new())
+            };
+            EntityPacket::Map(MapUpdate {
+                id,
+                scale,
+                icons,
+                rect,
+                pixels,
+            })
         }
         0x11 => {
             let id = read_varint(&mut input)?;
@@ -444,5 +506,42 @@ mod tests {
         let (at, lines) = decode_sign(&sign).unwrap();
         assert_eq!(at, [-5, 70, 3]);
         assert_eq!(lines[3], "\"b\"");
+    }
+}
+
+#[cfg(test)]
+mod hanging_packet_tests {
+    use super::*;
+    #[test]
+    fn map_patch_is_bounded_and_zero_columns_has_no_pixel_payload() {
+        let fields = [12, 2, 1, 0x1f, 255, 128, 2, 1, 126, 127, 2, 5, 6];
+        let Some(EntityPacket::Map(patch)) = decode(0x34, &fields).unwrap() else {
+            panic!("Map")
+        };
+        assert_eq!(patch.rect, [126, 127, 2, 1]);
+        assert_eq!(patch.pixels, [5, 6]);
+        assert_eq!(patch.icons, [[0x1f, 255, 128]]);
+        let mut bad = fields;
+        bad[9] = 128;
+        assert!(decode(0x34, &bad).is_err());
+        assert!(decode(0x34, &[12, 0, 0, 0]).is_ok());
+        assert!(decode(0x34, &[12, 0, 0, 0, 1]).is_err());
+        assert!(decode(0x34, &[12, 0, 255, 255, 255, 255, 7]).is_err());
+    }
+    #[test]
+    fn painting_preserves_negative_block_position_and_horizontal_facing() {
+        let mut fields = vec![7, 5];
+        fields.extend_from_slice(b"Kebab");
+        fields.extend_from_slice(&crate::interaction::position([-1, 64, -2]).unwrap());
+        fields.push(3);
+        assert_eq!(
+            decode(0x10, &fields).unwrap(),
+            Some(EntityPacket::SpawnPainting {
+                id: 7,
+                title: "Kebab".into(),
+                anchor: [-1, 64, -2],
+                facing: 3
+            })
+        );
     }
 }

@@ -108,10 +108,15 @@ pub enum Texture {
     HorseIron,
     HorseGold,
     HorseDiamond,
+    Painting00,
+    Painting10,
+    Painting01,
+    Painting11,
+    MapIcons,
 }
 
 /// Owned-jar paths for every layer after the generated white one.
-pub const SOURCES: [&str; 88] = [
+pub const SOURCES: [&str; 93] = [
     "minecraft:entity/steve",
     "minecraft:entity/alex",
     "minecraft:entity/chest/normal",
@@ -200,6 +205,11 @@ pub const SOURCES: [&str; 88] = [
     "minecraft:entity/horse/armor/horse_armor_iron",
     "minecraft:entity/horse/armor/horse_armor_gold",
     "minecraft:entity/horse/armor/horse_armor_diamond",
+    "minecraft:painting/paintings_kristoffer_zetterstrand",
+    "minecraft:painting/paintings_kristoffer_zetterstrand",
+    "minecraft:painting/paintings_kristoffer_zetterstrand",
+    "minecraft:painting/paintings_kristoffer_zetterstrand",
+    "minecraft:map/map_icons",
 ];
 
 impl From<Texture> for u32 {
@@ -1243,6 +1253,12 @@ pub fn entities(
                     out, *id, entity, partial, origin, registry, bindings, glint, millis,
                 );
             }
+            Kind::Painting => crate::framed_art::painting(out, entity, partial, origin),
+            Kind::Object(71) => {
+                if let Some(registry) = registry {
+                    crate::framed_art::frame(out, entity, origin, registry, glint, millis);
+                }
+            }
             Kind::Object(2) => {
                 if let Some(registry) = registry {
                     dropped_item(out, *id, entity, partial, origin, registry);
@@ -1330,7 +1346,7 @@ impl JavaRandom {
     }
 }
 
-fn block_item(item: &horizon_protocol_47::nbt::Item) -> bool {
+pub(crate) fn is_block_item(item: &horizon_protocol_47::nbt::Item) -> bool {
     (1..198).contains(&item.id) && !crate::hand::flat_block(item.id)
 }
 
@@ -1350,7 +1366,7 @@ fn dropped_item(
     let age = entity.age as f32 + partial;
     let hover = noise(id as u64) * PI * 2.0;
     let bob = (age / 10.0 + hover).sin() * 0.1 + 0.1;
-    let cube = block_item(item) || item.id == 397;
+    let cube = is_block_item(item) || item.id == 397;
     let (lift, scale) = if item.id == 397 {
         (0.0, 1.0)
     } else if cube {
@@ -1404,7 +1420,7 @@ fn dropped_item(
 }
 
 /// A textured quad given in `arrow.png` pixels, both sides.
-fn pixel_quad(
+pub(crate) fn pixel_quad(
     out: &mut Vec<Vertex>,
     m: Mat4,
     corners: [[f32; 3]; 4],

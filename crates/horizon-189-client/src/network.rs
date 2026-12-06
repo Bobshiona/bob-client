@@ -1408,7 +1408,8 @@ fn run_actor(
                     play::Packet::Other { id, fields }
                         if matches!(
                             id,
-                            0x04 | 0x0b | 0x0c | 0x0e | 0x0f | 0x11 | 0x13 | 0x15..=0x1c
+                            0x04 | 0x0b | 0x0c | 0x0e | 0x0f | 0x10 | 0x11 | 0x13 | 0x15
+                                ..=0x1c | 0x34
                         ) =>
                     {
                         if let Some(packet) = entity_packets::decode(id, fields)? {

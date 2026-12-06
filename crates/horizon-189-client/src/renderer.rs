@@ -95,6 +95,7 @@ impl Renderer {
         fov: f32,
     ) -> Result<Self, Box<dyn Error>> {
         crate::head_items::clear();
+        crate::framed_art::clear();
         let mut descriptor = wgpu::InstanceDescriptor::new_without_display_handle();
         // Enforce Metal explicitly. Environment backend overrides cannot select
         // an alternative API for this executable.
@@ -585,6 +586,7 @@ impl Renderer {
             }
         }
         crate::head_items::sync(&self.skins);
+        crate::framed_art::sync(scene, &self.queue, entities);
         let mut vertices = std::mem::take(&mut self.entity_vertices);
         vertices.clear();
         let [mut crack, mut glint, mut through, mut tested, mut lines] =
@@ -875,6 +877,7 @@ impl Renderer {
         self.pose = PositionLook::default();
         self.skins.clear();
         crate::head_items::clear();
+        crate::framed_art::clear();
         self.skin_images.clear();
         self.skin_loader.reset();
         if let Some(scene) = &mut self.scene {
@@ -1077,6 +1080,7 @@ impl Renderer {
                             scene.upload_skin(&self.queue, binding.skin, image);
                         }
                     }
+                    crate::framed_art::clear();
                     self.scene = Some(scene);
                     self.ui = Self::interface(
                         &self.device,

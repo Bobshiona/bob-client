@@ -416,6 +416,7 @@ impl ColumnMesh {
 
 pub struct Registry {
     models: Vec<Model>,
+    frame_models: [Option<u32>; 2],
     by_variant: HashMap<(String, String), u32>,
     by_file: HashMap<String, u32>,
     static_states: Vec<Option<u32>>,
@@ -1434,12 +1435,25 @@ impl Registry {
             .filter(|image| image.width > 0 && image.height > 0)
             .map(|image| (image.width, image.height, image.rgba));
         let mut glyphs = [6u8; 256];
-        for source in crate::models::SOURCES {
+        for (source_index, source) in crate::models::SOURCES.into_iter().enumerate() {
             let mut canvas = vec![0u8; size * size * 4];
             match assets.texture_at_vanilla_size(source) {
                 Ok(image) => {
                     let (w, h) = (image.width as usize, image.height as usize);
-                    if source.ends_with("entity/explosion") {
+                    if source.ends_with("painting/paintings_kristoffer_zetterstrand") {
+                        let tile = source_index + 1 - crate::models::Texture::Painting00 as usize;
+                        for y in 0..128 {
+                            for x in 0..128 {
+                                let px = x + (tile % 2) * 128;
+                                let py = y + (tile / 2) * 128;
+                                if px < w && py < h {
+                                    let from = (py * w + px) * 4;
+                                    let to = (y * 128 + x) * 4;
+                                    canvas[to..to + 4].copy_from_slice(&image.rgba[from..from + 4]);
+                                }
+                            }
+                        }
+                    } else if source.ends_with("entity/explosion") {
                         // Preserve all sixteen cells of the 256px sheet in a 128px layer.
                         for y in 0..size {
                             for x in 0..size {
@@ -1642,7 +1656,13 @@ impl Registry {
             }
         }
         let gui = crate::ui::Resources::load(&assets)?;
+        let frame_models = ["normal", "map"].map(|v| {
+            by_variant
+                .get(&("item_frame".to_owned(), v.to_owned()))
+                .copied()
+        });
         let mut registry = Self {
+            frame_models,
             models,
             by_variant,
             by_file,
@@ -1848,6 +1868,28 @@ impl Registry {
             .and_then(Option::as_ref)
             .unwrap_or(&self.flat_item)
             .emit(out, layer, matrix, color);
+    }
+
+    /// RenderItemFrame uses the owned special blockstate model, without world AO.
+    pub fn frame_model(&self, out: &mut Vec<Vertex>, map: bool, matrix: glam::Mat4) {
+        let Some(index) = self.frame_models[usize::from(map)] else {
+            return;
+        };
+        for face in &self.models[index as usize].alternatives[0].0 {
+            for i in [0, 1, 2, 0, 2, 3] {
+                out.push(Vertex {
+                    position: matrix
+                        .transform_point3(
+                            glam::Vec3::from_array(face.positions[i]) - glam::Vec3::splat(0.5),
+                        )
+                        .to_array(),
+                    uv: face.uv[i].map(|v| v * 16.0 / crate::models::LAYER_SIZE as f32),
+                    layer: self.block_layers[face.layer as usize],
+                    color: [1.0; 3],
+                    hurt: 0.0,
+                });
+            }
+        }
     }
 
     pub fn stone_fixture(&self) -> Vec<Vertex> {

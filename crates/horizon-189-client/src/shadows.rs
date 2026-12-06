@@ -33,7 +33,7 @@ pub fn shadow_size(entity: &Entity) -> Option<(f32, f32)> {
         // Boats, minecarts, primed TNT, ender crystals, falling blocks.
         Kind::Object(1 | 10 | 50 | 51 | 70) => 0.5,
         // Armor stands, projectiles, frames, knots and the rest.
-        Kind::Object(_) => return None,
+        Kind::Object(_) | Kind::Painting => return None,
     };
     // EntityLiving children: half size (players are not EntityLiving).
     let size = if entity.child && matches!(entity.kind, Kind::Mob(_)) {

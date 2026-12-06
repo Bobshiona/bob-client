@@ -20,7 +20,7 @@ use horizon_world_189::entities::{Entity, Kind};
 pub fn entity_in_view(planes: &[Vec4; 5], entity: &Entity, partial: f32, origin: [i64; 3]) -> bool {
     if matches!(
         entity.kind,
-        Kind::Mob(53 | 55 | 56 | 62 | 63 | 64) | Kind::Object(90)
+        Kind::Mob(53 | 55 | 56 | 62 | 63 | 64) | Kind::Object(90) | Kind::Painting
     ) {
         return true;
     }
@@ -977,8 +977,9 @@ impl Scene {
             .collect();
         let entity_size = crate::models::LAYER_SIZE;
         let skin_base = registry.entity_textures.len() as u32;
-        let entity_layers = (skin_base + 256 + BANNER_LAYERS + UNICODE_LAYERS)
-            .min(device.limits().max_texture_array_layers);
+        let entity_layers =
+            (skin_base + 256 + BANNER_LAYERS + UNICODE_LAYERS + crate::framed_art::MAP_LAYERS)
+                .min(device.limits().max_texture_array_layers);
         let entity_texture = device.create_texture(&wgpu::TextureDescriptor {
             label: Some("Owned legacy entity textures"),
             size: wgpu::Extent3d {
@@ -1485,6 +1486,41 @@ impl Scene {
             wgpu::Extent3d {
                 width: 64,
                 height: 64,
+                depth_or_array_layers: 1,
+            },
+        );
+        Some(layer)
+    }
+
+    /// Bounded dynamic map slots after unicode pages; no Scene fields added.
+    pub fn upload_map(&self, queue: &wgpu::Queue, slot: u32, rgba: &[u8]) -> Option<u32> {
+        let layer = self.skin_base + 256 + BANNER_LAYERS + UNICODE_LAYERS + slot;
+        if slot >= crate::framed_art::MAP_LAYERS
+            || layer >= self.skin_capacity
+            || rgba.len() != 128 * 128 * 4
+        {
+            return None;
+        }
+        queue.write_texture(
+            wgpu::TexelCopyTextureInfo {
+                texture: &self.entity_texture,
+                mip_level: 0,
+                origin: wgpu::Origin3d {
+                    x: 0,
+                    y: 0,
+                    z: layer,
+                },
+                aspect: wgpu::TextureAspect::All,
+            },
+            rgba,
+            wgpu::TexelCopyBufferLayout {
+                offset: 0,
+                bytes_per_row: Some(128 * 4),
+                rows_per_image: Some(128),
+            },
+            wgpu::Extent3d {
+                width: 128,
+                height: 128,
                 depth_or_array_layers: 1,
             },
         );

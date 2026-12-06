@@ -2,6 +2,7 @@
 //! positions, three-step `setPositionAndRotation2` interpolation for living
 //! entities, watcher flags, equipment, arm swings and the body-yaw and limb
 //! animation state `EntityLivingBase` derives every tick.
+pub mod hanging;
 use horizon_protocol_47::{
     entities::{EntityPacket, angle},
     nbt::{Item, Meta},
@@ -14,6 +15,7 @@ pub enum Kind {
     Mob(u8),
     Object(u8),
     Orb,
+    Painting,
 }
 
 /// EntityArmorStand's six default Rotations, head/body/arms/legs.
@@ -104,6 +106,9 @@ pub struct EntityState {
     pub squid: Option<Box<SquidPose>>,
     pub horse: Option<Box<HorsePose>>,
     pub vehicle: Option<i32>,
+    pub hanging: Option<Box<hanging::Hanging>>,
+    pub frame_rotation: u8,
+    pub framed_map: Option<std::sync::Arc<hanging::MapData>>,
 }
 static EMPTY_ENTITY_STATE: EntityState = EntityState {
     profile: None,
@@ -116,6 +121,9 @@ static EMPTY_ENTITY_STATE: EntityState = EntityState {
     squid: None,
     horse: None,
     vehicle: None,
+    hanging: None,
+    frame_rotation: 0,
+    framed_map: None,
 };
 impl std::ops::Deref for Entity {
     type Target = EntityState;
@@ -534,6 +542,12 @@ impl Entity {
                     std::sync::Arc::make_mut(pose)[usize::from(*index - 11)] =
                         angles.map(|v| if v.is_finite() { v % 360.0 } else { 0.0 });
                 }
+                (8, Meta::Item(item)) if self.kind == Kind::Object(71) => {
+                    self.item = item.clone();
+                }
+                (9, Meta::Byte(rotation)) if self.kind == Kind::Object(71) => {
+                    self.frame_rotation = (*rotation as u8) % 8;
+                }
                 (10, Meta::Item(item)) if self.kind == Kind::Object(2) => {
                     self.item = item.clone();
                 }
@@ -682,10 +696,43 @@ pub fn slim_skin(uuid: u128) -> bool {
     (((hilo >> 32) as u32) ^ (hilo as u32)) & 1 == 1
 }
 
+type Profiles = HashMap<u128, std::sync::Arc<horizon_protocol_47::player_list::Profile>>;
+#[derive(Debug, Default)]
+struct BookState {
+    profiles: Profiles,
+    maps: HashMap<i32, std::sync::Arc<hanging::MapData>>,
+}
+/// App keeps its empty entity tracker inline. Reuse the old profiles map's
+/// exact footprint for a boxed book and reserved bytes; never move App fields.
+#[derive(Debug)]
+struct Book {
+    state: Box<BookState>,
+    _layout_reserve: [u8; std::mem::size_of::<Profiles>() - std::mem::size_of::<Box<BookState>>()],
+}
+impl Default for Book {
+    fn default() -> Self {
+        Self {
+            state: Box::default(),
+            _layout_reserve: [0; std::mem::size_of::<Profiles>()
+                - std::mem::size_of::<Box<BookState>>()],
+        }
+    }
+}
+impl std::ops::Deref for Book {
+    type Target = Profiles;
+    fn deref(&self) -> &Profiles {
+        &self.state.profiles
+    }
+}
+impl std::ops::DerefMut for Book {
+    fn deref_mut(&mut self) -> &mut Profiles {
+        &mut self.state.profiles
+    }
+}
 #[derive(Debug, Default)]
 pub struct Entities {
     map: HashMap<i32, Entity>,
-    profiles: HashMap<u128, std::sync::Arc<horizon_protocol_47::player_list::Profile>>,
+    profiles: Book,
 }
 
 impl Entities {
@@ -713,6 +760,7 @@ impl Entities {
     /// New WorldClient, same connection: player-info profiles survive S07.
     pub fn clear_world(&mut self) {
         self.map.clear();
+        self.profiles.state.maps.clear();
     }
 
     /// One client tick; objects the client simulates move against `world`.
@@ -786,7 +834,55 @@ impl Entities {
     }
 
     pub fn apply(&mut self, packet: EntityPacket) {
+        let refresh_maps = match &packet {
+            EntityPacket::Map(_) => true,
+            EntityPacket::Metadata { id, .. } => {
+                self.map.get(id).is_some_and(|e| e.kind == Kind::Object(71))
+            }
+            _ => false,
+        };
         match packet {
+            EntityPacket::Map(patch) => {
+                let maps = &mut self.profiles.state.maps;
+                if !maps.contains_key(&patch.id) && maps.len() >= 256 {
+                    if let Some(id) = maps
+                        .iter()
+                        .find(|(_, v)| std::sync::Arc::strong_count(v) == 1)
+                        .map(|(id, _)| *id)
+                    {
+                        maps.remove(&id);
+                    } else {
+                        return;
+                    }
+                }
+                std::sync::Arc::make_mut(maps.entry(patch.id).or_default()).update(patch);
+            }
+            EntityPacket::SpawnPainting {
+                id,
+                title,
+                anchor,
+                facing,
+            } => {
+                let art = hanging::ART
+                    .iter()
+                    .position(|(n, _)| *n == title)
+                    .unwrap_or(0);
+                let hanging = Box::new(hanging::Hanging {
+                    anchor,
+                    facing,
+                    art,
+                });
+                let center = hanging.center(true);
+                let mut entity = Entity::new(
+                    Kind::Painting,
+                    0,
+                    center.map(|v| (v * 32.0) as i32),
+                    f32::from(facing) * 90.0,
+                    0.0,
+                );
+                entity.hanging = Some(hanging);
+                self.map.insert(id, entity);
+            }
             EntityPacket::SpawnPlayer {
                 id,
                 uuid,
@@ -839,6 +935,19 @@ impl Entities {
                 let mut entity =
                     Entity::new(Kind::Object(kind), 0, position, angle(yaw), angle(pitch));
                 entity.data = data;
+                if kind == 71 {
+                    let hanging = Box::new(hanging::Hanging {
+                        anchor: position.map(|v| v.div_euclid(32)),
+                        facing: data.rem_euclid(4) as u8,
+                        art: 0,
+                    });
+                    entity.position = hanging.center(false);
+                    entity.previous = entity.position;
+                    entity.yaw = f32::from(hanging.facing) * 90.0;
+                    entity.previous_body_yaw = entity.yaw;
+                    entity.body_yaw = entity.yaw;
+                    entity.hanging = Some(hanging);
+                }
                 if let Some(velocity) = velocity {
                     entity.motion = velocity.map(|v| f64::from(v) / 8000.0);
                 }
@@ -985,6 +1094,18 @@ impl Entities {
                 }
             }
         }
+        if refresh_maps {
+            for entity in self.map.values_mut().filter(|e| e.kind == Kind::Object(71)) {
+                let map = entity
+                    .item
+                    .as_ref()
+                    .filter(|i| i.id == 358)
+                    .and_then(|i| self.profiles.state.maps.get(&i32::from(i.damage)).cloned());
+                if !hanging::same_map(&entity.framed_map, &map) {
+                    entity.framed_map = map;
+                }
+            }
+        }
     }
 }
 
@@ -1014,6 +1135,11 @@ mod tests {
             std::mem::size_of::<Entity>(),
             496,
             "Renderer contains Entity inline"
+        );
+        assert_eq!(std::mem::size_of::<Book>(), std::mem::size_of::<Profiles>());
+        assert_eq!(
+            std::mem::size_of::<Entities>(),
+            std::mem::size_of::<HashMap<i32, Entity>>() + std::mem::size_of::<Profiles>()
         );
         let mut player = Entity::new(Kind::Player { slim: false }, 0, [0; 3], 0.0, 0.0);
         for _ in 0..20 {
