@@ -4917,3 +4917,10 @@ and supplied art are not pixel-identical: print textures, paper, icon silhouette
 and glyphs still differ. Side-by-side and overlay evidence exists privately; do
 not claim a pixel-perfect match. The push is held under the owner's requirement
 that exact visual parity be established before publishing to main.
+
+Post-review compatibility fix: native word-timed results and line-only results
+from the new waterfall retain the existing romanized-reading enrichment. The old
+fallback is not enriched twice. This only changes the lyrics-fetch worker; final
+Clippy and the 298 client + two CLI tests pass. The recorded full-trace A/B and
+watchdog candidate is ff9d85f1a8, before this worker-only fix; no claim is made that
+music-enabled performance was benchmarked.

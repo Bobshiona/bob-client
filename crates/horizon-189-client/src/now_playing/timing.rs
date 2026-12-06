@@ -230,8 +230,7 @@ pub(super) fn fetch(track: &Track) -> Option<Vec<Line>> {
                 .and_then(lyricsfile)
             && native(&lines)
         {
-            save(track, &lines);
-            return Some(lines);
+            return Some(resolved(track, lines));
         }
         fallback = v
             .get("syncedLyrics")
@@ -256,8 +255,7 @@ pub(super) fn fetch(track: &Track) -> Option<Vec<Line>> {
                     .and_then(lyricsfile)
                 && native(&lines)
             {
-                save(track, &lines);
-                return Some(lines);
+                return Some(resolved(track, lines));
             }
             if fallback.is_none() {
                 fallback = v
@@ -283,17 +281,35 @@ pub(super) fn fetch(track: &Track) -> Option<Vec<Line>> {
             .query("duration", &track.duration.to_string());
         if let Some(lines) = get_json(request).as_ref().and_then(lyricsplus) {
             if native(&lines) {
-                save(track, &lines);
-                return Some(lines);
+                return Some(resolved(track, lines));
             }
             if fallback.is_none() {
                 fallback = Some(lines);
             }
         }
     }
-    let lines = fallback.or_else(|| fetch_lines(track))?;
+    if let Some(lines) = fallback {
+        Some(resolved(track, lines))
+    } else {
+        // The existing fallback already attempts reading enrichment.
+        let lines = fetch_lines(track)?;
+        save(track, &lines);
+        Some(lines)
+    }
+}
+
+/// Keep the existing romanized reading when a native timing source wins.
+/// This remains on the fetch worker, and already enriched results do not
+/// trigger another lookup.
+fn resolved(track: &Track, lines: Vec<Line>) -> Vec<Line> {
+    let lines = if lines.iter().any(|l| !l.romanized.is_empty()) {
+        lines
+    } else {
+        let (title, artist) = super::search_terms(track);
+        super::with_readings(&agent(), lines, &title, &artist, track.duration)
+    };
     save(track, &lines);
-    Some(lines)
+    lines
 }
 
 /// NetEase YRC keeps word starts and durations in absolute milliseconds.
