@@ -5281,3 +5281,58 @@ Twelve native captures inspected. Evidence/exact binary:
 ~/Developer/horizon-189-validation/dec06-codex160/ (AUDIT.md, validation.json,
 protected-layouts.json, client-160). Guard before builds/tests/captures:
 pgrep -f bob-bench-ab.sh. No A/B, Bobtrench signals or push; owner retains gate.
+
+## 161 — Sky lyric stage, LyricsPlus singers and chorus, boxed frame rings
+
+Base d8821fd01c (160). Implements the six Sky extras that 2f36fa012d defined
+and 160 put on the Sky tab.
+
+- Sky cover (extras[14]): the cover as a 32x32 Minecraft-map billboard in a
+  parchment frame, bobbing. Left/Right hang it beside the line's ends, a
+  little low and on its own compass angle so it faces the eye square-on.
+  "Above" became "Behind": the map hung large and faint behind the line
+  (the line sits high, so an upper map was out of view). Pixels come from
+  the selected cover treatment (`covers::Variants::raw32`, filled for the
+  32 px grid), so Minecraft palettes and dithering carry over.
+- Chorus stage (15): the source's chorus flag, else a line the song repeats
+  3+ times. The whole line draws 1.18x larger (per-word scaling overlapped
+  neighbours in captures), sung words brighten more, the aurora runs full.
+- Duet colours (16): LyricsPlus v2 `element.singer` (v1, v2, anything else
+  = together; empty/missing = unknown) colours voices from the cover's two
+  colours, lifted 40% to white so blue covers stay readable on a day sky;
+  v1/v2 lines step 18 px left/right, shared lines alternate per word.
+- Constellation (17, At night/Always): 28 hashed twinkling stars and a star
+  over each sung word, linked at staggered heights. "At night" reads the
+  Time Changer or world time (13000..23000).
+- Line-end flourish (18): 16 sparks or 5 eighth notes over the 0.9 s after
+  the last word ends.
+- Aurora (19): a two-band wavy ribbon behind the line from the cover's
+  colours (forced to >=75% saturation) or the lyric colours.
+- Clouds now breaks the previous line apart word by word (Echo still rises).
+- LyricsPlus: `metadata.songParts[songPartIndex].name == "Chorus"` and
+  `singer` parsed into `Line { singer, chorus }` (serde-defaulted); lyric
+  cache dir bumped to lyrics-v3. Reduced motion freezes time-based motion.
+- Capture flag `--smoke-lyrics-extra I=V` (repeatable).
+- Gemini review found three edge cases, all fixed: NaN from powf on a
+  rounding-negative aurora fade, empty singer read as "together", and a
+  u8 underflow in the extra-flag clamp.
+
+Layout sensitivity: offset_of! probes of every App field in the 154 (slow)
+and 155 (fast) builds show no single field crossing a boundary — every field
+after the inline launcher moved by exactly 16 bytes. Most of App (49 KB of
+62 KB) was six inline 8 KB FrameStats rings, pushed every frame. They and the
+1.9 KB lagometer are now boxed; App is ~11 KB. A copy with a deliberate
+16-byte pad was A/B'd as well (below) to check the CPU tail no longer follows
+App's size.
+
+Checks: workshop gate all PASS (fmt, clippy, clippy-alloc, layers, tree,
+trace/py tests, reference, release, watchdog packets=234, privacy); 308 unit
++ 2 CLI client tests. Captures at noon and night (18000) inspected: chorus
+spacing, side/behind cover, duet readability, aurora, constellation, Arc.
+Quiet A/B vs b912d3d895, three pairs, Bobtrench paused and resumed:
+lobby p50 -10.19%, CPU p99 -0.86%; flyover p50 -2.49%, CPU p99 -16.30%;
+BENCH_REGRESSION=0.
+Padded copy (App + 16 bytes, the shift that doubled CPU p99 in 154), same
+setup: lobby p50 -4.41%, CPU p99 -19.64%; flyover p50 -0.70%, CPU p99
+-7.93%; BENCH_REGRESSION=0. One pad position only, so this shows the 154-style
+shift no longer moves the tail, not that no layout ever can.

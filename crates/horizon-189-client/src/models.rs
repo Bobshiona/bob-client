@@ -2046,10 +2046,82 @@ impl LabelFont<'_> {
     }
 }
 
-/// Lyrics hung in the sky (`lyrics::WorldLine`): the line, and the next
-/// one smaller under it, `SKY_DISTANCE` blocks out along its compass
-/// direction and height, turned to face the eye and drawn depth-tested so
-/// terrain and players pass in front.
+/// One sky vertex: untextured (the label pass's solid colour) unless it
+/// comes from `label_line`; `hurt` carries its alpha.
+fn sky_vertex(m: Mat4, x: f32, y: f32, colour: [f32; 3], alpha: f32) -> Vertex {
+    Vertex {
+        position: m.transform_point3(Vec3::new(x, y, 0.0)).to_array(),
+        uv: [0.0; 2],
+        layer: u32::MAX,
+        color: colour,
+        hurt: alpha,
+    }
+}
+
+/// A solid four-cornered shape in label pixels (corners clockwise from top
+/// left), each corner with its own colour and alpha.
+fn sky_shape(out: &mut Vec<Vertex>, m: Mat4, corners: [([f32; 2], [f32; 3], f32); 4]) {
+    for i in [0, 1, 2, 0, 2, 3] {
+        let ([x, y], colour, alpha) = corners[i];
+        out.push(sky_vertex(m, x, y, colour, alpha));
+    }
+}
+
+fn sky_rect(
+    out: &mut Vec<Vertex>,
+    m: Mat4,
+    [x0, y0, x1, y1]: [f32; 4],
+    colour: [f32; 3],
+    alpha: f32,
+) {
+    sky_shape(
+        out,
+        m,
+        [
+            ([x0, y0], colour, alpha),
+            ([x1, y0], colour, alpha),
+            ([x1, y1], colour, alpha),
+            ([x0, y1], colour, alpha),
+        ],
+    );
+}
+
+/// Text centred on x = 0 in label pixels.
+fn sky_text(
+    out: &mut Vec<Vertex>,
+    m: Mat4,
+    text: &str,
+    font: &LabelFont<'_>,
+    colour: [f32; 3],
+    alpha: f32,
+) {
+    let half = font.width(text) / 2;
+    let start = out.len();
+    label_line(out, m, text, -half as f32, font, colour);
+    for vertex in &mut out[start..] {
+        vertex.hurt = alpha;
+    }
+}
+
+/// A small deterministic hash in 0..1, for star fields and spark angles.
+fn sky_hash(i: u32) -> f32 {
+    let mut x = i.wrapping_mul(0x9E37_79B9) ^ 0x85EB_CA6B;
+    x ^= x >> 15;
+    x = x.wrapping_mul(0x2C1B_3C6D);
+    x ^= x >> 12;
+    (x & 0xFFFF) as f32 / 65535.0
+}
+
+fn mix3(a: [f32; 3], b: [f32; 3], t: f32) -> [f32; 3] {
+    [0, 1, 2].map(|i| a[i] + (b[i] - a[i]) * t)
+}
+
+/// Lyrics hung in the sky (`lyrics::WorldLine`): the line (whole, or word by
+/// word), the next one smaller under it, and the optional stage around it —
+/// aurora, the cover as a map-style billboard, a constellation, a line-end
+/// flourish and the previous line rising or breaking apart. All of it sits
+/// `SKY_DISTANCE` blocks out along the line's compass direction and height,
+/// turned to face the eye and depth-tested so terrain and players pass in front.
 pub fn sky_lyric(
     tested: &mut Vec<Vertex>,
     line: &crate::lyrics::WorldLine,
@@ -2058,55 +2130,225 @@ pub fn sky_lyric(
     font: &LabelFont<'_>,
 ) {
     const SKY_DISTANCE: f32 = 28.0;
-    let (yaw, up) = (line.yaw.to_radians(), line.elevation.to_radians());
-    // Yaw 0 faces +Z and 90 faces -X, as for the player.
-    let toward = Vec3::new(-yaw.sin() * up.cos(), up.sin(), yaw.cos() * up.cos());
     let eye = Vec3::from_array(std::array::from_fn(|axis| {
         (camera.position[axis] - origin[axis] as f64) as f32
     }));
     let f = line.scale;
-    let at = |distance: f32, shift: f32| {
-        Mat4::from_translation(eye + toward * distance)
-            * Mat4::from_rotation_y((-line.yaw).to_radians())
-            * Mat4::from_rotation_x((-line.elevation).to_radians())
+    // Label-pixel space at a compass direction and height: x right, y down.
+    let place = |yaw: f32, elevation: f32, distance: f32| {
+        let (y, u) = (yaw.to_radians(), elevation.to_radians());
+        // Yaw 0 faces +Z and 90 faces -X, as for the player.
+        let dir = Vec3::new(-y.sin() * u.cos(), u.sin(), y.cos() * u.cos());
+        Mat4::from_translation(eye + dir * distance)
+            * Mat4::from_rotation_y((-yaw).to_radians())
+            * Mat4::from_rotation_x((-elevation).to_radians())
             * Mat4::from_scale(Vec3::new(-f, -f, f))
-            * Mat4::from_translation(Vec3::new(shift, shift, 0.0))
     };
-    let mut put = |matrix: Mat4, text: &str, colour: [f32; 3], alpha: f32| {
-        let half = font.width(text) / 2;
-        let start = tested.len();
-        label_line(tested, matrix, text, -half as f32, font, colour);
-        for vertex in &mut tested[start..] {
-            vertex.hurt = alpha;
+    let at = |distance: f32| place(line.yaw, line.elevation, distance);
+    let shift = |x: f32, y: f32| Mat4::from_translation(Vec3::new(x, y, 0.0));
+    let t = line.time;
+    let space = font.width(" ") as f32;
+    let widths: Vec<f32> = line
+        .words
+        .iter()
+        .map(|w| font.width(&w.text) as f32)
+        .collect();
+    let total = if line.words.is_empty() {
+        font.width(&line.text) as f32
+    } else {
+        widths.iter().sum::<f32>() + space * widths.len().saturating_sub(1) as f32
+    };
+    let (left, right) = (-total / 2.0, total / 2.0);
+
+    // Aurora: a ribbon of the two colours waving behind the line.
+    if let Some((a, b, strength)) = line.aurora {
+        let m = at(SKY_DISTANCE + 1.5);
+        let (x0, x1) = (left - 40.0, right + 40.0);
+        let steps = (((x1 - x0) / 6.0).ceil() as usize).max(1);
+        let edge = |x: f32| {
+            let mid = -4.0 + (x * 0.035 + t * 0.7).sin() * 4.0;
+            let half = 14.0 + (x * 0.06 - t * 1.1).sin() * 4.0;
+            let fade = (1.0 - ((x - (x0 + x1) / 2.0) / ((x1 - x0) / 2.0)).abs())
+                .max(0.0)
+                .powf(0.6);
+            (mid, half, fade)
+        };
+        for s in 0..steps {
+            let (xa, xb) = (
+                x0 + (x1 - x0) * s as f32 / steps as f32,
+                x0 + (x1 - x0) * (s + 1) as f32 / steps as f32,
+            );
+            let (ma, ha, fa) = edge(xa);
+            let (mb, hb, fb) = edge(xb);
+            let ca = mix3(a, b, (s as f32 / steps as f32 + t * 0.05).fract());
+            let cb = mix3(a, b, ((s + 1) as f32 / steps as f32 + t * 0.05).fract());
+            let peak = 0.5 * strength * line.alpha;
+            // Upper half fades up to nothing, lower half fades down.
+            sky_shape(
+                tested,
+                m,
+                [
+                    ([xa, ma - ha], ca, 0.0),
+                    ([xb, mb - hb], cb, 0.0),
+                    ([xb, mb], cb, peak * fb),
+                    ([xa, ma], ca, peak * fa),
+                ],
+            );
+            sky_shape(
+                tested,
+                m,
+                [
+                    ([xa, ma], ca, peak * fa),
+                    ([xb, mb], cb, peak * fb),
+                    ([xb, mb + hb * 0.6], cb, 0.0),
+                    ([xa, ma + ha * 0.6], ca, 0.0),
+                ],
+            );
         }
-    };
-    let below =
-        Mat4::from_translation(Vec3::new(0.0, 11.0, 0.0)) * Mat4::from_scale(Vec3::splat(0.65));
+    }
+
+    // The cover as a Minecraft map in a parchment frame beside the line,
+    // gently bobbing, or hung large and faint behind it as a backdrop.
+    if let Some((pixels, placement)) = &line.cover {
+        let behind = *placement == 3;
+        let side: f32 = if behind { 72.0 } else { 24.0 };
+        let bob = (t * 0.8).sin();
+        let (cx, cy) = match placement {
+            // Side maps hang a little below the line's ends, clear of the
+            // smaller next line centred underneath.
+            1 => (left - 8.0 - side / 2.0, 10.0 + bob),
+            2 => (right + 8.0 + side / 2.0, 10.0 + bob),
+            _ => (0.0, 2.0 + bob * 0.5),
+        };
+        // A side map gets its own compass angle (as Arc words do), so it
+        // faces the eye square-on instead of skewing at the line's edge.
+        let angle = (cx * f / SKY_DISTANCE).to_degrees();
+        let frame = |distance: f32| place(line.yaw + angle, line.elevation, distance);
+        let back = if behind { 2.2 } else { 0.0 };
+        let fill = line.alpha * if behind { 0.3 } else { 1.0 };
+        let (x0, y0) = (-side / 2.0, cy - side / 2.0);
+        if !behind {
+            sky_rect(
+                tested,
+                frame(SKY_DISTANCE + 0.3),
+                [x0 - 2.0, y0 - 2.0, x0 + side + 2.0, y0 + side + 2.0],
+                [0.83, 0.75, 0.58],
+                line.alpha * 0.95,
+            );
+            sky_rect(
+                tested,
+                frame(SKY_DISTANCE + 0.32),
+                [x0 - 2.6, y0 - 2.6, x0 + side + 2.6, y0 + side + 2.6],
+                [0.32, 0.24, 0.16],
+                line.alpha * 0.9,
+            );
+        }
+        let cell = side / 32.0;
+        for (i, px) in pixels.as_chunks::<3>().0.iter().enumerate() {
+            let (gx, gy) = ((i % 32) as f32, (i / 32) as f32);
+            let colour = [px[0], px[1], px[2]].map(|c| f32::from(c) / 255.0);
+            sky_rect(
+                tested,
+                frame(SKY_DISTANCE + 0.28 + back),
+                [
+                    x0 + gx * cell,
+                    y0 + gy * cell,
+                    x0 + (gx + 1.0) * cell,
+                    y0 + (gy + 1.0) * cell,
+                ],
+                colour,
+                fill,
+            );
+        }
+    }
+
+    // Constellation: a field of twinkling stars, and a star over every word
+    // joined to the previous sung one.
+    if line.stars != 0 {
+        let m = at(SKY_DISTANCE + 0.8);
+        for i in 0..28u32 {
+            let x = left - 30.0 + sky_hash(i) * (total + 60.0);
+            let y = -26.0 + sky_hash(i + 101) * 44.0;
+            let size = 0.5 + sky_hash(i + 202) * 0.7 + (t * 2.3 + i as f32).sin() * 0.25;
+            let alpha = line.alpha * (0.35 + 0.35 * (t * 1.7 + i as f32 * 1.3).sin().abs());
+            sky_rect(
+                tested,
+                m,
+                [x - size, y - size, x + size, y + size],
+                [0.92, 0.94, 1.0],
+                alpha,
+            );
+        }
+        let mut x = left;
+        let mut last: Option<[f32; 2]> = None;
+        for (i, (word, &width)) in line.words.iter().zip(&widths).enumerate() {
+            // Each word's star sits at its own height, so the links zigzag
+            // like a constellation rather than ruling a line over the text.
+            let star = [
+                x + width / 2.0 + word.dx,
+                -7.0 - sky_hash(i as u32 + 300) * 6.0 - word.dy,
+            ];
+            x += width + space;
+            if word.alpha < 0.6 {
+                continue;
+            }
+            let size = 1.1 + 0.4 * (t * 3.0 + i as f32).sin();
+            sky_rect(
+                tested,
+                m,
+                [
+                    star[0] - size,
+                    star[1] - size,
+                    star[0] + size,
+                    star[1] + size,
+                ],
+                mix3(word.color, [1.0; 3], 0.5),
+                line.alpha * word.alpha,
+            );
+            if let Some(prev) = last {
+                // A thin line: a quad along the segment, 0.35 px thick.
+                let (dx, dy) = (star[0] - prev[0], star[1] - prev[1]);
+                let len = dx.hypot(dy).max(0.001);
+                let (nx, ny) = (-dy / len * 0.35, dx / len * 0.35);
+                let c = [0.85, 0.9, 1.0];
+                let a = line.alpha * 0.35;
+                sky_shape(
+                    tested,
+                    m,
+                    [
+                        ([prev[0] + nx, prev[1] + ny], c, a),
+                        ([star[0] + nx, star[1] + ny], c, a),
+                        ([star[0] - nx, star[1] - ny], c, a),
+                        ([prev[0] - nx, prev[1] - ny], c, a),
+                    ],
+                );
+            }
+            last = Some(star);
+        }
+    }
+
     if line.words.is_empty() {
         // A shadow a pixel down-right and a little farther, as the font's own.
-        put(
-            at(SKY_DISTANCE, 1.0),
+        sky_text(
+            tested,
+            at(SKY_DISTANCE) * shift(1.0, 1.0),
             &line.text,
+            font,
             [0.12; 3],
             line.alpha * 0.5,
         );
-        put(
-            at(SKY_DISTANCE - 0.1, 0.0),
+        sky_text(
+            tested,
+            at(SKY_DISTANCE - 0.1),
             &line.text,
+            font,
             line.color,
             line.alpha,
         );
     } else {
         // Word by word: each placed where the whole line would put it, then
         // moved, scaled and rolled about its own centre.
-        let space = font.width(" ") as f32;
-        let widths: Vec<f32> = line
-            .words
-            .iter()
-            .map(|w| font.width(&w.text) as f32)
-            .collect();
-        let total = widths.iter().sum::<f32>() + space * widths.len().saturating_sub(1) as f32;
-        let mut x = -total / 2.0;
+        let mut x = left;
         for (word, &width) in line.words.iter().zip(&widths) {
             let centre = x + width / 2.0;
             x += width + space;
@@ -2115,9 +2357,9 @@ pub fn sky_lyric(
             }
             // Arc: the word gets its own compass angle (its arc length over the
             // sky distance) and dips a little toward the ends, like a banner.
+            // 10% extra spacing: each word faces the eye, so neighbours on a
+            // curve otherwise touch at their inner corners.
             let (yaw, elevation, across) = if line.arc {
-                // 10% extra spacing: each word faces the eye, so neighbours
-                // on a curve otherwise touch at their inner corners.
                 let angle = (centre * 1.1 * f / SKY_DISTANCE).to_degrees();
                 (
                     line.yaw + angle,
@@ -2127,51 +2369,122 @@ pub fn sky_lyric(
             } else {
                 (line.yaw, line.elevation, centre)
             };
-            let (y, u) = (yaw.to_radians(), elevation.to_radians());
-            let dir = Vec3::new(-y.sin() * u.cos(), u.sin(), y.cos() * u.cos());
-            let place = |distance: f32, shift: f32| {
-                Mat4::from_translation(eye + dir * distance)
-                    * Mat4::from_rotation_y((-yaw).to_radians())
-                    * Mat4::from_rotation_x((-elevation).to_radians())
-                    * Mat4::from_scale(Vec3::new(-f, -f, f))
-                    * Mat4::from_translation(Vec3::new(shift, shift, 0.0))
-                    * Mat4::from_translation(Vec3::new(across + word.dx, -word.dy, 0.0))
+            let pose = |distance: f32, offset: f32| {
+                place(yaw, elevation, distance)
+                    * shift(offset, offset)
+                    * shift(across + word.dx, -word.dy)
                     * Mat4::from_rotation_z(word.spin)
                     * Mat4::from_scale(Vec3::splat(word.scale))
             };
             let alpha = line.alpha * word.alpha;
-            put(
-                place(SKY_DISTANCE + word.depth, 1.0),
+            sky_text(
+                tested,
+                pose(SKY_DISTANCE + word.depth, 1.0),
                 &word.text,
+                font,
                 [0.12; 3],
                 alpha * 0.5,
             );
-            put(
-                place(SKY_DISTANCE - 0.1 + word.depth, 0.0),
+            sky_text(
+                tested,
+                pose(SKY_DISTANCE - 0.1 + word.depth, 0.0),
                 &word.text,
+                font,
                 word.color,
                 alpha,
             );
         }
     }
-    // Echo: the line just sung drifts up and dissolves.
-    if let Some((previous, risen)) = &line.previous {
-        let up = Mat4::from_translation(Vec3::new(0.0, -14.0 - 22.0 * risen, 0.0))
-            * Mat4::from_scale(Vec3::splat(0.85 - 0.15 * risen));
-        let fade = line.alpha * (1.0 - risen) * 0.6;
-        put(at(SKY_DISTANCE, 1.0) * up, previous, [0.12; 3], fade * 0.5);
-        put(at(SKY_DISTANCE - 0.1, 0.0) * up, previous, line.color, fade);
+
+    // Line-end flourish: sparks burst from the last word, or notes float up.
+    if let Some((kind, p)) = line.flourish {
+        let m = at(SKY_DISTANCE - 0.2);
+        let colour = line.words.last().map_or(line.color, |w| w.color);
+        let fade = line.alpha * (1.0 - p);
+        let (ox, oy) = (right + 3.0, 4.0);
+        if kind == 1 {
+            for k in 0..16u32 {
+                let angle = (k as f32 + sky_hash(k) * 0.6) / 16.0 * std::f32::consts::TAU;
+                let reach = 18.0 + sky_hash(k + 50) * 12.0;
+                let (x, y) = (
+                    ox + angle.cos() * reach * p,
+                    oy + angle.sin() * reach * p + 10.0 * p * p,
+                );
+                let size = 1.4 * (1.0 - p) + 0.3;
+                let c = mix3(colour, [1.0, 0.95, 0.8], sky_hash(k + 9));
+                sky_rect(tested, m, [x - size, y - size, x + size, y + size], c, fade);
+            }
+        } else {
+            for k in 0..5u32 {
+                let x = ox - 6.0 + k as f32 * 5.0 + (p * 6.0 + k as f32).sin() * 2.0;
+                let y = oy - p * (16.0 + sky_hash(k) * 10.0);
+                let c = mix3(colour, [1.0; 3], 0.3);
+                // An eighth note: head and stem.
+                sky_rect(tested, m, [x - 1.6, y - 1.2, x + 1.0, y + 1.2], c, fade);
+                sky_rect(tested, m, [x + 0.4, y - 6.0, x + 1.0, y], c, fade);
+                sky_rect(tested, m, [x + 0.4, y - 6.0, x + 2.6, y - 5.0], c, fade);
+            }
+        }
     }
+
+    // The line just sung: Echo rises and dissolves it; Clouds breaks it apart.
+    if let Some((previous, risen)) = &line.previous {
+        let fade = line.alpha * (1.0 - risen) * 0.6;
+        if line.scatter {
+            let parts: Vec<&str> = previous.split_whitespace().collect();
+            let pw: Vec<f32> = parts.iter().map(|w| font.width(w) as f32).collect();
+            let ptotal = pw.iter().sum::<f32>() + space * pw.len().saturating_sub(1) as f32;
+            let mid = (parts.len() as f32 - 1.0) / 2.0;
+            let mut x = -ptotal / 2.0;
+            for (i, (word, &width)) in parts.iter().zip(&pw).enumerate() {
+                let centre = x + width / 2.0;
+                x += width + space;
+                let drift =
+                    (i as f32 - mid) * 9.0 * risen + (sky_hash(i as u32) - 0.5) * 8.0 * risen;
+                let rise = -14.0 - (10.0 + sky_hash(i as u32 + 7) * 10.0) * risen;
+                let m = at(SKY_DISTANCE)
+                    * shift(centre + drift, rise)
+                    * Mat4::from_rotation_z((sky_hash(i as u32 + 3) - 0.5) * 0.8 * risen)
+                    * Mat4::from_scale(Vec3::splat(0.85 + 0.2 * risen));
+                sky_text(tested, m, word, font, line.color, fade);
+            }
+        } else {
+            let up = shift(0.0, -14.0 - 22.0 * risen)
+                * Mat4::from_scale(Vec3::splat(0.85 - 0.15 * risen));
+            sky_text(
+                tested,
+                at(SKY_DISTANCE) * shift(1.0, 1.0) * up,
+                previous,
+                font,
+                [0.12; 3],
+                fade * 0.5,
+            );
+            sky_text(
+                tested,
+                at(SKY_DISTANCE - 0.1) * up,
+                previous,
+                font,
+                line.color,
+                fade,
+            );
+        }
+    }
+
     if let Some(next) = &line.next {
-        put(
-            at(SKY_DISTANCE, 1.0) * below,
+        let below = shift(0.0, 11.0) * Mat4::from_scale(Vec3::splat(0.65));
+        sky_text(
+            tested,
+            at(SKY_DISTANCE) * shift(1.0, 1.0) * below,
             next,
+            font,
             [0.12; 3],
             line.alpha * 0.25,
         );
-        put(
-            at(SKY_DISTANCE - 0.1, 0.0) * below,
+        sky_text(
+            tested,
+            at(SKY_DISTANCE - 0.1) * below,
             next,
+            font,
             [1.0; 3],
             line.alpha * 0.5,
         );

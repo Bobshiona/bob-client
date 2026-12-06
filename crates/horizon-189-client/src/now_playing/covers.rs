@@ -14,6 +14,9 @@ pub struct Variants {
     pub pngs: Vec<Vec<u8>>,
     pub ambient: Vec<u8>,
     pub secondary: u32,
+    /// The 32 px grid in each of the `TREATMENTS`, as raw RGB (32 x 32 x 3),
+    /// for the sky billboard, which draws one quad per cover pixel.
+    pub raw32: Vec<Vec<u8>>,
 }
 
 /// Colour treatments of the pixel grids, in `Cover palette` order: full colour,
@@ -181,6 +184,7 @@ pub fn prepare(bytes: &[u8], identity: &str) -> Option<Art> {
         pngs.push(encode(&masked(square.clone(), corner))?);
     }
     let (map, wool) = (map_palette(), wool_palette());
+    let mut raw32 = Vec::new();
     for grid in [16, 24, 32, 48] {
         // Each block is its area's average, not one arbitrary source pixel.
         let averaged = imageops::resize(&square, grid, grid, FilterType::Triangle);
@@ -209,6 +213,9 @@ pub fn prepare(bytes: &[u8], identity: &str) -> Option<Art> {
                     }
                 }
             }
+            if grid == 32 {
+                raw32.push(small.pixels().flat_map(|p| [p[0], p[1], p[2]]).collect());
+            }
             let large = imageops::resize(&small, 128, 128, FilterType::Nearest);
             for corner in 0..3 {
                 pngs.push(encode(&masked(large.clone(), corner))?);
@@ -231,6 +238,7 @@ pub fn prepare(bytes: &[u8], identity: &str) -> Option<Art> {
             pngs,
             ambient,
             secondary,
+            raw32,
         },
     })
 }

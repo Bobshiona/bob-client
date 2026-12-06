@@ -81,7 +81,7 @@ impl Track {
 }
 
 /// One timed lyric line; an empty `text` is an instrumental gap.
-#[derive(Clone, Debug, PartialEq, serde::Serialize, serde::Deserialize)]
+#[derive(Clone, Debug, Default, PartialEq, serde::Serialize, serde::Deserialize)]
 pub struct Line {
     pub start: f64,
     pub text: String,
@@ -89,6 +89,14 @@ pub struct Line {
     pub romanized: String,
     /// Absolute song timestamps; empty means line timing only.
     pub words: Vec<timing::Word>,
+    /// Who sings it, from LyricsPlus `element.singer`: 0 unknown, 1 and 2 the
+    /// two voices (`v1`, `v2`), 3 together (`v1000` or any group agent).
+    #[serde(default)]
+    pub singer: u8,
+    /// Part of a chorus: LyricsPlus `songParts` names it, or the line repeats
+    /// three or more times in a song without part names.
+    #[serde(default)]
+    pub chorus: bool,
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -498,6 +506,7 @@ pub fn parse_lrc(text: &str) -> Vec<Line> {
                 text: text.clone(),
                 romanized: String::new(),
                 words: Vec::new(),
+                ..Default::default()
             });
         }
     }

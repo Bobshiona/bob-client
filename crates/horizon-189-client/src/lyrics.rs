@@ -113,7 +113,7 @@ pub const EXTRA_OPTIONS: [(&str, &str, &[&str]); 20] = [
     (
         "lyrics_sky_cover",
         "Sky cover",
-        &["Off", "Left", "Right", "Above"],
+        &["Off", "Left", "Right", "Behind"],
     ),
     ("lyrics_sky_chorus", "Chorus stage", &["Off", "On"]),
     ("lyrics_sky_duet", "Duet colours", &["Off", "On"]),
@@ -319,6 +319,29 @@ pub struct WorldLine {
     pub arc: bool,
     /// Echo: the previous line and how far (0..1) it has risen and faded.
     pub previous: Option<(String, f32)>,
+    /// Clouds: the previous line breaks apart word by word instead of rising.
+    pub scatter: bool,
+    /// The cover as 32 x 32 RGB pixels hung beside the line: 1 left, 2 right, 3 above.
+    pub cover: Option<(Vec<u8>, u8)>,
+    /// Constellation: 0 off, else stars at the words joined by faint lines
+    /// (the renderer's caller turns "at night" into on or off).
+    pub stars: u8,
+    /// Line-end flourish: kind (1 sparks, 2 notes) and progress 0..1 after
+    /// the last word was sung.
+    pub flourish: Option<(u8, f32)>,
+    /// Aurora ribbon behind the line: two colours and a strength.
+    pub aurora: Option<([f32; 3], [f32; 3], f32)>,
+    /// Seconds since lyrics began showing, for slow ambient motion.
+    pub time: f32,
+}
+
+/// Who sings the line and how loudly the stage should react to it.
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub struct Voice {
+    /// The line is part of a chorus (and Chorus stage is on).
+    pub chorus: bool,
+    /// Duet colours: singer (1, 2, 3 = together) and the two voices' colours.
+    pub duet: Option<(u8, [f32; 3], [f32; 3])>,
 }
 
 /// One word of a sky line, relative to where the line would place it.
@@ -349,6 +372,7 @@ pub fn sky_words(
     color: u8,
     karaoke: bool,
     reduced: bool,
+    voice: Voice,
 ) -> Vec<SkyWord> {
     let n = words.len();
     words
@@ -359,8 +383,21 @@ pub fn sky_words(
             let sung = age >= 0.0;
             let lit = if sung || !karaoke { 1.0 } else { 0.4 };
             let flash = if sung { (-age * 4.0).exp() } else { 0.0 };
-            let base = rgb(word_color(color, i, n, seconds));
-            let glow = base.map(|c| c + (1.0 - c) * 0.3 * flash);
+            // Duets: each voice keeps its own colour; lines sung together alternate.
+            let base = match voice.duet {
+                Some((1, a, _)) => a,
+                Some((2, _, b)) => b,
+                Some((3, a, b)) => {
+                    if i % 2 == 0 {
+                        a
+                    } else {
+                        b
+                    }
+                }
+                _ => rgb(word_color(color, i, n, seconds)),
+            };
+            let lift = if voice.chorus { 0.45 } else { 0.3 };
+            let glow = base.map(|c| c + (1.0 - c) * lift * flash);
             let mut word = SkyWord {
                 text: w.text.trim().to_owned(),
                 dx: 0.0,
@@ -415,6 +452,17 @@ pub fn sky_words(
                     word.scale = 0.7 + 0.3 * enter;
                     word.alpha = lit * (0.5 + 0.5 * enter.clamp(0.0, 1.0));
                 }
+                _ => {}
+            }
+            // The chorus takes the stage: a little brighter when sung (the
+            // whole line is drawn bigger, so words keep their spacing).
+            if voice.chorus && sung {
+                word.color = word.color.map(|c| c + (1.0 - c) * 0.12);
+            }
+            // Duet voices answer from either side of the sky.
+            match voice.duet {
+                Some((1, ..)) => word.dx -= 18.0,
+                Some((2, ..)) => word.dx += 18.0,
                 _ => {}
             }
             word
@@ -616,12 +664,70 @@ impl Display {
             };
             let fade = motion_alpha(options.motion, age);
             let sky = options.extras[13];
+            let reduced = options.extras[12] != 0;
+            let art = now.art.clone().unwrap_or_else(sample_cover);
+            let line = match (&now.lyrics, index) {
+                (Lyrics::Ready(lines), Some(i)) => Some((lines.as_ref(), &lines[i])),
+                _ => None,
+            };
+            // Chorus: named by the source, else a line the song repeats 3+ times.
+            let chorus = options.extras[15] != 0
+                && line.is_some_and(|(lines, l)| {
+                    l.chorus
+                        || (!lines.iter().any(|x| x.chorus) && !l.text.trim().is_empty() && {
+                            let key = l.text.trim().to_lowercase();
+                            lines
+                                .iter()
+                                .filter(|x| x.text.trim().to_lowercase() == key)
+                                .count()
+                                >= 3
+                        })
+                });
+            let (accent, second) = (rgb(art.accent), rgb(art.variants.secondary));
+            // Cover colours can sit close to the sky's own blue: voices are
+            // lifted toward white so the words stay readable, and the aurora
+            // is pushed to full saturation so it reads as light, not haze.
+            let (voice_a, voice_b) = (lift(accent, 0.4), lift(second, 0.4));
+            let singer = line.map_or(0, |(_, l)| l.singer);
+            let voice = Voice {
+                chorus,
+                duet: (options.extras[16] != 0 && singer != 0)
+                    .then_some((singer, voice_a, voice_b)),
+            };
+            // Flourish: the 0.9 s after the line's last word ends.
+            let flourish = words.last().and_then(|w| {
+                let after = (position - w.end) as f32 / 0.9;
+                let kind = options.extras[18];
+                (kind != 0 && !reduced && (0.0..1.0).contains(&after)).then_some((kind, after))
+            });
+            let aurora = match options.extras[19] {
+                1 => Some((vivid(accent), vivid(second))),
+                2 => Some((
+                    rgb(word_color(options.color, 0, 2, seconds)),
+                    rgb(word_color(options.color, 1, 2, seconds)),
+                )),
+                _ => None,
+            }
+            .map(|(a, b)| (a, b, if chorus { 1.0 } else { 0.6 }));
+            let cover = (options.extras[14] != 0)
+                .then(|| {
+                    let t = usize::from(options.extras[2]).min(art.variants.raw32.len().max(1) - 1);
+                    art.variants.raw32.get(t).cloned()
+                })
+                .flatten()
+                .filter(|px| px.len() == 32 * 32 * 3)
+                .map(|px| (px, options.extras[14]));
+            // Echo rises the line just sung; Clouds breaks it apart instead.
+            let scatter = options.style == 4;
             WorldLine {
                 text: shown(options.motion, &current, age).replace('♪', "~ ~ ~"),
                 next: next.clone().filter(|_| options.next_line),
                 yaw,
                 elevation,
-                scale: 0.18 * options.scale() * if options.style == 4 { 1.4 } else { 1.0 },
+                scale: 0.18
+                    * options.scale()
+                    * if options.style == 4 { 1.4 } else { 1.0 }
+                    * if chorus { 1.18 } else { 1.0 },
                 color: rgb(word_color(options.color, 0, 1, seconds)),
                 alpha: alpha * if sky == 0 { fade } else { 1.0 },
                 words: if sky == 0 {
@@ -634,14 +740,21 @@ impl Display {
                         seconds,
                         options.color,
                         options.karaoke,
-                        options.extras[12] != 0,
+                        reduced,
+                        voice,
                     )
                 },
-                arc: sky == 6 && options.extras[12] == 0,
+                arc: sky == 6 && !reduced,
                 previous: previous
                     .clone()
-                    .filter(|_| sky == 9 && age < 1.2 && options.extras[12] == 0)
+                    .filter(|_| (sky == 9 || scatter) && age < 1.2 && !reduced)
                     .map(|p| (p, age / 1.2)),
+                scatter,
+                cover,
+                stars: options.extras[17],
+                flourish,
+                aurora,
+                time: if reduced { 0.0 } else { seconds },
             }
         });
         Some(View {
@@ -670,6 +783,29 @@ impl Display {
             world,
         })
     }
+}
+
+/// Moves a colour `amount` of the way to white.
+fn lift(c: [f32; 3], amount: f32) -> [f32; 3] {
+    c.map(|v| v + (1.0 - v) * amount)
+}
+
+/// The same hue at full brightness and at least 75% saturation.
+fn vivid(c: [f32; 3]) -> [f32; 3] {
+    let max = c[0].max(c[1]).max(c[2]);
+    if max <= 0.0 {
+        return [1.0; 3];
+    }
+    let min = c[0].min(c[1]).min(c[2]);
+    if max - min < 0.04 {
+        // Grey has no hue to saturate: a pale glow instead.
+        return [0.85; 3];
+    }
+    let saturation = ((max - min) / max).max(0.75);
+    let scaled = c.map(|v| v / max);
+    let low = 1.0 - saturation;
+    let span = (1.0 - min / max).max(1e-4);
+    scaled.map(|v| low + (v - min / max) / span * saturation)
 }
 
 fn rgb(color: u32) -> [f32; 3] {
@@ -1238,9 +1374,14 @@ pub fn sample(seconds: f64) -> Now {
                             text: (*t).to_owned(),
                             romanized: String::new(),
                             words: Vec::new(),
+                            ..Default::default()
                         };
                         crate::now_playing::timing::estimated(&line, (i + 1) as f64 * 4.0)
                     },
+                    // A small duet: two voices, then the chorus line together,
+                    // so the preview shows Duet colours and Chorus stage.
+                    singer: [1, 2, 0, 3][i],
+                    chorus: i == 3,
                 })
                 .collect(),
         )),
@@ -1250,6 +1391,16 @@ pub fn sample(seconds: f64) -> Now {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn vivid_keeps_hue_and_saturates() {
+        let blue = vivid([0.2, 0.4, 0.9]);
+        assert!((blue[2] - 1.0).abs() < 1e-5 && blue[0] < blue[1] && blue[1] < blue[2]);
+        let pale = vivid([0.6, 0.7, 0.8]);
+        assert!((pale[0] - 0.25).abs() < 1e-4 && (pale[2] - 1.0).abs() < 1e-5);
+        assert_eq!(vivid([0.5; 3]), [0.85; 3]);
+        assert!(vivid([0.0; 3]).iter().all(|v| v.is_finite()));
+    }
     use std::time::Duration;
 
     #[test]
@@ -1405,24 +1556,24 @@ mod tests {
         // Same position, same pose: seeks and dropped frames land identically.
         for preset in 0..10 {
             assert_eq!(
-                sky_words(preset, &words, 11.1, 3.0, 0, true, false),
-                sky_words(preset, &words, 11.1, 3.0, 0, true, false)
+                sky_words(preset, &words, 11.1, 3.0, 0, true, false, Voice::default()),
+                sky_words(preset, &words, 11.1, 3.0, 0, true, false, Voice::default())
             );
         }
-        let fall = sky_words(7, &words, 10.6, 0.0, 0, true, false);
+        let fall = sky_words(7, &words, 10.6, 0.0, 0, true, false, Voice::default());
         assert_eq!(fall[0].text, "one");
         assert!(fall[0].alpha > 0.5, "sung words have landed");
         assert_eq!(fall[4].alpha, 0.0, "words far from their time stay hidden");
         // Reduce motion: no movement, only sung/unsung contrast.
         for preset in 1..10 {
-            for w in sky_words(preset, &words, 11.1, 3.0, 0, true, true) {
+            for w in sky_words(preset, &words, 11.1, 3.0, 0, true, true, Voice::default()) {
                 assert_eq!(
                     (w.dx, w.dy, w.depth, w.scale, w.spin),
                     (0.0, 0.0, 0.0, 1.0, 0.0)
                 );
             }
         }
-        let karaoke = sky_words(1, &words, 10.6, 0.0, 0, true, true);
+        let karaoke = sky_words(1, &words, 10.6, 0.0, 0, true, true, Voice::default());
         assert!(karaoke[0].alpha > karaoke[4].alpha);
     }
 

@@ -111,7 +111,7 @@ struct App {
     /// The window cannot be seen (minimized, covered, another Space).
     occluded: bool,
     /// Alt+F3's lagometer: frame-to-frame times and when this frame began.
-    frame_timer: debug::FrameTimer,
+    frame_timer: Box<debug::FrameTimer>,
     last_frame: Option<Instant>,
     /// Raw Input: GameController's unaccelerated mouse motion, while on.
     raw_mouse: Option<horizon_threads::raw_mouse::RawMouse>,
@@ -127,14 +127,17 @@ struct App {
     sensitivity: f32,
     view_distance: u8,
     frames: u64,
-    frame_stats: frame_stats::FrameStats,
+    /// The six 8 KB sample rings and the lagometer are boxed: inline they
+    /// made up most of `App`, so any size change elsewhere shifted the hot
+    /// fields and rings together and moved CPU p99 (HANDOFF 154/157/161).
+    frame_stats: Box<frame_stats::FrameStats>,
     /// Present-to-present times in smoke runs: the frame pacing.
-    frame_intervals: frame_stats::FrameStats,
+    frame_intervals: Box<frame_stats::FrameStats>,
     /// Just-in-time vsync pacing, and (smoke runs) each frame's input age
     /// when shown.
     pacer: pacing::Pacer,
     jit: bool,
-    input_ages: frame_stats::FrameStats,
+    input_ages: Box<frame_stats::FrameStats>,
     /// When the pacer asked for the redraw now pending.
     planned: Option<Instant>,
     last_present: Option<Instant>,
@@ -198,9 +201,9 @@ struct App {
     bench: bool,
     /// Smoothed CPU cost of a frame for the FPS card.
     frame_time: pvp_metrics::FrameTime,
-    bench_gpu: frame_stats::FrameStats,
-    bench_cpu: frame_stats::FrameStats,
-    bench_wall: frame_stats::FrameStats,
+    bench_gpu: Box<frame_stats::FrameStats>,
+    bench_cpu: Box<frame_stats::FrameStats>,
+    bench_wall: Box<frame_stats::FrameStats>,
     bench_last: Option<Instant>,
     /// `--watchdog`: the scripted parity session.
     watchdog: Option<watchdog::Watchdog>,
@@ -2201,6 +2204,23 @@ impl ApplicationHandler for App {
                             .tnt_timer
                             .then(|| snapshot.as_ref().and_then(|s| s.tnt_fuse).unwrap_or(80));
                         renderer.lyric = self.lyric_view.as_ref().and_then(|v| v.world.clone());
+                        if let Some(line) = renderer.lyric.as_mut()
+                            && line.stars == 1
+                        {
+                            // Constellation "At night": the time this client shows
+                            // (Time Changer), as the sky itself does.
+                            let shown = match settings::TIMES[usize::from(
+                                self.settings.toggles.time_changer,
+                            ) % settings::TIMES.len()]
+                            .1
+                            {
+                                ticks if ticks >= 0 => Some(ticks),
+                                _ => snapshot.as_ref().map(|s| s.time_of_day),
+                            };
+                            let night = shown
+                                .is_some_and(|t| (13_000..23_000).contains(&t.rem_euclid(24_000)));
+                            line.stars = u8::from(night);
+                        }
                         renderer.hide_name = self.settings.toggles.nick_hider;
                         // `doRenderEntity` skips the debug box when debug info is reduced.
                         let reduced = self.settings.chat.reduced_debug
@@ -3199,7 +3219,7 @@ fn main() -> Result<(), Box<dyn Error>> {
         focused: false,
         occluded: false,
         raw_mouse: None,
-        frame_timer: debug::FrameTimer::default(),
+        frame_timer: Box::default(),
         last_frame: None,
         display_checked: Instant::now(),
         auto_captured: false,
@@ -3387,6 +3407,9 @@ fn main() -> Result<(), Box<dyn Error>> {
             }
             if let Some(palette) = options.smoke_lyrics_palette {
                 settings.lyrics.extras[2] = palette;
+            }
+            for &(index, value) in &options.smoke_lyrics_extras {
+                settings.lyrics.extras[index] = value;
             }
             if options.low_fire {
                 settings.toggles.low_fire = true;

@@ -88,6 +88,8 @@ pub struct Options {
     /// Validation only: the Sky animation (0..=9) and cover palette (0..=6).
     pub smoke_lyrics_sky: Option<u8>,
     pub smoke_lyrics_palette: Option<u8>,
+    /// Validation only: `--smoke-lyrics-extra INDEX=VALUE` (repeatable).
+    pub smoke_lyrics_extras: Vec<(usize, u8)>,
     pub smoke_armor_hud: bool,
     /// Validation only: the launcher page to open, 0 to 4.
     pub smoke_page: usize,
@@ -368,6 +370,17 @@ impl Options {
                 }
                 "--smoke-lyrics-palette" => {
                     options.smoke_lyrics_palette = Some(value()?.parse::<u8>()?.min(6))
+                }
+                "--smoke-lyrics-extra" => {
+                    let pair = value()?;
+                    let (index, value) = pair.split_once('=').ok_or("expected INDEX=VALUE")?;
+                    let index: usize = index.parse()?;
+                    if let Some(option) = crate::lyrics::EXTRA_OPTIONS.get(index) {
+                        let value = value
+                            .parse::<u8>()?
+                            .min((option.2.len() as u8).saturating_sub(1));
+                        options.smoke_lyrics_extras.push((index, value));
+                    }
                 }
                 "--smoke-armor-hud" => options.smoke_armor_hud = true,
                 "--smoke-lyrics" => {

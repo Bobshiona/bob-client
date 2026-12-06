@@ -49,6 +49,7 @@ pub fn lyricsfile(text: &str) -> Option<Vec<Line>> {
             text,
             romanized: String::new(),
             words,
+            ..Default::default()
         });
     }
     finish(out)
@@ -57,6 +58,23 @@ pub fn lyricsfile(text: &str) -> Option<Vec<Line>> {
 /// LyricsPlus v2's `time`, `duration`, and `syllabus` are milliseconds.
 pub fn lyricsplus(v: &Value) -> Option<Vec<Line>> {
     let v = v.get("data").filter(|x| x.is_object()).unwrap_or(v);
+    // `metadata.songParts[i].name` ("Verse", "Chorus", ...) by `element.songPartIndex`.
+    let parts: Vec<String> = v
+        .pointer("/metadata/songParts")
+        .and_then(Value::as_array)
+        .map(|parts| {
+            parts
+                .iter()
+                .take(200)
+                .map(|p| {
+                    p.get("name")
+                        .and_then(Value::as_str)
+                        .unwrap_or("")
+                        .to_owned()
+                })
+                .collect()
+        })
+        .unwrap_or_default();
     let mut out = Vec::new();
     for l in v.get("lyrics")?.as_array()?.iter().take(4000) {
         let start = number(l, "time")? / 1000.0;
@@ -81,11 +99,28 @@ pub fn lyricsplus(v: &Value) -> Option<Vec<Line>> {
             .and_then(Value::as_str)
             .unwrap_or("")
             .to_owned();
+        let element = l.get("element");
+        let singer = match element
+            .and_then(|e| e.get("singer"))
+            .and_then(Value::as_str)
+        {
+            Some("v1") => 1,
+            Some("v2") => 2,
+            Some("") | None => 0,
+            Some(_) => 3,
+        };
+        let chorus = element
+            .and_then(|e| e.get("songPartIndex"))
+            .and_then(Value::as_u64)
+            .and_then(|i| parts.get(i as usize))
+            .is_some_and(|name| name == "Chorus");
         out.push(Line {
             start,
             text,
             romanized: String::new(),
             words,
+            singer,
+            chorus,
         });
     }
     finish(out)
@@ -154,7 +189,8 @@ fn cache_path(track: &Track) -> Option<PathBuf> {
             std::env::var_os("HOME").map(|h| PathBuf::from(h).join("Library/Caches/BobClient"))
         })?;
     Some(
-        home.join("lyrics-v2")
+        // v3: lines carry singer and chorus; older caches refetch once.
+        home.join("lyrics-v3")
             .join(format!("{:016x}.json", hash.finish())),
     )
 }
@@ -348,6 +384,7 @@ pub fn yrc(text: &str) -> Option<Vec<Line>> {
                 text: words.iter().map(|w| w.text.as_str()).collect(),
                 romanized: String::new(),
                 words,
+                ..Default::default()
             });
         }
     }
@@ -377,6 +414,23 @@ mod tests {
     #[test]
     fn aggregator_milliseconds_and_estimated_words_stay_bounded() {
         let l = lyricsplus(&serde_json::json!({"lyrics":[{"time":1000,"text":"Hi there","syllabus":[{"time":1000,"duration":300,"text":"Hi "},{"time":1800,"duration":200,"text":"there"}]}]})).unwrap();
+        // Shape of a real v2 response: `element.singer` and named song parts.
+        let duet = lyricsplus(&serde_json::json!({
+            "metadata": {"songParts": [{"name": "Verse"}, {"name": "Chorus"}]},
+            "lyrics": [
+                {"time": 1000, "text": "a", "element": {"singer": "v1", "songPartIndex": 0}},
+                {"time": 2000, "text": "b", "element": {"singer": "v2", "songPartIndex": 1}},
+                {"time": 3000, "text": "c", "element": {"singer": "v1000", "songPartIndex": 1}},
+                {"time": 4000, "text": "d"}
+            ]
+        }))
+        .unwrap();
+        assert_eq!(
+            duet.iter()
+                .map(|l| (l.singer, l.chorus))
+                .collect::<Vec<_>>(),
+            [(1, false), (2, true), (3, true), (0, false)]
+        );
         assert_eq!(l[0].words[1].start, 1.8);
         let mut plain = l[0].clone();
         plain.words.clear();
