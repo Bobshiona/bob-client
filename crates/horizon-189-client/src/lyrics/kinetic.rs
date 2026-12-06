@@ -14,7 +14,7 @@ pub(super) fn height(view: &View, size: f32) -> f32 {
     match view.options.extras[0] {
         1 => size * 2.0,
         4 => size * 2.3,
-        5 => size * 3.1,
+        5 => size * 3.6,
         _ => size * 1.5,
     }
 }
@@ -55,6 +55,23 @@ fn project(canvas: &mut Canvas<'_>, first: usize, y: f32, seconds: f32) {
         let depth = dy * tilt.sin();
         v.position[1] = sy + dy * tilt.cos() * 180.0 / (180.0 + depth);
     }
+}
+
+/// The supplied value-box paper, nine-sliced so its rounded, deckled ends
+/// keep their shape on a long thin bubble instead of being smeared sideways.
+fn paper(canvas: &mut Canvas<'_>, rect: [f32; 4], alpha: f32) {
+    // Source pixels of the 2x sprite kept unstretched at each edge.
+    const EDGE: f32 = 16.0;
+    let (layer, [x, y, w, h]) = crate::art::Image::Poster(8, [360, 252, 144, 64]).place();
+    let (x, y, w, h) = (x as f32, y as f32, w as f32, h as f32);
+    let slice = crate::art::Slice {
+        layer,
+        us: [x, x + EDGE, x + w - EDGE, x + w],
+        vs: [y, y + EDGE, y + h - EDGE, y + h],
+        edges: [EDGE; 4],
+    };
+    // The sprite is drawn at 2x, so one GUI pixel spans two source pixels.
+    canvas.art_slice(slice, rect, 0.5, alpha);
 }
 
 #[allow(clippy::too_many_arguments)]
@@ -146,10 +163,48 @@ pub(super) fn draw(
         let t =
             ((view.lyric_position - a.start) / (a.end - a.start).max(0.04)).clamp(0.0, 1.0) as f32;
         let focal = active as f32 + if reduced { 0.0 } else { t - 0.35 };
-        let mut cx = x;
-        for i in active.saturating_sub(1)..=(active + 1).min(view.words.len() - 1) {
+        let scale_of = |i: usize| {
             let d = i as f32 - focal;
-            let scale = 0.8 + 0.65 * (-d * d * 1.8).exp();
+            0.8 + 0.65 * (-d * d * 1.8).exp()
+        };
+        // The lens passes over the whole line: grow a window of words around
+        // the active one while it still fits the card, so the phrase keeps
+        // its context instead of collapsing to three floating words.
+        let width_of = |canvas: &Canvas<'_>, i: usize| {
+            canvas.system_width(&view.words[i].text, size * scale_of(i), weight)
+        };
+        // The card is sized from the plain line (140..300 wide); stay inside it.
+        let room = canvas
+            .system_width(&view.current, size, weight)
+            .clamp(140.0, 300.0);
+        let (mut lo, mut hi) = (active, active);
+        let mut used = width_of(canvas, active);
+        loop {
+            let mut grew = false;
+            if hi + 1 < view.words.len() {
+                let w = width_of(canvas, hi + 1);
+                if used + w <= room {
+                    used += w;
+                    hi += 1;
+                    grew = true;
+                }
+            }
+            if lo > 0 {
+                let w = width_of(canvas, lo - 1);
+                if used + w <= room {
+                    used += w;
+                    lo -= 1;
+                    grew = true;
+                }
+            }
+            if !grew {
+                break;
+            }
+        }
+        let mut cx = x;
+        for i in lo..=hi {
+            let d = i as f32 - focal;
+            let scale = scale_of(i);
             cx += canvas.system_text(
                 &view.words[i].text,
                 cx,
@@ -180,17 +235,22 @@ pub(super) fn draw(
             let w = &view.words[i];
             let age = (view.lyric_position - w.start) as f32;
             let enter = if reduced { 1.0 } else { spring(age) };
+            // Neighbours stay readable (at 0.7 em and 30% they were noise).
             let em = if offset == 0 {
                 size * (1.3 + 0.2 * enter)
             } else {
-                size * 0.7
+                size * 0.88
             };
             let text = w.text.trim();
             let width = canvas.system_width(text, em, weight);
             let px = centre - width / 2.0;
             let py = y
                 + size
-                + (offset as f32 * size * 1.05)
+                + match offset {
+                    -1 => -size * 0.95,
+                    1 => size * 1.6,
+                    _ => 0.0,
+                }
                 + if offset == 0 {
                     (1.0 - enter) * size * 0.5
                 } else {
@@ -202,7 +262,15 @@ pub(super) fn draw(
                 py,
                 em,
                 weight,
-                argb(alpha * if offset == 0 { 0.55 } else { 0.3 }, text_color),
+                argb(
+                    alpha
+                        * match offset {
+                            0 => 0.6,
+                            -1 => 0.45,
+                            _ => 0.5,
+                        },
+                    text_color,
+                ),
             );
             if offset == 0 {
                 let fill = ((view.lyric_position - w.start) / (w.end - w.start).max(0.04))
@@ -237,10 +305,10 @@ pub(super) fn draw(
         if let Some(previous) = view.previous.as_ref() {
             let previous = super::fit(canvas, previous, size * 0.65, Weight::Regular, line_width);
             let width = canvas.system_width(&previous, size * 0.65, Weight::Regular);
-            canvas.art(
-                crate::art::Image::Poster(8, [360, 252, 144, 64]),
-                [x - 1.0, y - 1.0, x + width + 4.0, y + size * 0.7],
-                alpha * 0.35,
+            paper(
+                canvas,
+                [x - 1.0, y - 1.0, x + width + 3.0, y + size * 0.7],
+                alpha * 0.55,
             );
             canvas.system_text(
                 &previous,
@@ -248,19 +316,31 @@ pub(super) fn draw(
                 y,
                 size * 0.65,
                 Weight::Regular,
-                argb(alpha * 0.4, 0x1E1E1A),
+                argb(alpha * 0.7, 0x1E1E1A),
             );
         }
+        // Rows and widest row from the same word wrap the text uses below,
+        // so the paper never runs past the words or the card.
+        let (mut rows, mut row, mut widest) = (1.0f32, 0.0f32, 0.0f32);
+        for w in &view.words {
+            let advance = canvas.system_width(&w.text, size, weight);
+            if row > 0.0 && row + advance > 300.0 {
+                rows += 1.0;
+                row = 0.0;
+            }
+            row += advance;
+            widest = widest.max(row);
+        }
         let by = y + size * 0.9 + (1.0 - enter) * size * 1.2;
-        canvas.art(
-            crate::art::Image::Poster(8, [360, 252, 144, 64]),
+        paper(
+            canvas,
             [
                 x - 3.0,
                 by - 3.0,
-                x + line_width + 6.0,
-                by + (width / 300.0).ceil().max(1.0) * (size + 2.0) + 3.0,
+                x + widest + 3.0,
+                by + rows * (size + 2.0) + 1.0,
             ],
-            alpha * 0.9,
+            alpha * 0.92,
         );
     }
     let mut cx = origin;
@@ -330,7 +410,7 @@ pub(super) fn draw(
             size * scale,
             weight,
             argb(
-                alpha * if preset == 4 { 0.38 } else { lit * 0.65 },
+                alpha * if preset == 4 { 0.5 } else { lit * 0.65 },
                 text_color,
             ),
         );
@@ -339,7 +419,10 @@ pub(super) fn draw(
         }
         if view.options.karaoke && fill > 0.0 {
             let first = canvas.out.len();
-            canvas.system_text(&w.text, wx, wy, size * scale, weight, argb(alpha, color(i)));
+            // On the cream bubble the sung part is full-strength ink; a pale
+            // album accent there was cream on cream.
+            let ink = if preset == 4 { text_color } else { color(i) };
+            canvas.system_text(&w.text, wx, wy, size * scale, weight, argb(alpha, ink));
             clip_right(canvas, first, wx + advance * scale * fill);
             if preset == 0 && !reduced {
                 project(canvas, first, wy, view.seconds);

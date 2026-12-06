@@ -4976,3 +4976,25 @@ frame p50 -0.72%, CPU p99 -29.32%; flyover frame p50 -5.32%, CPU p99 -24.85%.
 Watchdog passed 234 packets and two windows. Both paused Bobtrench processes were
 resumed. These results measure world rendering, not music-provider latency or
 active-song animation performance.
+
+## 153 — Lyrics kinetic presets: legibility and bounded bubbles (local; push held)
+
+Previous commit f0954f8348. Only `lyrics/kinetic.rs` changes; no art is drawn in code.
+
+- Fisheye: the lens now travels across a window of the line that fits the card
+  (140–300 GUI px), instead of three floating words with no context.
+- Native Bubbles: sung words use dark ink on the cream paper (the pale album accent was
+  cream on cream); the previous bubble is readable (0.7 ink on 0.55 paper). The current
+  pill's rows and width come from the same word wrap the text uses, so it never runs past
+  the card, and the supplied value-box paper is nine-sliced so its rounded deckled ends keep
+  their shape instead of smearing sideways.
+- Kinetic Stack: neighbour words 0.88 em at 45–50% (were 0.7 em at 30%, unreadable), with
+  the current word kept brightest and spacing/card height opened so they never collide.
+
+An independent review (Gemini) found two issues, both fixed: stack alpha order at word start,
+and the pill width cap. Checks: rustfmt; strict client Clippy; 299 client tests and two login
+CLI tests. Release captures of all six presets on the 152 HUD materials inspected. No world-
+render code changes; the A/B for the next push must include this commit.
+
+Push remains held: launcher pages Servers / News / Mods / Settings still use the legacy design,
+and News text still names Cutstone skins.
