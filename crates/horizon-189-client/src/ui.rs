@@ -405,6 +405,7 @@ impl Layout {
 
 /// A finished poster page: page, the posters in its cells, its mip levels.
 type PageBuild = (u32, Vec<Option<u64>>, Result<Vec<Vec<u8>>, String>);
+type ArtUpload = (u32, Vec<Vec<u8>>, Option<(u32, Vec<Option<u64>>)>);
 
 /// Unicode font pages resident in atlas layers, and the system font's
 /// glyph cache in the layers after them.
@@ -1436,6 +1437,74 @@ impl<'a> Canvas<'a> {
     }
 }
 
+type ArtChannel = (
+    std::sync::mpsc::Sender<(u32, Result<Vec<Vec<u8>>, String>)>,
+    std::sync::mpsc::Receiver<(u32, Result<Vec<Vec<u8>>, String>)>,
+);
+
+/// New residency state is heap-owned. The carrier occupies exactly the old
+/// channel tuple's space, so Pass/Renderer cannot grow inside App.
+// Match the old channel's three-way tag niche as well as its size/alignment.
+// This keeps Pages at its former offset within Pass, not just App's total size.
+#[repr(u64)]
+#[allow(dead_code)]
+enum ArtLayoutTag {
+    State,
+    Reserved1,
+    Reserved2,
+}
+#[repr(C)]
+struct ArtLoading {
+    tag: ArtLayoutTag,
+    state: Box<ArtState>,
+    reserved: [u8; std::mem::size_of::<ArtChannel>() - 8 - std::mem::size_of::<Box<ArtState>>()],
+}
+const _: () = assert!(std::mem::size_of::<ArtLoading>() == std::mem::size_of::<ArtChannel>());
+const _: () = assert!(std::mem::align_of::<ArtLoading>() == std::mem::align_of::<ArtChannel>());
+
+struct ArtState {
+    decoding: ArtChannel,
+    slots: ArtSlots,
+}
+
+#[derive(Default)]
+struct ArtSlots {
+    logical: [Option<u32>; crate::art::LAYERS as usize],
+    count: u32,
+}
+impl ArtSlots {
+    fn assign(&mut self, logical: u32) -> u32 {
+        *self.logical[logical as usize].get_or_insert_with(|| {
+            let slot = self.count;
+            self.count += 1;
+            slot
+        })
+    }
+    fn uniform(&self) -> [u32; crate::art::LAYERS as usize] {
+        self.logical.map(|s| s.unwrap_or(u32::MAX))
+    }
+    fn bytes(&self) -> u64 {
+        (0..=crate::art::SIZE.ilog2())
+            .map(|m| u64::from((crate::art::SIZE >> m).pow(2)) * 4)
+            .sum::<u64>()
+            * u64::from(self.count)
+    }
+}
+impl ArtLoading {
+    fn new() -> Self {
+        Self {
+            tag: ArtLayoutTag::State,
+            state: Box::new(ArtState {
+                decoding: std::sync::mpsc::channel(),
+                slots: ArtSlots::default(),
+            }),
+            reserved: [0; std::mem::size_of::<ArtChannel>()
+                - 8
+                - std::mem::size_of::<Box<ArtState>>()],
+        }
+    }
+}
+
 /// The interface's GPU resources.
 pub struct Pass {
     pipeline: wgpu::RenderPipeline,
@@ -1447,10 +1516,7 @@ pub struct Pass {
     /// The kit's art, a 1x1 placeholder until something draws from it.
     art: wgpu::Texture,
     /// Art layers decoding off the main thread, and those uploaded.
-    art_loading: (
-        std::sync::mpsc::Sender<(u32, Result<Vec<Vec<u8>>, String>)>,
-        std::sync::mpsc::Receiver<(u32, Result<Vec<Vec<u8>>, String>)>,
-    ),
+    art_loading: ArtLoading,
     art_resident: [bool; crate::art::LAYERS as usize],
     art_requested: [bool; crate::art::LAYERS as usize],
     /// Poster pages building off the main thread: page, its posters, levels.
@@ -1587,7 +1653,7 @@ impl Pass {
         }
         let uniform = device.create_buffer(&wgpu::BufferDescriptor {
             label: Some("Legacy interface screen"),
-            size: 16,
+            size: 16 + crate::art::LAYERS as u64 * 4,
             usage: wgpu::BufferUsages::UNIFORM | wgpu::BufferUsages::COPY_DST,
             mapped_at_creation: false,
         });
@@ -1598,7 +1664,12 @@ impl Pass {
             usage: wgpu::BufferUsages::VERTEX | wgpu::BufferUsages::COPY_DST,
             mapped_at_creation: false,
         });
-        let art = Self::art_texture(device, 1);
+        queue.write_buffer(
+            &uniform,
+            16,
+            bytemuck::cast_slice(&[u32::MAX; crate::art::LAYERS as usize]),
+        );
+        let art = Self::art_texture(device, 1, 1);
         let bindings = Self::bind(device, &layout, &uniform, &atlas, entity, &art);
         Self {
             pipeline,
@@ -1608,7 +1679,7 @@ impl Pass {
             atlas,
             entity: entity.clone(),
             art,
-            art_loading: std::sync::mpsc::channel(),
+            art_loading: ArtLoading::new(),
             art_resident: [false; crate::art::LAYERS as usize],
             art_requested: [false; crate::art::LAYERS as usize],
             poster_loading: std::sync::mpsc::channel(),
@@ -1623,40 +1694,38 @@ impl Pass {
     }
 
     /// The art array: `side` texels a layer, mipmapped to one texel.
-    fn art_texture(device: &wgpu::Device, side: u32) -> wgpu::Texture {
+    fn art_texture(device: &wgpu::Device, side: u32, layers: u32) -> wgpu::Texture {
         device.create_texture(&wgpu::TextureDescriptor {
             label: Some("Poster art"),
             size: wgpu::Extent3d {
                 width: side,
                 height: side,
-                depth_or_array_layers: crate::art::LAYERS,
+                depth_or_array_layers: layers,
             },
             mip_level_count: side.ilog2() + 1,
             sample_count: 1,
             dimension: wgpu::TextureDimension::D2,
             // Gamma bytes like the atlas: the interface blends in gamma space.
             format: wgpu::TextureFormat::Rgba8Unorm,
-            usage: wgpu::TextureUsages::TEXTURE_BINDING | wgpu::TextureUsages::COPY_DST,
+            usage: wgpu::TextureUsages::TEXTURE_BINDING
+                | wgpu::TextureUsages::COPY_DST
+                | wgpu::TextureUsages::COPY_SRC,
             view_formats: &[],
         })
     }
 
     /// Start decoding art layers something asked for, and upload finished
-    /// ones. The full-size array is created on the first request, so a game
-    /// that never opens an illustrated screen never allocates it.
+    /// ones. Logical art IDs acquire a physical slot only after decoding.
+    /// Growing copies all existing slots and mip levels without re-decoding.
     pub fn upload_art(&mut self, device: &wgpu::Device, queue: &wgpu::Queue) {
         let wanted = self.pages.art.get();
         let new: Vec<u32> = (0..crate::art::LAYERS)
             .filter(|&l| wanted[l as usize] && !self.art_requested[l as usize])
             .collect();
         if !new.is_empty() {
-            if self.art.width() == 1 {
-                self.art = Self::art_texture(device, crate::art::SIZE);
-                self.rebind(device);
-            }
             for &layer in &new {
                 self.art_requested[layer as usize] = true;
-                let send = self.art_loading.0.clone();
+                let send = self.art_loading.state.decoding.0.clone();
                 let _ = std::thread::Builder::new()
                     .name("Art decoder".into())
                     .spawn(move || {
@@ -1667,10 +1736,6 @@ impl Pass {
         }
         // Poster pages: build the ones whose posters changed, show the built.
         let builds = self.pages.posters.borrow_mut().plan();
-        if !builds.is_empty() && self.art.width() == 1 {
-            self.art = Self::art_texture(device, crate::art::SIZE);
-            self.rebind(device);
-        }
         for (page, cells) in builds {
             let send = self.poster_loading.0.clone();
             let _ = std::thread::Builder::new()
@@ -1682,11 +1747,11 @@ impl Pass {
                     let _ = send.send((page, keys, crate::art::poster_page(page, &art)));
                 });
         }
+        let mut uploads: Vec<ArtUpload> = Vec::new();
         while let Ok((page, keys, result)) = self.poster_loading.1.try_recv() {
             match result {
                 Ok(levels) => {
-                    Self::write_levels(queue, &self.art, crate::art::FIRST_PAGE + page, &levels);
-                    self.pages.posters.borrow_mut().built(page, &keys);
+                    uploads.push((crate::art::FIRST_PAGE + page, levels, Some((page, keys))))
                 }
                 Err(error) => {
                     eprintln!("POSTER_PAGE_FAILED page={page} {error}");
@@ -1694,19 +1759,81 @@ impl Pass {
                 }
             }
         }
-        while let Ok((layer, result)) = self.art_loading.1.try_recv() {
+        while let Ok((layer, result)) = self.art_loading.state.decoding.1.try_recv() {
             match result {
-                Ok(levels) => {
-                    Self::write_levels(queue, &self.art, layer, &levels);
-                    self.art_resident[layer as usize] = true;
-                    let mut resident = self.pages.art_resident.get();
-                    resident[layer as usize] = true;
-                    self.pages.art_resident.set(resident);
-                    eprintln!("ART_LAYER_LOADED layer={layer}");
-                }
+                Ok(levels) => uploads.push((layer, levels, None)),
                 Err(error) => eprintln!("ART_LAYER_FAILED layer={layer} {error}"),
             }
         }
+        let old = self.art_loading.state.slots.count;
+        for (logical, _, _) in &uploads {
+            self.art_loading.state.slots.assign(*logical);
+        }
+        if self.art_loading.state.slots.count != old {
+            self.grow_art(device, queue, old);
+        }
+        for (logical, levels, poster) in uploads {
+            let slot = self.art_loading.state.slots.logical[logical as usize]
+                .expect("assigned resident slot");
+            Self::write_levels(queue, &self.art, slot, &levels);
+            if let Some((page, keys)) = poster {
+                self.pages.posters.borrow_mut().built(page, &keys);
+            } else {
+                self.art_resident[logical as usize] = true;
+                let mut resident = self.pages.art_resident.get();
+                resident[logical as usize] = true;
+                self.pages.art_resident.set(resident);
+                eprintln!("ART_LAYER_LOADED layer={logical}");
+            }
+        }
+    }
+
+    /// One growth per completed batch avoids retaining a chain of intermediate
+    /// arrays when several decoders finish together. Existing slots never move.
+    fn grow_art(&mut self, device: &wgpu::Device, queue: &wgpu::Queue, old: u32) {
+        let next = Self::art_texture(device, crate::art::SIZE, self.art_loading.state.slots.count);
+        if old > 0 {
+            let mut encoder = device.create_command_encoder(&wgpu::CommandEncoderDescriptor {
+                label: Some("Grow resident poster art"),
+            });
+            for mip in 0..=crate::art::SIZE.ilog2() {
+                let side = crate::art::SIZE >> mip;
+                encoder.copy_texture_to_texture(
+                    wgpu::TexelCopyTextureInfo {
+                        texture: &self.art,
+                        mip_level: mip,
+                        origin: wgpu::Origin3d::ZERO,
+                        aspect: wgpu::TextureAspect::All,
+                    },
+                    wgpu::TexelCopyTextureInfo {
+                        texture: &next,
+                        mip_level: mip,
+                        origin: wgpu::Origin3d::ZERO,
+                        aspect: wgpu::TextureAspect::All,
+                    },
+                    wgpu::Extent3d {
+                        width: side,
+                        height: side,
+                        depth_or_array_layers: old,
+                    },
+                );
+            }
+            queue.submit([encoder.finish()]);
+        }
+        self.art = next;
+        self.rebind(device);
+        queue.write_buffer(
+            &self.uniform,
+            16,
+            bytemuck::cast_slice(&self.art_loading.state.slots.uniform()),
+        );
+        let slots = &self.art_loading.state.slots;
+        eprintln!(
+            "ART_RESIDENCY layers={} bytes={} mib={:.3}",
+            slots.count,
+            slots.bytes(),
+            slots.bytes() as f64 / 1048576.0
+        );
     }
 
     fn write_levels(queue: &wgpu::Queue, art: &wgpu::Texture, layer: u32, levels: &[Vec<u8>]) {
@@ -2020,6 +2147,30 @@ pub(crate) fn test_resources() -> Resources {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn sparse_art_slots_are_stable_dense_and_account_for_every_mip() {
+        let mut slots = ArtSlots::default();
+        assert_eq!(slots.bytes(), 0);
+        assert!(slots.uniform().iter().all(|s| *s == u32::MAX));
+        for (logical, physical) in [(1, 0), (3, 1), (10, 2), (17, 3)] {
+            assert_eq!(slots.assign(logical), physical);
+        }
+        assert_eq!(slots.assign(3), 1);
+        assert_eq!(slots.count, 4);
+        assert_eq!(slots.bytes(), 4 * 5_592_404);
+        for logical in (0..crate::art::LAYERS).rev() {
+            slots.assign(logical);
+        }
+        let unique: std::collections::HashSet<_> = slots.uniform().into_iter().collect();
+        assert_eq!(unique.len(), crate::art::LAYERS as usize);
+        assert_eq!(slots.assign(17), 3, "growing never moves an old slot");
+        assert_eq!(slots.bytes(), 111_848_080);
+        assert_eq!(
+            std::mem::size_of::<ArtLoading>(),
+            std::mem::size_of::<ArtChannel>()
+        );
+    }
 
     fn png(width: u32, height: u32) -> Vec<u8> {
         let mut out = Vec::new();

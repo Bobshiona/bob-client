@@ -115,26 +115,26 @@ impl HudKind {
     /// Default placement as a fraction of the screen (top-left corner).
     fn default_hud(self) -> Hud {
         let (enabled, x, y) = match self {
-            HudKind::Keystrokes => (true, 0.01, 0.30),
-            HudKind::Cps => (false, 1.0, 0.80),
-            HudKind::Fps => (true, 1.0, 0.70),
+            HudKind::Keystrokes => (true, 0.005, 0.322),
+            HudKind::Cps => (false, 1.0, 0.70),
+            HudKind::Fps => (true, 1.0, 0.615),
             HudKind::Armor => (true, 0.005, 0.0085),
-            HudKind::Potions => (true, 0.01, 0.62),
-            HudKind::Coordinates => (false, 1.0, 0.02),
-            HudKind::Ping => (true, 1.0, 0.90),
-            HudKind::Clock => (false, 1.0, 0.20),
-            HudKind::Direction => (false, 0.40, 0.10),
-            HudKind::Items => (false, 0.27, 0.45),
-            HudKind::Resources => (false, 0.42, 0.45),
-            HudKind::Saturation => (false, 0.60, 0.62),
-            HudKind::Held => (false, 0.60, 0.70),
-            HudKind::Server => (false, 1.0, 0.34),
-            HudKind::Pack => (false, 1.0, 0.41),
-            HudKind::Memory => (false, 1.0, 0.48),
-            HudKind::Day => (false, 1.0, 0.27),
-            HudKind::Combo => (false, 0.40, 0.75),
+            HudKind::Potions => (true, 0.005, 0.86),
+            HudKind::Coordinates => (false, 1.0, 0.01),
+            HudKind::Ping => (true, 1.0, 0.785),
+            HudKind::Clock => (false, 1.0, 0.19),
+            HudKind::Direction => (false, 0.187, 0.277),
+            HudKind::Items => (false, 0.205, 0.43),
+            HudKind::Resources => (false, 0.36, 0.43),
+            HudKind::Saturation => (false, 0.539, 0.42),
+            HudKind::Held => (false, 0.539, 0.637),
+            HudKind::Server => (false, 1.0, 0.36),
+            HudKind::Pack => (false, 1.0, 0.445),
+            HudKind::Memory => (false, 1.0, 0.53),
+            HudKind::Day => (false, 1.0, 0.275),
+            HudKind::Combo => (false, 0.539, 0.525),
             HudKind::Bridge => (false, 0.54, 0.20),
-            HudKind::Lyrics => (false, 0.18, 0.25),
+            HudKind::Lyrics => (false, 0.187, 0.0075),
         };
         Hud {
             enabled,
@@ -1105,6 +1105,27 @@ mod tests {
     use super::*;
 
     #[test]
+    fn changing_defaults_does_not_move_saved_hud_positions() {
+        let loaded = Settings::parse(
+            r#"{"hud":{"lyrics":{"x":0.18,"y":0.25},"items":{"x":0.27,"y":0.45},"resources":{"x":0.42,"y":0.45}}}"#,
+        );
+        for (kind, x, y) in [
+            (HudKind::Lyrics, 0.18, 0.25),
+            (HudKind::Items, 0.27, 0.45),
+            (HudKind::Resources, 0.42, 0.45),
+        ] {
+            assert_eq!((loaded.hud(kind).x, loaded.hud(kind).y), (x, y));
+            assert_eq!(
+                (
+                    Settings::parse(&loaded.to_json()).hud(kind).x,
+                    Settings::parse(&loaded.to_json()).hud(kind).y
+                ),
+                (x, y)
+            );
+        }
+    }
+
+    #[test]
     fn retired_menu_style_always_loads_vanilla() {
         assert!(Settings::default().toggles.vanilla_menu);
         for text in [
@@ -1370,7 +1391,7 @@ mod tests {
         );
         let odd = Settings::parse(r#"{"hud":{"fps":{"x":7,"y":"no","scale":100}}}"#);
         let fps = odd.hud(HudKind::Fps);
-        assert_eq!((fps.x, fps.y, fps.scale), (1.0, 0.70, 3.0));
+        assert_eq!((fps.x, fps.y, fps.scale), (1.0, 0.615, 3.0));
         let style = Settings::parse(r#"{"toggles":{"crosshair":9,"outline":4}}"#);
         assert_eq!((style.toggles.crosshair, style.toggles.outline), (0, 0));
         assert!(style.toggles.scoreboard_numbers);

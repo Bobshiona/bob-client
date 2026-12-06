@@ -219,3 +219,19 @@ no saved settings or keys are removed. The six retired catalogue identities
 and original art remain available for compatibility, while category/search/
 favorites use only the active entry list. FPS HUD, Raw Input, Keep Chunks,
 Dynamic FOV, Fullbright and Scoreboard Numbers remain in the catalogue.
+
+## Sky sleeve and resident art (handoff 160)
+
+Lyrics alone has four sub-tabs. Sky contains extras 13 through 19; Layout
+contains extras 3 through 6. Existing tab art is nine-sliced to a narrower width,
+with no new illustration. Non-Lyrics HUD sleeves retain their three-tab layout.
+Unsaved HUD defaults reserve a clear Lyrics lane at GUI Auto; saved coordinates
+are preserved. Packed editor views may stack the existing chrome vertically.
+
+Art layers remain logical in Image/Poster APIs. A boxed residency table maps
+them to a dense GPU array, copied across growth with every mip intact. The
+vertex-stage uniform resolves physical slots; missing layers stay transparent.
+Uploads completed together grow the array once, and poster pages reuse slots.
+RGBA8/mips are unchanged. Residency is cached across views, rather than evicted.
+The state carrier preserves the former decoder field’s size, alignment and
+niche; measured Pass/Renderer/App sizes and hot offsets remain unchanged.

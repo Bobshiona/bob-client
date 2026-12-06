@@ -5231,3 +5231,53 @@ first pass). Quiet A/B vs b912d3d895, three pairs, Bobtrench paused and resumed:
   +2.78% — BENCH_REGRESSION=0. Both are recorded; the gate was not loosened. This also covers
   158, which had no A/B of its own. Lyrics are off in the bench, so the new paths are not timed
   there; sky words add one label per word only while Sky/Clouds is on.
+
+## 160 — Lyrics Sky tab, non-overlapping defaults and sparse GPU art (local; no push)
+
+Base 2f36fa012d (twenty-entry lyrics extra metadata). Protected main.rs,
+models.rs, lyrics.rs, lyrics/kinetic.rs and all now_playing sources unchanged.
+
+Lyrics alone adds a fourth Sky sub-tab, extras [13,14,15,16,17,18,19] in order.
+Layout returns to [3,4,5,6]. Four narrower nine-sliced tabs use the existing art
+and type; Sky’s seven rows use one column and steppers for longer choices.
+Other HUD sleeves stay at three tabs and fall back to Appearance if Sky was
+retained. No artwork changes. Capture-only BOB_SMOKE_SLEEVE_TAB with the
+existing smoke_focus helper selects the four tabs without touching main.rs.
+
+Defaults now give Lyrics a clear top lane, the compass its own row, inventory
+columns below and spaced status pills. Existing saved coordinates are loaded
+unchanged, including old defaults explicitly saved. Only missing coordinates
+receive the new defaults. The editor can use a narrow vertical arrangement of
+its existing nine-sliced chrome when no horizontal band fits. Tests/native
+captures cover GUI Auto at 960x600, 1280x800 and 1671x941, with Lyrics preview;
+no cards or editor controls overlap in those captures. Conditional Bridge
+Trainer has no default frame and is excluded as in the renderer.
+
+GPU art keeps logical Image/Poster IDs but assigns resident physical slots.
+The vertex uniform maps them; fragment sampling gets the physical slot. The
+array allocates only resident 1024² RGBA8 mip chains. A completed-upload batch
+grows once, GPU-copies all existing slots/mips, rebinds and uploads new art.
+Poster pages reuse slots. Slots stay cached (high-water residency, no eviction).
+No lossy compression or re-decoding old layers.
+
+New state is Box-owned in a carrier matching the former 32-byte channel field,
+including its tag niche, with compile-time size/alignment checks. Before/after
+runtime probes match exactly: Pass 1304, Pages 840, Renderer 6176, Settings 704,
+App 61472 bytes; Pass pages offset64 / art_loading0; App renderer416,
+settings6704, frame_timer8784, bench_cpu44944. No inline growth or moved measured
+hot fields. The temporary probe was removed; evidence is retained externally.
+
+Resident art texel storage in isolated captures (old full array 111.85 MB):
+- In-game defaults: 2 slots, 11.18 MB; Armor + FPS/CPS (logical1,3,10): 3 slots,
+  16.78 MB.
+- Record menu: 11 slots, 61.52 MB.
+- Launcher Home: 3 slots, 16.78 MB; Settings direct: 5 slots, 27.96 MB.
+These exclude unrelated textures and driver padding; old/new arrays coexist
+transiently during growth. Visiting more views can grow the resident cache.
+
+Checks: fmt, strict all-target Clippy, 311 unit + 2 login CLI tests (13 existing
+reference fixtures ignored), release, layers, public tree and whitespace.
+Twelve native captures inspected. Evidence/exact binary:
+~/Developer/horizon-189-validation/dec06-codex160/ (AUDIT.md, validation.json,
+protected-layouts.json, client-160). Guard before builds/tests/captures:
+pgrep -f bob-bench-ab.sh. No A/B, Bobtrench signals or push; owner retains gate.

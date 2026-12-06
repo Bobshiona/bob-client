@@ -243,16 +243,38 @@ pub(super) enum SheetTab {
     #[default]
     Appearance,
     Behavior,
+    Sky,
 }
 
 impl SheetTab {
     const ALL: [SheetTab; 3] = [SheetTab::Layout, SheetTab::Appearance, SheetTab::Behavior];
+
+    const LYRICS: [SheetTab; 4] = [Self::Layout, Self::Appearance, Self::Behavior, Self::Sky];
+
+    fn for_entry(self, entry: Entry) -> Self {
+        if self == Self::Sky && entry != Entry::Lyrics {
+            Self::Appearance
+        } else {
+            self
+        }
+    }
+
+    pub(super) fn capture_tab() -> Option<Self> {
+        match std::env::var("BOB_SMOKE_SLEEVE_TAB").ok()?.as_str() {
+            "Layout" => Some(Self::Layout),
+            "Appearance" => Some(Self::Appearance),
+            "Behavior" => Some(Self::Behavior),
+            "Sky" => Some(Self::Sky),
+            _ => None,
+        }
+    }
 
     fn label(self) -> &'static str {
         match self {
             SheetTab::Layout => "Layout",
             SheetTab::Appearance => "Appearance",
             SheetTab::Behavior => "Behavior",
+            SheetTab::Sky => "Sky",
         }
     }
 }
@@ -575,8 +597,10 @@ fn row(
         ])),
         None => {
             let options = choices(entry, settings);
-            let fits =
-                !compact && options.len() <= 3 && options.iter().all(|o| o.chars().count() <= 9);
+            let fits = !compact
+                && !matches!(entry, Entry::LyricsExtra(13..=19))
+                && options.len() <= 3
+                && options.iter().all(|o| o.chars().count() <= 9);
             if fits {
                 let x0 = right - 318.0;
                 let sw = 318.0 / options.len() as f32;
@@ -613,6 +637,7 @@ fn row(
 }
 
 fn sheet(entry: Entry, m: Mock, rise: f32, tab: SheetTab, settings: &Settings) -> Sheet {
+    let tab = tab.for_entry(entry);
     let at = |r: [f32; 4]| {
         let q = m.r(r);
         [q[0], q[1] + rise, q[2], q[3] + rise]
@@ -648,7 +673,7 @@ fn sheet(entry: Entry, m: Mock, rise: f32, tab: SheetTab, settings: &Settings) -
                 .map(|(&t, r)| (t, at(r)))
                 .collect();
             match tab {
-                SheetTab::Appearance => {
+                SheetTab::Appearance | SheetTab::Sky => {
                     look = Some(Look {
                         kind,
                         swatches: SWATCHES_M.map(at),
@@ -690,20 +715,26 @@ fn sheet(entry: Entry, m: Mock, rise: f32, tab: SheetTab, settings: &Settings) -
                 }
             }
         }
-        // Keep the extension organised into the same three sleeve tabs.
+        // Lyrics alone adds a Sky tab in the same fixed-width art envelope.
         Entry::Lyrics => {
-            tabs = SheetTab::ALL
+            let width = (SUBTABS_M[2][2] - SUBTABS_M[0][0] - 12.0) / 4.0;
+            tabs = SheetTab::LYRICS
                 .iter()
-                .zip(SUBTABS_M)
-                .map(|(&t, r)| (t, at(r)))
+                .enumerate()
+                .map(|(i, &t)| {
+                    let x = SUBTABS_M[0][0] + i as f32 * (width + 4.0);
+                    (t, at([x, 299.0, x + width, 339.0]))
+                })
                 .collect();
             let extras: &[u8] = match tab {
-                SheetTab::Layout => &[3, 4, 5, 6, 13],
+                SheetTab::Layout => &[3, 4, 5, 6],
                 SheetTab::Appearance => &[1, 2, 7, 8, 9],
                 SheetTab::Behavior => &[0, 10, 11, 12],
+                SheetTab::Sky => &[13, 14, 15, 16, 17, 18, 19],
             };
             let mut music: Vec<Entry> = extras.iter().map(|&i| Entry::LyricsExtra(i)).collect();
             music.extend(match tab {
+                SheetTab::Sky => Vec::new(),
                 SheetTab::Layout => vec![Entry::Lyrics, Entry::LyricsSize],
                 SheetTab::Appearance => vec![Entry::LyricsColor, Entry::LyricsOpacity],
                 SheetTab::Behavior => vec![
@@ -713,11 +744,15 @@ fn sheet(entry: Entry, m: Mock, rise: f32, tab: SheetTab, settings: &Settings) -
                     Entry::LyricsNext,
                 ],
             });
-            let half = (RIGHT_X - LEFT_X - 24.0) / 2.0;
-            for (i, e) in music.into_iter().enumerate() {
-                let left = LEFT_X + (i % 2) as f32 * (half + 24.0);
-                let y = 393.0 + (i / 2) as f32 * 66.0;
-                rows.push(row(e, [left, left + half, y], true, settings, &at, &pt, m));
+            if tab == SheetTab::Sky {
+                (rows, dividers) = rows_at(music, 379.0, 38.0);
+            } else {
+                let half = (RIGHT_X - LEFT_X - 24.0) / 2.0;
+                for (i, e) in music.into_iter().enumerate() {
+                    let left = LEFT_X + (i % 2) as f32 * (half + 24.0);
+                    let y = 393.0 + (i / 2) as f32 * 66.0;
+                    rows.push(row(e, [left, left + half, y], true, settings, &at, &pt, m));
+                }
             }
         }
         _ => {
@@ -1355,7 +1390,7 @@ fn draw_sheet(
     };
     rule(canvas, r[1] + m.s(95.0));
     for (tab, q) in &sheet.tabs {
-        let on = *tab == menu.sheet_tab;
+        let on = *tab == menu.sheet_tab.for_entry(sheet.entry);
         let o = if on || hover(*q) { 1.0 } else { 0.9 };
         nine(
             canvas,
@@ -1894,6 +1929,65 @@ mod tests {
         menu.category = Category::Hud;
         menu.query.clear();
         assert_eq!(posters(&menu, &settings)[3], Entry::Hud(HudKind::Armor));
+    }
+
+    #[test]
+    fn lyrics_sky_tab_is_exclusive_and_all_controls_fit_the_liner() {
+        let mut settings = Settings::default();
+        let layout = Layout::new((1671, 941), 1.0, 2);
+        let mut menu = open(&settings);
+        menu.category = Category::Music;
+        for tab in SheetTab::LYRICS {
+            menu.sheet_tab = tab;
+            let sh = scene(&menu, layout, &settings).sheet.unwrap();
+            assert_eq!(sh.tabs.len(), 4);
+            assert!(sh.tabs.windows(2).all(|p| p[0].1[2] < p[1].1[0]));
+            let expected = match tab {
+                SheetTab::Sky => vec![13, 14, 15, 16, 17, 18, 19],
+                SheetTab::Layout => vec![3, 4, 5, 6],
+                SheetTab::Appearance => vec![1, 2, 7, 8, 9],
+                SheetTab::Behavior => vec![0, 10, 11, 12],
+            };
+            let actual: Vec<_> = sh
+                .rows
+                .iter()
+                .filter_map(|r| match r.entry {
+                    Entry::LyricsExtra(i) => Some(i),
+                    _ => None,
+                })
+                .collect();
+            assert_eq!(actual, expected);
+            for row in &sh.rows {
+                let bounds = match &row.control {
+                    Control::Switch(r) => *r,
+                    Control::Stepper(r, _, _) => *r,
+                    Control::Segments(s) => s[0].1,
+                };
+                assert!(bounds[0] >= sh.rect[0] && bounds[2] <= sh.rect[2]);
+                assert!(bounds[1] > sh.tabs[0].1[3] && bounds[3] < sh.reset[1]);
+            }
+        }
+        menu.sheet_tab = SheetTab::Sky;
+        let sh = scene(&menu, layout, &settings).sheet.unwrap();
+        let Control::Stepper(_, _, next) = sh.rows[0].control else {
+            panic!("sky animation stepper")
+        };
+        let before = settings.lyrics.extras[13];
+        assert_eq!(
+            click(&mut menu, layout, centre(next), &mut settings),
+            Click::Changed
+        );
+        assert_ne!(settings.lyrics.extras[13], before);
+        menu.category = Category::Hud;
+        menu.smoke_focus(3);
+        menu.sheet_tab = SheetTab::Sky;
+        let sh = scene(&menu, layout, &settings).sheet.unwrap();
+        assert_eq!(sh.tabs.len(), 3);
+        assert!(sh.tabs.iter().all(|(t, _)| *t != SheetTab::Sky));
+        assert!(
+            sh.look.is_some(),
+            "a retained Sky selection falls back to Appearance"
+        );
     }
 
     #[test]

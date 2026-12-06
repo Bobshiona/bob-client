@@ -1423,38 +1423,53 @@ mod tests {
 
     #[test]
     fn default_cards_do_not_overlap_in_the_editor() {
-        // Generous card sizes; a 1080p window at GUI scale 4 is 480x270.
+        // Bounds of the default empty editor previews, including the enlarged
+        // Lyrics card and inventory headers. Bridge has no default graph/frame.
         let size = |kind| match kind {
             HudKind::Keystrokes => (66.0, 78.0),
             HudKind::Cps => (70.0, 16.0),
             HudKind::Fps => (80.0, 16.0),
-            HudKind::Armor => (50.0, 76.0),
-            HudKind::Potions => (110.0, 42.0),
+            HudKind::Armor => (62.0, 76.0),
+            HudKind::Potions => (84.0, 18.0),
             HudKind::Coordinates => (80.0, 43.0),
             HudKind::Ping => (40.0, 16.0),
             HudKind::Clock => (60.0, 16.0),
-            HudKind::Direction => (110.0, 22.0),
-            HudKind::Items => (60.0, 92.0),
-            HudKind::Resources => (60.0, 74.0),
-            HudKind::Saturation => (110.0, 16.0),
-            HudKind::Held => (110.0, 24.0),
+            HudKind::Direction => (122.0, 22.0),
+            HudKind::Items => (62.0, 110.0),
+            HudKind::Resources => (72.0, 92.0),
+            HudKind::Saturation => (100.0, 16.0),
+            HudKind::Held => (110.0, 32.0),
             HudKind::Server => (100.0, 16.0),
-            HudKind::Pack => (100.0, 16.0),
-            HudKind::Memory => (80.0, 16.0),
+            HudKind::Pack => (64.0, 16.0),
+            HudKind::Memory => (87.0, 16.0),
             HudKind::Day => (50.0, 16.0),
             HudKind::Combo => (60.0, 16.0),
-            HudKind::Bridge => (120.0, 50.0),
-            HudKind::Lyrics => (160.0, 40.0),
+            HudKind::Lyrics => (200.0, 70.0),
+            HudKind::Bridge => unreachable!("not a default frame"),
         };
         let settings = Settings::default();
-        let rects: Vec<_> = HudKind::ALL
-            .iter()
-            .map(|&kind| (kind, place(settings.hud(kind), size(kind), (480.0, 270.0))))
-            .collect();
-        for (i, (a, ra)) in rects.iter().enumerate() {
-            for (b, rb) in &rects[i + 1..] {
-                let apart = ra[2] <= rb[0] || rb[2] <= ra[0] || ra[3] <= rb[1] || rb[3] <= ra[1];
-                assert!(apart, "{a:?} {ra:?} overlaps {b:?} {rb:?}");
+        for physical in [(960, 600), (1280, 800), (1671, 941)] {
+            let layout = crate::ui::Layout::new(physical, 1.0, 0);
+            let rects: Vec<_> = HudKind::ALL
+                .iter()
+                .filter(|&&k| k != HudKind::Bridge)
+                .map(|&kind| {
+                    (
+                        kind,
+                        place(
+                            settings.hud(kind),
+                            size(kind),
+                            (layout.width, layout.height),
+                        ),
+                    )
+                })
+                .collect();
+            for (i, (a, ra)) in rects.iter().enumerate() {
+                for (b, rb) in &rects[i + 1..] {
+                    let apart =
+                        ra[2] <= rb[0] || rb[2] <= ra[0] || ra[3] <= rb[1] || rb[3] <= ra[1];
+                    assert!(apart, "{physical:?}: {a:?} {ra:?} overlaps {b:?} {rb:?}");
+                }
             }
         }
     }

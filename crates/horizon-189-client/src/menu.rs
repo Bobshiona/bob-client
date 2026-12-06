@@ -1343,6 +1343,9 @@ impl Menu {
     /// and the page streak start over.
     /// Captures: this poster in front, already there.
     pub fn smoke_focus(&mut self, index: usize) {
+        if let Some(tab) = poster::SheetTab::capture_tab() {
+            self.sheet_tab = tab;
+        }
         self.focus = index;
         self.focus_f = index as f32;
     }
@@ -1568,6 +1571,30 @@ impl Menu {
                 break;
             }
         }
+        if best.1 >= 1000.0 {
+            // A packed Auto-scale layout may have a narrow column but no free
+            // full-width band. Keep the same materials and hit targets stacked.
+            let max_y = (layout.height - 59.0 - 84.0 - 4.0).max(4.0) as usize;
+            let max_x = (layout.width - 60.0).max(4.0) as usize;
+            for y in (4..=max_y).step_by(4) {
+                for x in (4..=max_x).step_by(4) {
+                    let (x, y) = (x as f32, y as f32);
+                    let r = [x, y, x + 56.0, y + 84.0];
+                    if cards.iter().all(|(_, c)| {
+                        r[2] <= c[0] - 4.0
+                            || r[0] >= c[2] + 4.0
+                            || r[3] <= c[1] - 4.0
+                            || r[1] >= c[3] + 4.0
+                    }) {
+                        return [
+                            [x, y, x + 56.0, y + 36.0],
+                            [x, y + 40.0, x + 56.0, y + 60.0],
+                            [x, y + 64.0, x + 56.0, y + 84.0],
+                        ];
+                    }
+                }
+            }
+        }
         let [x, y, right, bottom] = best.0;
         [
             [x, y, right - 116.0, bottom],
@@ -1698,18 +1725,22 @@ impl Menu {
                 0.25,
                 1.0,
             );
-            for (i, label) in ["Drag to move · Scroll to resize", "Right Shift to finish"]
-                .iter()
-                .enumerate()
-            {
+            let vertical = hint[3] - hint[1] > 30.0;
+            let labels: &[&str] = if vertical {
+                &["Drag: move", "Scroll: size", "Right Shift", "to finish"]
+            } else {
+                &["Drag to move · Scroll to resize", "Right Shift to finish"]
+            };
+            let line = if vertical { 8.0 } else { 9.0 };
+            for (i, label) in labels.iter().enumerate() {
                 fit_text(
                     canvas,
                     label,
                     [
                         hint[0] + 8.0,
-                        hint[1] + 2.0 + i as f32 * 9.0,
+                        hint[1] + 2.0 + i as f32 * line,
                         hint[2] - 8.0,
-                        hint[1] + 10.0 + i as f32 * 9.0,
+                        hint[1] + 10.0 + i as f32 * line,
                     ],
                     BODY,
                     Weight::Semibold,
@@ -2355,6 +2386,30 @@ mod tests {
         // Occupying the preferred top band forces relocation to a free band.
         let occupied = [(HudKind::Items, [0.0, 0.0, layout.width, 40.0])];
         assert!(Menu::editor_chrome(layout, &occupied, Some(HudKind::Items))[0][1] >= 44.0);
+    }
+
+    #[test]
+    fn packed_auto_layout_uses_clear_vertical_editor_chrome() {
+        let layout = Layout::new((1280, 800), 1.0, 0);
+        let cards = [
+            (HudKind::Armor, [2.0, 2.0, 64.0, 78.0]),
+            (HudKind::Lyrics, [80.0, 2.0, 280.0, 72.0]),
+            (HudKind::Keystrokes, [2.0, 86.0, 68.0, 164.0]),
+            (HudKind::Direction, [80.0, 74.0, 202.0, 96.0]),
+            (HudKind::Items, [87.0, 98.0, 149.0, 208.0]),
+            (HudKind::Resources, [153.0, 114.0, 225.0, 206.0]),
+            (HudKind::Saturation, [230.0, 112.0, 330.0, 128.0]),
+            (HudKind::Held, [230.0, 170.0, 340.0, 202.0]),
+            (HudKind::Coordinates, [347.0, 2.0, 427.0, 230.0]),
+        ];
+        let chrome = Menu::editor_chrome(layout, &cards, None);
+        assert!(chrome[0][3] - chrome[0][1] > 30.0);
+        for r in chrome {
+            assert!(r[0] >= 0.0 && r[2] <= layout.width && r[3] < layout.height - 59.0);
+            for (_, c) in cards {
+                assert!(r[2] <= c[0] || r[0] >= c[2] || r[3] <= c[1] || r[1] >= c[3]);
+            }
+        }
     }
 
     #[test]
