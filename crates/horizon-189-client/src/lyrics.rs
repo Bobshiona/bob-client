@@ -32,7 +32,7 @@ pub const COLORS: [(&str, [u32; 2]); 7] = [
 pub const OPACITIES: [(&str, f32); 4] = [("40%", 0.4), ("60%", 0.6), ("80%", 0.8), ("100%", 1.0)];
 pub const MOTIONS: [&str; 4] = ["Fade", "Rise", "Type", "None"];
 /// Every value is exposed in the tabbed Lyrics sleeve, including offline preview.
-pub const EXTRA_OPTIONS: [(&str, &str, &[&str]); 14] = [
+pub const EXTRA_OPTIONS: [(&str, &str, &[&str]); 20] = [
     (
         "lyrics_preset",
         "Animation",
@@ -109,6 +109,29 @@ pub const EXTRA_OPTIONS: [(&str, &str, &[&str]); 14] = [
             "Classic", "Glow", "Rise", "Wave", "Pop", "Depth", "Arc", "Fall", "Spin", "Echo",
         ],
     ),
+    // Sky extras (Sky and Clouds styles), indices 14..=19.
+    (
+        "lyrics_sky_cover",
+        "Sky cover",
+        &["Off", "Left", "Right", "Above"],
+    ),
+    ("lyrics_sky_chorus", "Chorus stage", &["Off", "On"]),
+    ("lyrics_sky_duet", "Duet colours", &["Off", "On"]),
+    (
+        "lyrics_sky_stars",
+        "Constellation",
+        &["Off", "At night", "Always"],
+    ),
+    (
+        "lyrics_sky_flourish",
+        "Line-end flourish",
+        &["Off", "Sparks", "Notes"],
+    ),
+    (
+        "lyrics_sky_aurora",
+        "Aurora",
+        &["Off", "Cover colours", "Lyrics colours"],
+    ),
 ];
 /// While you fight (a hit landed or taken in the last few seconds).
 pub const COMBAT: [&str; 3] = ["Dim", "Hide", "Keep"];
@@ -120,7 +143,7 @@ pub const FIGHT_SECONDS: f32 = 4.0;
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Options {
     pub style: u8,
-    pub extras: [u8; 14],
+    pub extras: [u8; 20],
     pub art_anchor: [f32; 2],
     pub size: u8,
     pub color: u8,
@@ -146,7 +169,7 @@ impl Default for Options {
     fn default() -> Self {
         Self {
             style: 0,
-            extras: [0, 3, 0, 0, 1, 2, 4, 0, 0, 0, 0, 0, 0, 1],
+            extras: [0, 3, 0, 0, 1, 2, 4, 0, 0, 0, 0, 0, 0, 1, 1, 1, 1, 1, 1, 0],
             art_anchor: [0.75, 0.25],
             size: 1,
             color: 0,
