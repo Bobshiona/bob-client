@@ -2397,11 +2397,17 @@ pub fn sky_lyric(
     }
 
     // Line-end flourish: sparks burst from the last word, or notes float up.
+    // Each mark gets the text's own drop shadow, so it reads on a pale sky.
     if let Some((kind, p)) = line.flourish {
         let m = at(SKY_DISTANCE - 0.2);
+        let behind = at(SKY_DISTANCE - 0.1) * shift(0.8, 0.8);
         let colour = line.words.last().map_or(line.color, |w| w.color);
-        let fade = line.alpha * (1.0 - p);
+        let fade = line.alpha * (1.0 - p * p);
         let (ox, oy) = (right + 3.0, 4.0);
+        let mark = |out: &mut Vec<Vertex>, rect: [f32; 4], c: [f32; 3], alpha: f32| {
+            sky_rect(out, behind, rect, [0.12; 3], alpha * 0.5);
+            sky_rect(out, m, rect, c, alpha);
+        };
         if kind == 1 {
             for k in 0..16u32 {
                 let angle = (k as f32 + sky_hash(k) * 0.6) / 16.0 * std::f32::consts::TAU;
@@ -2410,19 +2416,24 @@ pub fn sky_lyric(
                     ox + angle.cos() * reach * p,
                     oy + angle.sin() * reach * p + 10.0 * p * p,
                 );
-                let size = 1.4 * (1.0 - p) + 0.3;
-                let c = mix3(colour, [1.0, 0.95, 0.8], sky_hash(k + 9));
-                sky_rect(tested, m, [x - size, y - size, x + size, y + size], c, fade);
+                let size = 2.0 * (1.0 - p) + 0.5;
+                let c = mix3(colour, [1.0, 0.95, 0.8], sky_hash(k + 9) * 0.6);
+                mark(tested, [x - size, y - size, x + size, y + size], c, fade);
             }
         } else {
             for k in 0..5u32 {
-                let x = ox - 6.0 + k as f32 * 5.0 + (p * 6.0 + k as f32).sin() * 2.0;
-                let y = oy - p * (16.0 + sky_hash(k) * 10.0);
-                let c = mix3(colour, [1.0; 3], 0.3);
-                // An eighth note: head and stem.
-                sky_rect(tested, m, [x - 1.6, y - 1.2, x + 1.0, y + 1.2], c, fade);
-                sky_rect(tested, m, [x + 0.4, y - 6.0, x + 1.0, y], c, fade);
-                sky_rect(tested, m, [x + 0.4, y - 6.0, x + 2.6, y - 5.0], c, fade);
+                // Notes leave one after another, each over its own 0.6 of the window.
+                let q = ((p - k as f32 * 0.1) / 0.6).clamp(0.0, 1.0);
+                if q <= 0.0 {
+                    continue;
+                }
+                let x = ox - 8.0 + k as f32 * 8.0 + (q * 5.0 + k as f32).sin() * 2.5;
+                let y = oy - 2.0 - q * (18.0 + sky_hash(k) * 10.0);
+                let alpha = line.alpha * (1.0 - q * q);
+                // An eighth note, half again the old size: head, stem and flag.
+                mark(tested, [x - 2.4, y - 1.8, x + 1.5, y + 1.8], colour, alpha);
+                mark(tested, [x + 0.6, y - 9.0, x + 1.5, y], colour, alpha);
+                mark(tested, [x + 0.6, y - 9.0, x + 3.9, y - 7.5], colour, alpha);
             }
         }
     }

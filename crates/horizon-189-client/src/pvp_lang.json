@@ -5,5 +5,11 @@
   "horizon.pvp.cps": "%s / %s CPS",
   "horizon.connection.lost": "Connection lost",
   "horizon.connection.reconnect": "Reconnect",
-  "horizon.connection.quit": "Quit"
+  "horizon.connection.quit": "Quit",
+  "horizon.review.title": "W-TAP REVIEW",
+  "horizon.review.partial": "W-TAP REVIEW · RECENT EVENTS",
+  "horizon.review.average": "Avg re-press",
+  "horizon.review.ratio": "Resets / attack packets",
+  "horizon.review.option": "W-tap review",
+  "horizon.review.note": "Post-fight W-tap / sprint reset timing"
 }

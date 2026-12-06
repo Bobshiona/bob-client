@@ -200,6 +200,7 @@ pub struct Toggles {
     pub zoom: bool,
     pub smooth_zoom: bool,
     pub toggle_sprint: bool,
+    pub sprint_review: bool,
     pub fullbright: bool,
     /// Raw Input: mouse motion in device counts from GameController, before
     /// macOS's pointer acceleration (off: AppKit's accelerated motion, as vanilla).
@@ -540,6 +541,7 @@ impl Default for Toggles {
             zoom: true,
             smooth_zoom: true,
             toggle_sprint: false,
+            sprint_review: false,
             fullbright: false,
             raw_input: false,
             metal_hud: false,
@@ -898,6 +900,7 @@ impl Settings {
                 zoom: flag("zoom", d.zoom),
                 smooth_zoom: flag("smooth_zoom", d.smooth_zoom),
                 toggle_sprint: flag("toggle_sprint", d.toggle_sprint),
+                sprint_review: flag("sprint_review", d.sprint_review),
                 fullbright: flag("fullbright", d.fullbright),
                 raw_input: flag("raw_input", d.raw_input),
                 metal_hud: flag("metal_hud", d.metal_hud),
@@ -1079,6 +1082,7 @@ impl Settings {
             object.insert("lyrics".into(), self.lyrics.to_json());
         }
         if let Some(toggles) = root.get_mut("toggles").and_then(Value::as_object_mut) {
+            toggles.insert("sprint_review".into(), t.sprint_review.into());
             toggles.insert("bridge_trainer".into(), t.bridge_trainer.into());
             toggles.insert("bridge_target".into(), t.bridge_target.into());
         }
@@ -1412,6 +1416,17 @@ mod tests {
         raw.toggles.raw_input = true;
         assert!(Settings::parse(&raw.to_json()).toggles.raw_input);
         let _ = std::fs::remove_dir_all(dir);
+    }
+
+    #[test]
+    fn sprint_review_is_opt_in_and_preserves_saved_values() {
+        assert!(!Settings::default().toggles.sprint_review);
+        assert!(!Settings::parse("{}").toggles.sprint_review);
+        let mut settings = Settings::default();
+        settings.toggles.sprint_review = true;
+        assert!(Settings::parse(&settings.to_json()).toggles.sprint_review);
+        settings.toggles.sprint_review = false;
+        assert!(!Settings::parse(&settings.to_json()).toggles.sprint_review);
     }
 
     #[test]

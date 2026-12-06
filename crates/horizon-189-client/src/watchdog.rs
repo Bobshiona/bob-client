@@ -83,6 +83,7 @@ pub fn enable_everything(settings: &mut Settings, view: &mut View) {
     t.zoom = true;
     t.smooth_zoom = true;
     t.toggle_sprint = true;
+    t.sprint_review = true;
     t.fullbright = true;
     t.scoreboard_numbers = true;
     t.advanced_tooltips = true;
@@ -166,6 +167,7 @@ mod tests {
         enable_everything(&mut settings, &mut view);
         assert!(settings.hud.iter().all(|h| h.enabled));
         assert!(settings.toggles.toggle_sprint && settings.toggles.fullbright);
+        assert!(settings.toggles.sprint_review);
         assert!(view.hitboxes);
     }
 }

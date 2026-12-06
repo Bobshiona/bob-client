@@ -1059,6 +1059,105 @@ impl Pause {
         self.drag.take().is_some() || volume
     }
 
+    /// A quiet footer on the game menu, away from its live buttons.
+    pub fn draw_review(
+        &self,
+        canvas: &mut Canvas<'_>,
+        settings: &Settings,
+        review: &crate::fight_mode::review::Summary,
+    ) {
+        if self.page != Page::Menu {
+            return;
+        }
+        let Some(rect) = self.review_rect(canvas.layout, settings) else {
+            return;
+        };
+        canvas.art_slice(
+            crate::art::Slice::of(crate::art::Theme::Paper, crate::art::Skin::Plate),
+            rect,
+            0.25,
+            1.0,
+        );
+        let [x, y, right, bottom] = rect;
+        let ink = 0xFF272328;
+        let height = bottom - y;
+        let title = if review.truncated {
+            "horizon.review.partial"
+        } else {
+            "horizon.review.title"
+        };
+        canvas.system_text(
+            canvas.res.translate(title),
+            x + 8.0,
+            y + 3.0,
+            6.5,
+            Weight::Label,
+            ink,
+        );
+        let label = canvas.res.translate("horizon.review.average");
+        canvas.system_text(label, x + 8.0, y + 12.0, 6.0, Weight::Body, ink);
+        canvas.system_text(
+            &review.values[0],
+            x + 63.0,
+            y + 11.0,
+            7.0,
+            Weight::Mono,
+            ink,
+        );
+        canvas.system_text(
+            canvas.res.translate("horizon.review.ratio"),
+            x + 118.0,
+            y + 3.0,
+            5.5,
+            Weight::Body,
+            ink,
+        );
+        canvas.system_text(
+            &review.values[1],
+            x + 118.0,
+            y + 12.0,
+            6.0,
+            Weight::Mono,
+            ink,
+        );
+        for (i, label) in ["0–99 ms", "100–199", "200–399", "400–1000"]
+            .iter()
+            .enumerate()
+        {
+            let col = x + 8.0 + i as f32 * (right - x - 16.0) / 4.0;
+            canvas.system_text(label, col, y + height - 17.0, 5.5, Weight::Body, ink);
+            canvas.system_text(
+                &review.values[i + 2],
+                col,
+                y + height - 9.0,
+                6.0,
+                Weight::Mono,
+                ink,
+            );
+        }
+    }
+    fn review_rect(&self, layout: Layout, settings: &Settings) -> Option<[f32; 4]> {
+        // Same bottom edge as geometry(), without allocating its button list.
+        let bottom = if settings.toggles.vanilla_menu {
+            (layout.height as i32 / 4 + 124) as f32
+        } else {
+            let height = 34.0 + 4.0 * (BUTTON_H + 6.0) - 6.0 + PAD;
+            ((layout.height - height) / 2.0).floor().max(0.0) + height - PAD
+        };
+        let height = (layout.height - bottom - 8.0).min(48.0);
+        if height < 38.0 {
+            return None;
+        }
+        let width = (layout.width - 16.0).min(260.0);
+        let left = (layout.width - width) / 2.0;
+        Some([
+            left,
+            layout.height - height - 4.0,
+            left + width,
+            layout.height - 4.0,
+        ])
+    }
+
     pub fn draw(&self, canvas: &mut Canvas<'_>, settings: &Settings, mouse: (f32, f32)) {
         if !self.active() {
             return;
@@ -1703,6 +1802,23 @@ mod tests {
             .find(|(t, _)| *t == target)
             .unwrap()
             .1
+    }
+
+    #[test]
+    fn review_footer_clears_buttons_at_minimum_and_large_gui_sizes() {
+        let pause = Pause::default();
+        for (w, h) in [(320, 240), (480, 300), (640, 400), (836, 471)] {
+            let layout = Layout::new((w, h), 1.0, 1);
+            for vanilla in [false, true] {
+                let mut settings = Settings::default();
+                settings.toggles.vanilla_menu = vanilla;
+                let footer = pause.review_rect(layout, &settings).unwrap();
+                assert!(footer[1] >= 0.0 && footer[3] <= layout.height);
+                for (_, r) in geometry(Page::Menu, layout, vanilla).targets {
+                    assert!(r[3] + 4.0 <= footer[1]);
+                }
+            }
+        }
     }
 
     #[test]

@@ -99,6 +99,7 @@ def main() -> None:
     env.update(HORIZON_189_TEST_JAR=str(owned), HORIZON_189_REFERENCE_GATE="1", HORIZON_189_FIXTURE_READY=str(ready))
     server_log = ROOT / "reference-gate-server.log"
     test_log = ROOT / "reference-gate-tests.log"
+    diagnostics_log = ROOT / "reference-gate-tests.stderr.log"
     child = None
     with server_log.open("w") as log:
         server = subprocess.Popen([str(java), "-Xms128M", "-Xmx768M", "-jar", "server.jar", "nogui"], cwd=ROOT, stdin=subprocess.PIPE, stdout=log, stderr=subprocess.STDOUT, text=True)
@@ -119,8 +120,11 @@ def main() -> None:
                 args.extend(["-p", package])
             args.extend(["--target", "aarch64-apple-darwin", "--target-dir", str(TARGET), "--", "--include-ignored", "--nocapture"])
             configured = placed = mined = spectator = death = split = collected = False
-            with test_log.open("w") as output:
-                child = subprocess.Popen(args, cwd=REPO, env=env, stdout=output, stderr=subprocess.STDOUT)
+            # Worker diagnostics can split libtest's "test NAME ... ok" when
+            # stderr shares its file descriptor. Keep the exact status check,
+            # but retain diagnostics separately and monitor both for fixtures.
+            with test_log.open("w") as output, diagnostics_log.open("w") as diagnostics:
+                child = subprocess.Popen(args, cwd=REPO, env=env, stdout=output, stderr=diagnostics)
                 deadline = time.monotonic() + 300
                 while child.poll() is None:
                     text = server_log.read_text(errors="replace")
@@ -140,7 +144,7 @@ def main() -> None:
                             command(setup)
                         time.sleep(0.3)
                         ready.touch()
-                    progress = test_log.read_text(errors="replace")
+                    progress = test_log.read_text(errors="replace") + diagnostics_log.read_text(errors="replace")
                     if "REFERENCE_BLOCK_PLACEMENT_SENT" in progress and not placed:
                         placed = True
                         command("testforblock 0 4 1 minecraft:cobblestone")

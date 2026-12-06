@@ -18,6 +18,7 @@ pub enum Entry {
     Zoom,
     SmoothZoom,
     ToggleSprint,
+    SprintReview,
     RawInput,
     KeepChunks,
     DynamicFov,
@@ -94,6 +95,7 @@ fn entries() -> Vec<Entry> {
         Entry::Zoom,
         Entry::SmoothZoom,
         Entry::ToggleSprint,
+        Entry::SprintReview,
         Entry::RawInput,
         Entry::Fullbright,
         Entry::KeepChunks,
@@ -219,6 +221,7 @@ impl Entry {
             Self::Zoom => "zoom",
             Self::SmoothZoom => "smooth_zoom",
             Self::ToggleSprint => "toggle_sprint",
+            Self::SprintReview => "sprint_review",
             Self::RawInput => "raw_input",
             Self::KeepChunks => "keep_chunks",
             Self::DynamicFov => "dynamic_fov",
@@ -273,6 +276,7 @@ impl Entry {
             Entry::Zoom => "Zoom (C)",
             Entry::SmoothZoom => "Smooth Zoom",
             Entry::ToggleSprint => "Toggle Sprint",
+            Entry::SprintReview => "W-tap review",
             Entry::RawInput => "Raw Input",
             Entry::Fullbright => "Fullbright",
             Entry::KeepChunks => "Keep Chunks",
@@ -321,11 +325,28 @@ impl Entry {
         }
     }
 
+    /// New labels use translation keys; title/note remain catalogue search metadata.
+    fn localized_title(self, res: &crate::ui::Resources) -> &str {
+        res.translate(if self == Entry::SprintReview {
+            "horizon.review.option"
+        } else {
+            self.title()
+        })
+    }
+    fn localized_note(self, res: &crate::ui::Resources) -> &str {
+        res.translate(if self == Entry::SprintReview {
+            "horizon.review.note"
+        } else {
+            self.note()
+        })
+    }
+
     pub fn category(self) -> Category {
         match self {
             Entry::Zoom
             | Entry::SmoothZoom
             | Entry::ToggleSprint
+            | Entry::SprintReview
             | Entry::RawInput
             | Entry::NoHurtCam
             | Entry::OldAnimations
@@ -385,6 +406,7 @@ impl Entry {
             Entry::Hud(_) => "HUD · drag in Edit HUD",
             Entry::FpsLimit => "Frames per second",
             Entry::RawInput => "No mouse acceleration",
+            Entry::SprintReview => "Post-fight W-tap / sprint reset timing",
             Entry::MetalHud => "GPU stats, next launch",
             Entry::KeepChunks => "Past the server's distance",
             Entry::DynamicFov => "Sprint, speed and bow zoom",
@@ -437,6 +459,7 @@ impl Entry {
             Entry::Zoom => t.zoom,
             Entry::SmoothZoom => t.smooth_zoom,
             Entry::ToggleSprint => t.toggle_sprint,
+            Entry::SprintReview => t.sprint_review,
             Entry::RawInput => t.raw_input,
             Entry::Fullbright => t.fullbright,
             Entry::KeepChunks => t.keep_chunks,
@@ -604,6 +627,7 @@ impl Entry {
             Entry::Zoom => t.zoom = !t.zoom,
             Entry::SmoothZoom => t.smooth_zoom = !t.smooth_zoom,
             Entry::ToggleSprint => t.toggle_sprint = !t.toggle_sprint,
+            Entry::SprintReview => t.sprint_review = !t.sprint_review,
             Entry::RawInput => t.raw_input = !t.raw_input,
             Entry::Fullbright => t.fullbright = !t.fullbright,
             Entry::KeepChunks => t.keep_chunks = !t.keep_chunks,
@@ -941,7 +965,7 @@ fn module_art(entry: Entry, settings: &Settings) -> crate::art::Image {
         Entry::Hud(HudKind::Keystrokes) => Module::Keystrokes,
         Entry::Hud(HudKind::Fps) => Module::Fps,
         Entry::Hud(HudKind::Cps) => Module::Cps,
-        Entry::ToggleSprint => Module::Sprint,
+        Entry::ToggleSprint | Entry::SprintReview => Module::Sprint,
         Entry::Hud(HudKind::Armor) => Module::Armor,
         Entry::Hud(HudKind::Potions) => Module::Effects,
         Entry::Hud(HudKind::Ping) => Module::Ping,
@@ -2002,10 +2026,10 @@ impl Menu {
                     if self.lyrics_open { "▾" } else { "▸" }
                 )
             } else {
-                entry.title().to_owned()
+                entry.localized_title(canvas.res).to_owned()
             };
             // A note that only repeats the group name says nothing here.
-            let note = entry.note();
+            let note = entry.localized_note(canvas.res);
             if tall && note != entry.category().title() {
                 fit_text(
                     canvas,
@@ -2175,9 +2199,11 @@ impl Menu {
             [x, y + 24.0, x + 30.0, y + 54.0],
             e,
         );
+        let localized_title = entry.localized_title(canvas.res);
+        let localized_note = entry.localized_note(canvas.res);
         fit_text(
             canvas,
-            entry.title(),
+            localized_title,
             [x + 36.0, y + 25.0, right, y + 38.0],
             TITLE + 1.0,
             Weight::Semibold,
@@ -2185,7 +2211,7 @@ impl Menu {
         );
         fit_text(
             canvas,
-            entry.note(),
+            localized_note,
             [x + 36.0, y + 41.0, right, y + 52.0],
             BODY,
             Weight::Regular,

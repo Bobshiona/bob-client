@@ -297,12 +297,24 @@ pub(super) fn posters(menu: &Menu, settings: &Settings) -> Vec<Entry> {
     let mut list: Vec<_> = shown_with(category, &menu.query, settings, false)
         .into_iter()
         .filter(|e| !e.lyric_child() && !matches!(e, Entry::Mode(_)))
+        .map(|e| {
+            if e == Entry::SprintReview {
+                Entry::ToggleSprint
+            } else {
+                e
+            }
+        })
         .filter(|&e| match menu.category {
             Category::Hud => hud(e),
             Category::Gameplay => !hud(e),
             _ => true,
         })
-        .collect();
+        .fold(Vec::new(), |mut list, entry| {
+            if !list.contains(&entry) {
+                list.push(entry);
+            }
+            list
+        });
     if menu.query.is_empty() && settings.favorite_mods.is_empty() {
         let first = [
             Entry::Hud(HudKind::Cps),
@@ -324,6 +336,7 @@ fn related(entry: Entry) -> Vec<Entry> {
         Entry::Hud(HudKind::Armor) => vec![Entry::ArmorDurability],
         Entry::Hud(HudKind::Bridge) | Entry::BridgeTrainer => vec![Entry::BridgePace],
         Entry::Zoom => vec![Entry::SmoothZoom],
+        Entry::ToggleSprint => vec![Entry::SprintReview],
         _ => Vec::new(),
     }
 }
@@ -1482,6 +1495,8 @@ fn draw_sheet(
     for row in &sheet.rows {
         let label = if row.entry == Entry::Lyrics {
             "Style"
+        } else if row.entry == Entry::SprintReview {
+            row.entry.localized_title(canvas.res)
         } else {
             // On the Lyrics sheet the group name goes without saying.
             let t = title(row.entry);
@@ -1618,6 +1633,9 @@ pub(super) fn reset(entry: Entry, settings: &mut Settings) {
     if let Entry::Hud(kind) = entry {
         *settings.hud_mut(kind) = defaults.hud(kind);
         return;
+    }
+    if entry == Entry::ToggleSprint {
+        settings.toggles.sprint_review = defaults.toggles.sprint_review;
     }
     let entries: Vec<Entry> = if entry == Entry::Lyrics {
         super::entries()
@@ -1846,6 +1864,32 @@ mod tests {
         menu.toggle();
         menu.step(1.0, settings);
         menu
+    }
+
+    #[test]
+    fn review_lives_on_sprint_sleeve_and_search_returns_parent_once() {
+        let mut settings = Settings::default();
+        assert!(related(Entry::ToggleSprint).contains(&Entry::SprintReview));
+        assert!(!settings.toggles.sprint_review);
+        Entry::SprintReview.activate(&mut settings);
+        assert!(settings.toggles.sprint_review);
+        let menu = open(&settings);
+        assert!(knob(&menu, Entry::SprintReview, true) > 0.99);
+        reset(Entry::ToggleSprint, &mut settings);
+        assert!(!settings.toggles.sprint_review);
+        let mut menu = Menu {
+            query: "W-tap".into(),
+            ..Menu::default()
+        };
+        assert_eq!(posters(&menu, &settings), vec![Entry::ToggleSprint]);
+        menu.query.clear();
+        assert_eq!(
+            posters(&menu, &settings)
+                .iter()
+                .filter(|&&e| e == Entry::ToggleSprint)
+                .count(),
+            1
+        );
     }
 
     #[test]

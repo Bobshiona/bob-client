@@ -75,6 +75,7 @@ pub struct Input {
 
 #[derive(Default)]
 pub struct Controller {
+    pub sprint_review: Option<std::sync::Arc<std::sync::Mutex<crate::fight_mode::review::Review>>>,
     /// PlayerControllerMP.currentPlayerItem survives replacement of the local player.
     sent_slot: u8,
     digging: Option<([i32; 3], u8, f32, Option<Item>)>,
@@ -279,6 +280,12 @@ impl Controller {
                             // sends C02 in every mode (a spectator spectates).
                             self.sync_slot(inventory.view.selected, writer)?;
                             writer.send(&packet::use_entity(id, 1, None)?)?;
+                            if game_mode != 3
+                                && let Some(review) = &self.sprint_review
+                                && let Ok(mut review) = review.lock()
+                            {
+                                review.attack(std::time::Instant::now());
+                            }
                             if game_mode != 3 && self.attacks.len() < 16 {
                                 self.attacks.push(id);
                             }
@@ -1715,7 +1722,13 @@ mod tests {
             damage: 0,
             nbt: None,
         });
-        let mut controller = Controller::default();
+        let review = std::sync::Arc::new(std::sync::Mutex::new(
+            crate::fight_mode::review::Review::default(),
+        ));
+        let mut controller = Controller {
+            sprint_review: Some(review.clone()),
+            ..Controller::default()
+        };
         let mut input = Input {
             attack: true,
             using: false,
@@ -1735,6 +1748,7 @@ mod tests {
         assert_eq!(peer.receive().unwrap(), [0x09, 0, 4]);
         assert_eq!(peer.receive().unwrap(), [0x0a]);
         assert_eq!(peer.receive().unwrap(), [0x02, 7, 1]);
+        assert!(review.lock().unwrap().latest_attack.is_some());
         input.attack = false;
         input.using = true;
         input.actions.push_back(Action::Use);

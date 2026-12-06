@@ -196,6 +196,7 @@ pub fn decode_sound(fields: &[u8]) -> io::Result<Sound> {
 /// State the window thread and the simulation exchange every frame/tick.
 #[derive(Default)]
 pub struct Shared {
+    pub sprint_review: Option<Arc<Mutex<crate::fight_mode::review::Review>>>,
     /// Movement packets sent: one a tick, the Watchdog script's clock.
     pub moves_sent: u64,
     pub keys: Keys,
@@ -1763,6 +1764,10 @@ fn run_actor(
                 let mut state = lock(shared)?;
                 if scripted {
                     autopilot(reports, config.autopilot_fly, &mut state);
+                }
+                // Follow opt-in changes on every tick, independent of teleports.
+                if controller.sprint_review.is_some() != state.sprint_review.is_some() {
+                    controller.sprint_review.clone_from(&state.sprint_review);
                 }
                 player.yaw = state.yaw;
                 player.pitch = state.pitch;

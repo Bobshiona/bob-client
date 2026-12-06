@@ -791,6 +791,15 @@ impl App {
                 self.lyrics_hidden = !self.lyrics_hidden;
             }
         }
+        if !repeat
+            && !screen
+            && self.captured
+            && binds.is(Bind::Forward, key)
+            && let Some(review) = &self.fight_mode.review
+            && let Ok(mut review) = review.lock()
+        {
+            review.forward(pressed, Instant::now());
+        }
         if pressed {
             self.keyboard.press(key, repeat);
         } else {
@@ -1141,13 +1150,18 @@ impl App {
     /// the fullbright remesh.
     fn update_mods(&mut self) {
         let toggles = self.settings.toggles;
-        // Keep Chunks follows the render distance.
+        self.fight_mode.set_review(toggles.sprint_review);
+        // Reuse the existing mods lock; review adds no idle lock acquisition.
         let cache = toggles.keep_chunks.then_some(self.view_distance);
         if let Some(network) = &self.network
             && let Ok(mut shared) = network.shared.lock()
-            && shared.chunk_cache != cache
         {
-            shared.chunk_cache = cache;
+            if shared.sprint_review.is_some() != self.fight_mode.review.is_some() {
+                shared.sprint_review.clone_from(&self.fight_mode.review);
+            }
+            if shared.chunk_cache != cache {
+                shared.chunk_cache = cache;
+            }
         }
         let now = Instant::now();
         let dt = now.duration_since(self.zoom_at).as_secs_f32().min(0.25);
@@ -1244,6 +1258,7 @@ impl App {
         self.captured = false;
         self.mouse = (0.0, 0.0);
         self.tab_held = false;
+        self.fight_mode.review_gap();
         self.keyboard.clear();
         if let Some(network) = &self.network
             && let Ok(mut state) = network.shared.lock()
@@ -1805,6 +1820,7 @@ impl ApplicationHandler for App {
                 if let Some(s) = &snapshot {
                     if self.player_epoch != s.player_epoch {
                         self.player_epoch = s.player_epoch;
+                        self.fight_mode.clear_review();
                         self.container_pointer.clear();
                         self.metrics.release_input();
                     }
@@ -1897,6 +1913,14 @@ impl ApplicationHandler for App {
                     let t = &self.settings.toggles;
                     // Track combat even when lyrics are off. Render work never waits.
                     let at = frame_started;
+                    if let Some(review) = &self.fight_mode.review
+                        && let Ok(review) = review.lock()
+                        && let Some(attack) = review.latest_attack
+                        && self.fight.0.is_none_or(|last| attack > last)
+                    {
+                        self.fight.0 = Some(attack);
+                        self.fight_mode.hit(attack);
+                    }
                     let (_, combo, health) = self.fight;
                     let swung = self.fight_mode.activity(snapshot.swing, snapshot.hand.hurt);
                     if snapshot.combo > combo || snapshot.vitals.health < health || swung {
@@ -2607,6 +2631,15 @@ impl ApplicationHandler for App {
                                         bridge::target_bps(self.settings.toggles.bridge_target),
                                     )
                                 });
+                            if self
+                                .smoke_frames
+                                .is_some_and(|limit| self.frames + 1 >= limit)
+                                && self.capture.is_some()
+                                && let Ok(mode) = std::env::var("BOB_SMOKE_SPRINT_REVIEW")
+                            {
+                                self.fight_mode.smoke_review(&mode, Instant::now());
+                            }
+                            let review = self.fight_mode.review_summary();
                             let lyric_view = self.lyric_view.as_ref();
                             let result = renderer.draw_ui(tick, |canvas, registry, skin| {
                                 let frame = hud::Frame {
@@ -2695,6 +2728,9 @@ impl ApplicationHandler for App {
                                     menu.draw(canvas, settings, mouse, rects);
                                 }
                                 pause.draw(canvas, settings, mouse);
+                                if let Some(review) = review {
+                                    pause.draw_review(canvas, settings, review);
+                                }
                             });
                             if let Err(error) = result {
                                 self.fail(event_loop, error);
@@ -2745,6 +2781,27 @@ impl ApplicationHandler for App {
                             fight_mode::blocked(),
                             self.fight.0.map(|t| t.elapsed().as_millis())
                         );
+                    }
+                    if last && self.capture.is_some() {
+                        eprintln!(
+                            "SPRINT_REVIEW_LAYOUT app={} settings={} ring_bytes={} enabled={}",
+                            std::mem::size_of::<App>(),
+                            std::mem::size_of::<settings::Settings>(),
+                            std::mem::size_of::<fight_mode::review::Review>(),
+                            self.settings.toggles.sprint_review
+                        );
+                        if let Some(review) = self.fight_mode.review_summary() {
+                            eprintln!(
+                                "SPRINT_REVIEW_CAPTURE attacks={} matched={} mean_ms={:?} bins={:?} truncated={}",
+                                review.attacks,
+                                review.matched,
+                                review.mean_ms,
+                                review.bins,
+                                review.truncated
+                            );
+                        } else {
+                            eprintln!("SPRINT_REVIEW_CAPTURE hidden");
+                        }
                     }
                     let capture = if last { self.capture.take() } else { None };
                     if self
@@ -3114,6 +3171,14 @@ impl ApplicationHandler for App {
                         self.publish_keys();
                     }
                     watchdog::Step::Done => {
+                        if let Some(review) = &self.fight_mode.review
+                            && let Ok(review) = review.lock()
+                        {
+                            let (down, up, attacks) = review.counts();
+                            eprintln!(
+                                "WATCHDOG_REVIEW forward_down={down} forward_up={up} attacks={attacks}"
+                            );
+                        }
                         eprintln!("WATCHDOG_SCRIPT_DONE ticks={tick}");
                         event_loop.exit();
                         return;
@@ -3380,6 +3445,14 @@ fn main() -> Result<(), Box<dyn Error>> {
                     .then(settings::default_path)
                     .flatten(),
             );
+            if smoke_frames.is_some()
+                && let Ok(mode) = std::env::var("BOB_SMOKE_SPRINT_REVIEW")
+            {
+                settings.toggles.sprint_review = matches!(
+                    mode.as_str(),
+                    "on" | "complete" | "active" | "unmatched" | "partial"
+                );
+            }
             if options.smoke_armor_hud {
                 for kind in settings::HudKind::ALL {
                     settings.hud_mut(kind).enabled = kind == settings::HudKind::Armor;

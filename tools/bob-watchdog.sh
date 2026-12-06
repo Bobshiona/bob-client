@@ -44,3 +44,17 @@ echo "$done_line"
   echo "WATCHDOG_FAIL no attack reached the server; the attack rule went unchecked"
   exit 1
 }
+
+# The passive review must observe the same own attacks, with actual W edges.
+python3 - "$OUT.log" "$OUT.client.bin" "$TRACE" <<'PY_CHECK'
+import re, subprocess, sys
+from pathlib import Path
+text = Path(sys.argv[1]).read_text()
+review = re.search(r"WATCHDOG_REVIEW forward_down=(\d+) forward_up=(\d+) attacks=(\d+)", text)
+sent = subprocess.check_output([sys.argv[3], "check", "--log", sys.argv[2]], text=True)
+attacks = re.search(r" 0x02x(\d+)", sent)
+if not review or not attacks or int(review[1]) < 1 or int(review[2]) < 1 or int(review[3]) != int(attacks[1]):
+    print("WATCHDOG_FAIL passive review missed own input/attack packets")
+    raise SystemExit(1)
+print(f"WATCHDOG_REVIEW_PASS forward_down={review[1]} forward_up={review[2]} attacks={review[3]}")
+PY_CHECK
