@@ -5595,3 +5595,33 @@ Final binary SHA-256:
 97981ccc1ef6e5f5dd8616d4fe82bf8d2e1f668a741b0a01bc9e1c80ee8b2a04.
 Evidence: ~/Developer/horizon-189-validation/dec06-codex167/.
 The three-item queue (mob models, skull items, Home flankers) is complete.
+
+## 168 — Firework rocket billboard
+
+Base 6c071c9de2 (167). Object 76 now draws the owned fireworks item sprite
+(401) through the existing camera-facing billboard path, replacing the grey
+placeholder. Verified against owned 1.8.9 RenderManager (biu), RenderSnowball
+(bkc), RenderItem (bjh), and the fireworks item model: scale 0.5 and centred
+unit geometry, with no GROUND transform supplied by that model. Other
+billboards are unchanged. No assets or App/Renderer/Entity fields changed.
+
+An owned-resource regression test verifies the item layer, half-block quad
+and camera-facing geometry at three yaw/pitch pairs. Full gate PASS: fmt,
+strict and alloc-count Clippy, layers/tree, trace/Python tests, reference,
+constructor oracle, release, privacy and Watchdog (235 packets, two windows;
+one forward down/up, five own attacks). Native capture inspected: three
+rocket sprites, no cubes. Optional sparks are deferred: the current particle
+vertex path has no alpha channel for SparkFX's fade; no approximate effect
+was substituted. This change addresses rocket rendering, not particle parity.
+
+Quiet A/B vs b912d3d895 with QUIET_ALL=1, three alternating pairs and unchanged
+limits. Initial medians: lobby p50 +0.00%, CPU p99 +10.45%; flyover p50 -0.24%,
+CPU p99 +6.68%. A noisy first pair prompted an unchanged-binary confirmation:
+lobby p50 +1.77%, CPU p99 -6.09%; flyover p50 -2.02%, CPU p99 -0.20%.
+BENCH_REGRESSION=0 in both runs. Raw pair variance retained; this is the
+default gameplay trace, not a rocket-particle stress test. Bobtrench and child
+paused/resumed safely. Final binary SHA-256:
+d305fca991272362ecbfe7f1ec118431b0e475b14b8d0b31f716696f051996fb.
+Evidence: ~/Developer/horizon-189-validation/dec06-codex168/.
+Remaining queue: frames/paintings/maps, boats/minecarts, remaining mobs,
+and Lens unsung-word contrast.

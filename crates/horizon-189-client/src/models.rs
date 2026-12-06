@@ -1254,7 +1254,7 @@ pub fn entities(
                     falling_block(out, entity, partial, origin, registry);
                 }
             }
-            Kind::Object(61 | 62 | 63 | 64 | 65 | 66 | 72 | 73 | 75 | 90) | Kind::Orb => {
+            Kind::Object(61 | 62 | 63 | 64 | 65 | 66 | 72 | 73 | 75 | 76 | 90) | Kind::Orb => {
                 if let Some(registry) = registry {
                     billboard_object(out, entity, partial, origin, registry, camera);
                 }
@@ -1554,6 +1554,12 @@ fn billboard_object(
                 -0.25,
                 [1.0; 3],
             );
+        }
+        Kind::Object(76) => {
+            // 1.8.9 RenderManager registers RenderSnowball(Items.fireworks).
+            // RenderSnowball scales by 0.5; fireworks has no GROUND transform,
+            // so RenderItem's centred unit quad becomes a half-block square.
+            sprite(out, registry.item_layer(&item(401, 0)), 0.5, -0.5, [1.0; 3]);
         }
         Kind::Object(73) => {
             let potion = item(373, (entity.data & 0x7fff) as i16 | 16384);
@@ -3176,6 +3182,55 @@ fn banner_model(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    #[ignore = "Requires HORIZON_189_TEST_JAR pointing at an owned 1.8.9 jar"]
+    fn owned_firework_rocket_is_a_camera_facing_item() -> Result<(), Box<dyn std::error::Error>> {
+        use horizon_protocol_47::entities::EntityPacket;
+        let path = std::env::var_os("HORIZON_189_TEST_JAR").ok_or("Set HORIZON_189_TEST_JAR")?;
+        let registry = crate::terrain::Registry::open(std::path::Path::new(&path))?;
+        let item = horizon_protocol_47::nbt::Item {
+            id: 401,
+            count: 1,
+            damage: 0,
+            nbt: None,
+        };
+        let layer = registry
+            .item_layer(&item)
+            .ok_or("Missing fireworks sprite")?;
+        let mut entities = horizon_world_189::entities::Entities::default();
+        entities.apply(EntityPacket::SpawnObject {
+            id: 1,
+            kind: 76,
+            position: [0; 3],
+            pitch: 0,
+            yaw: 0,
+            data: 0,
+            velocity: None,
+        });
+        let entity = entities.get(1).ok_or("Missing rocket")?;
+        for (yaw, pitch) in [(0.0f32, 0.0f32), (63.0, -32.0), (-145.0, 70.0)] {
+            let camera = horizon_protocol_47::play::PositionLook {
+                yaw,
+                pitch,
+                ..Default::default()
+            };
+            let mut vertices = Vec::new();
+            billboard_object(&mut vertices, entity, 0.0, [0; 3], &registry, camera);
+            assert_eq!(vertices.len(), 12);
+            let inverse = (Mat4::from_rotation_y((-yaw).to_radians())
+                * Mat4::from_rotation_x(pitch.to_radians()))
+            .inverse();
+            for vertex in vertices {
+                assert_eq!(vertex.layer, layer);
+                let p = inverse.transform_point3(Vec3::from_array(vertex.position));
+                assert!((p.x.abs() - 0.25).abs() < 1e-6);
+                assert!((p.y.abs() - 0.25).abs() < 1e-6);
+                assert!(p.z.abs() < 1e-6);
+            }
+        }
+        Ok(())
+    }
 
     #[test]
     fn tnt_timer_counts_down_the_learned_fuse() {
