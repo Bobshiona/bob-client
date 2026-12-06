@@ -510,7 +510,12 @@ impl Renderer {
                 .iter()
                 .map(|(_, e)| e.uuid)
                 .chain(own_uuid)
-                .chain(heads.iter().map(|head| head.uuid)),
+                .chain(heads.iter().map(|head| head.uuid))
+                .chain(
+                    entities
+                        .iter()
+                        .flat_map(|(_, e)| e.equipment_heads.iter().flatten().map(|o| o.uuid)),
+                ),
         );
         self.skins
             .retain(|uuid, _| self.skin_loader.is_active(*uuid));
@@ -527,6 +532,11 @@ impl Renderer {
         // Heads after players, so players keep their skins when layers run out.
         for head in heads {
             self.skin_loader.request(head.uuid, &head.profile);
+        }
+        for (_, entity) in entities {
+            for owner in entity.equipment_heads.iter().flatten() {
+                self.skin_loader.request(owner.uuid, &owner.profile);
+            }
         }
         while let Some(result) = self.skin_loader.poll_result() {
             match result {

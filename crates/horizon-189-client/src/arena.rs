@@ -1070,7 +1070,7 @@ impl Arena {
             && let Some((uuid, profile)) = profile.as_ref()
         {
             player.uuid = *uuid;
-            player.profile = Some(profile.clone());
+            player.set_profile(Some(profile.clone()));
         }
         (camera, self.player.clone())
     }

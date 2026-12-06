@@ -8,6 +8,8 @@ use glam::{Mat4, Vec3};
 use horizon_world_189::entities::{Entity, Kind};
 use std::f32::consts::PI;
 
+#[path = "missing_mobs.rs"]
+mod missing;
 #[path = "mob_models.rs"]
 mod mobs;
 
@@ -68,10 +70,48 @@ pub enum Texture {
     Explosion,
     Sun,
     Moon,
+    ArmorStand,
+    Pigman,
+    Witch,
+    IronGolem,
+    Blaze,
+    Mooshroom,
+    Snowman,
+    Squid,
+    Ocelot,
+    CatBlack,
+    CatRed,
+    CatSiamese,
+    RabbitBrown,
+    RabbitWhite,
+    RabbitBlack,
+    RabbitSplotched,
+    RabbitGold,
+    RabbitSalt,
+    RabbitToast,
+    RabbitKiller,
+    HorseWhite,
+    HorseCreamy,
+    HorseChestnut,
+    HorseBrown,
+    HorseBlack,
+    HorseGray,
+    HorseDarkBrown,
+    Donkey,
+    Mule,
+    HorseZombie,
+    HorseSkeleton,
+    HorseMarkWhite,
+    HorseMarkField,
+    HorseMarkDots,
+    HorseMarkBlackDots,
+    HorseIron,
+    HorseGold,
+    HorseDiamond,
 }
 
 /// Owned-jar paths for every layer after the generated white one.
-pub const SOURCES: [&str; 50] = [
+pub const SOURCES: [&str; 88] = [
     "minecraft:entity/steve",
     "minecraft:entity/alex",
     "minecraft:entity/chest/normal",
@@ -122,6 +162,44 @@ pub const SOURCES: [&str; 50] = [
     "minecraft:entity/explosion",
     "minecraft:environment/sun",
     "minecraft:environment/moon_phases",
+    "minecraft:entity/armorstand/wood",
+    "minecraft:entity/zombie_pigman",
+    "minecraft:entity/witch",
+    "minecraft:entity/iron_golem",
+    "minecraft:entity/blaze",
+    "minecraft:entity/cow/mooshroom",
+    "minecraft:entity/snowman",
+    "minecraft:entity/squid",
+    "minecraft:entity/cat/ocelot",
+    "minecraft:entity/cat/black",
+    "minecraft:entity/cat/red",
+    "minecraft:entity/cat/siamese",
+    "minecraft:entity/rabbit/brown",
+    "minecraft:entity/rabbit/white",
+    "minecraft:entity/rabbit/black",
+    "minecraft:entity/rabbit/white_splotched",
+    "minecraft:entity/rabbit/gold",
+    "minecraft:entity/rabbit/salt",
+    "minecraft:entity/rabbit/toast",
+    "minecraft:entity/rabbit/caerbannog",
+    "minecraft:entity/horse/horse_white",
+    "minecraft:entity/horse/horse_creamy",
+    "minecraft:entity/horse/horse_chestnut",
+    "minecraft:entity/horse/horse_brown",
+    "minecraft:entity/horse/horse_black",
+    "minecraft:entity/horse/horse_gray",
+    "minecraft:entity/horse/horse_darkbrown",
+    "minecraft:entity/horse/donkey",
+    "minecraft:entity/horse/mule",
+    "minecraft:entity/horse/horse_zombie",
+    "minecraft:entity/horse/horse_skeleton",
+    "minecraft:entity/horse/horse_markings_white",
+    "minecraft:entity/horse/horse_markings_whitefield",
+    "minecraft:entity/horse/horse_markings_whitedots",
+    "minecraft:entity/horse/horse_markings_blackdots",
+    "minecraft:entity/horse/armor/horse_armor_iron",
+    "minecraft:entity/horse/armor/horse_armor_gold",
+    "minecraft:entity/horse/armor/horse_armor_diamond",
 ];
 
 impl From<Texture> for u32 {
@@ -730,12 +808,20 @@ fn sprite(out: &mut Vec<Vertex>, matrix: Mat4, texture: u32) {
 }
 
 /// Standard zombie and skeleton boxes with `ModelZombie` arm animation.
-fn humanoid_mob(out: &mut Vec<Vertex>, entity: &Entity, partial: f32, origin: [i64; 3]) {
+fn humanoid_mob(
+    out: &mut Vec<Vertex>,
+    entity: &Entity,
+    partial: f32,
+    origin: [i64; 3],
+    registry: Option<&crate::terrain::Registry>,
+) {
     let skeleton = entity.kind == Kind::Mob(51);
     let texture = if skeleton && entity.variant == 1 {
         Texture::WitherSkeleton
     } else if skeleton {
         Texture::Skeleton
+    } else if entity.kind == Kind::Mob(57) {
+        Texture::Pigman
     } else {
         Texture::Zombie
     };
@@ -752,6 +838,13 @@ fn humanoid_mob(out: &mut Vec<Vertex>, entity: &Entity, partial: f32, origin: [i
         * Mat4::from_translation(Vec3::new(0.0, -1.507_812_5, 0.0));
     let head_base = if entity.child {
         base * Mat4::from_scale(Vec3::splat(0.75)) * Mat4::from_translation(Vec3::Y)
+    } else {
+        base
+    };
+    let held_base = if entity.child {
+        base * Mat4::from_translation(Vec3::Y * 0.625)
+            * Mat4::from_rotation_x(20_f32.to_radians())
+            * Mat4::from_scale(Vec3::splat(0.5))
     } else {
         base
     };
@@ -827,6 +920,19 @@ fn humanoid_mob(out: &mut Vec<Vertex>, entity: &Entity, partial: f32, origin: [i
         );
         arm_box.mirror = mirror;
         add(out, arm, arm_box, texture, white);
+        if !mirror && let (Some(item), Some(registry)) = (&entity.equipment[0], registry) {
+            let hand = part(
+                held_base,
+                [side * 5.0, 2.0, 0.0],
+                [
+                    arm_x - side * idle_x,
+                    side * (0.1 - strike * 0.6),
+                    -side * idle_z,
+                ],
+            ) * Mat4::from_translation(Vec3::new(-1.0, 7.0, 1.0))
+                * Mat4::from_scale(Vec3::splat(16.0));
+            crate::hand::third_person(out, hand, item, registry, false, None, false);
+        }
         let leg = part(
             base,
             [side * 1.9, 12.0, 0.0],
@@ -1095,7 +1201,7 @@ pub fn entities(
         .map(|(_, bobber)| bobber.data)
         .collect();
     for (id, entity) in entities {
-        if entity.invisible() {
+        if entity.invisible() && entity.kind != Kind::Object(78) {
             continue;
         }
         let picked;
@@ -1127,10 +1233,15 @@ pub fn entities(
                 glint,
                 millis,
             ),
-            Kind::Mob(51 | 54) => humanoid_mob(out, entity, partial, origin),
+            Kind::Mob(51 | 54 | 57) => humanoid_mob(out, entity, partial, origin, registry),
             Kind::Mob(50 | 90 | 92 | 120) => common_mob(out, entity, partial, origin),
             Kind::Mob(52 | 55 | 58 | 59 | 91 | 93 | 95) => {
                 mobs::render(out, entity, partial, origin)
+            }
+            Kind::Mob(61 | 66 | 94 | 96 | 97 | 98 | 99 | 100 | 101) | Kind::Object(78) => {
+                missing::render(
+                    out, *id, entity, partial, origin, registry, bindings, glint, millis,
+                );
             }
             Kind::Object(2) => {
                 if let Some(registry) = registry {

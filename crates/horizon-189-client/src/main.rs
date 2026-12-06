@@ -3633,10 +3633,11 @@ fn own_body(
     skin_parts: u8,
 ) -> Option<(i32, horizon_world_189::entities::Entity)> {
     let mut body = snapshot.own_body.clone()?;
-    if let Some((uuid, profile)) = &snapshot.own {
+    if let Some((uuid, _)) = &snapshot.own {
         body.uuid = *uuid;
-        body.profile = Some(profile.clone());
     }
+    // The renderer requests our profile separately; keep this per-frame
+    // geometry snapshot free of copy-on-write profile allocations.
     body.skin_parts = skin_parts;
     let [helmet, chest, legs, boots] = snapshot.armor.clone();
     body.equipment = [snapshot.hand.item.clone(), boots, legs, chest, helmet];
@@ -3668,7 +3669,6 @@ fn own_model(snapshot: &Snapshot, skin_parts: u8) -> Option<horizon_world_189::e
         metadata: vec![],
     });
     let mut entity = tracked.get(0)?.clone();
-    entity.profile = snapshot.own.as_ref().map(|(_, profile)| profile.clone());
     entity.skin_parts = skin_parts;
     // Held item, then boots, leggings, chestplate and helmet.
     let [helmet, chest, legs, boots] = snapshot.armor.clone();

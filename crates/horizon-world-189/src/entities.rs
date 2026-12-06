@@ -16,11 +16,22 @@ pub enum Kind {
     Orb,
 }
 
+/// EntityArmorStand's six default Rotations, head/body/arms/legs.
+pub const STAND_POSE: [[f32; 3]; 6] = [
+    [0.0; 3],
+    [0.0; 3],
+    [-10.0, 0.0, -10.0],
+    [-15.0, 0.0, 10.0],
+    [-1.0, 0.0, -1.0],
+    [1.0, 0.0, 1.0],
+];
+
 #[derive(Clone, Debug)]
 pub struct Entity {
     pub kind: Kind,
     pub uuid: u128,
-    pub profile: Option<std::sync::Arc<horizon_protocol_47::player_list::Profile>>,
+    // Reuses the original profile pointer's slot: Renderer stores Entity inline.
+    state: Option<std::sync::Arc<EntityState>>,
     pub skin_parts: u8,
     server: [i32; 3],
     target: [f64; 3],
@@ -77,6 +88,146 @@ pub struct Entity {
     /// S0D: who is picking this up and the ticks since (`EntityPickupFX`
     /// runs three). The entity outlives its destroy packet until then.
     pub collector: Option<(i32, u8)>,
+}
+
+/// Optional render state lives with the existing profile allocation slot, so
+/// adding model poses cannot change Entity, Renderer or App's inline layout.
+#[derive(Clone, Debug, Default)]
+pub struct EntityState {
+    pub profile: Option<std::sync::Arc<horizon_protocol_47::player_list::Profile>>,
+    pub equipment_heads: [Option<std::sync::Arc<crate::block_entities::Owner>>; 2],
+    pub stand_pose: Option<std::sync::Arc<[[f32; 3]; 6]>>,
+    pub golem_attack: u8,
+    pub golem_flower: u16,
+    pub rabbit_jump: Option<u8>,
+    pub tame_flags: u8,
+    pub squid: Option<Box<SquidPose>>,
+    pub horse: Option<Box<HorsePose>>,
+    pub vehicle: Option<i32>,
+}
+static EMPTY_ENTITY_STATE: EntityState = EntityState {
+    profile: None,
+    equipment_heads: [None, None],
+    stand_pose: None,
+    golem_attack: 0,
+    golem_flower: 0,
+    rabbit_jump: None,
+    tame_flags: 0,
+    squid: None,
+    horse: None,
+    vehicle: None,
+};
+impl std::ops::Deref for Entity {
+    type Target = EntityState;
+    fn deref(&self) -> &EntityState {
+        self.state.as_deref().unwrap_or(&EMPTY_ENTITY_STATE)
+    }
+}
+impl std::ops::DerefMut for Entity {
+    fn deref_mut(&mut self) -> &mut EntityState {
+        std::sync::Arc::make_mut(
+            self.state
+                .get_or_insert_with(|| std::sync::Arc::new(EntityState::default())),
+        )
+    }
+}
+
+/// EntityHorse.onUpdate visual amounts, allocated only for horses.
+#[derive(Clone, Debug, Default)]
+pub struct HorsePose {
+    pub flags: i32,
+    pub kind: u8,
+    pub variant: i32,
+    pub armor: i32,
+    pub ridden: bool,
+    pub tail_ticks: u8,
+    pub amount: [f32; 3],
+    pub previous: [f32; 3],
+}
+impl HorsePose {
+    fn tick(&mut self) {
+        self.previous = self.amount;
+        for (i, (flag, speed)) in [(32, 0.4), (64, 0.4), (128, 0.7)].into_iter().enumerate() {
+            let v = self.amount[i];
+            self.amount[i] = if self.flags & flag != 0 {
+                (v + (1.0 - v) * speed + 0.05).min(1.0)
+            } else if i == 1 {
+                (v + (0.8 * v * v * v - v) * 0.6 - 0.05).max(0.0)
+            } else {
+                (v - v * speed - 0.05).max(0.0)
+            };
+        }
+        if self.flags & 64 != 0 {
+            self.amount[0] = 0.0;
+            self.previous[0] = 0.0;
+        }
+        self.tail_ticks = self.tail_ticks.saturating_sub(1);
+    }
+}
+
+/// EntitySquid's visual client state, allocated only for squids.
+#[derive(Clone, Debug)]
+pub struct SquidPose {
+    pub phase: f32,
+    pub previous_phase: f32,
+    pub pitch: f32,
+    pub previous_pitch: f32,
+    pub yaw: f32,
+    pub previous_yaw: f32,
+    pub water: bool,
+    pub previous_water: bool,
+    velocity: f32,
+    angular_speed: f32,
+}
+impl SquidPose {
+    fn new(id: i32) -> Self {
+        // java.util.Random(1 + entityId).nextFloat(), EntitySquid.<init>.
+        let seed = ((i64::from(id.wrapping_add(1)) as u64) ^ 0x5deece66d) & ((1 << 48) - 1);
+        let bits = seed.wrapping_mul(0x5deece66d).wrapping_add(11) & ((1 << 48) - 1);
+        let random = (bits >> 24) as f32 / (1u32 << 24) as f32;
+        Self {
+            phase: 0.0,
+            previous_phase: 0.0,
+            pitch: 0.0,
+            previous_pitch: 0.0,
+            yaw: 0.0,
+            previous_yaw: 0.0,
+            water: false,
+            previous_water: false,
+            velocity: 1.0 / (random + 1.0) * 0.2,
+            angular_speed: 0.0,
+        }
+    }
+    /// Client-only half of EntitySquid.onLivingUpdate; never changes physics.
+    fn tick(&mut self, water: bool, motion: [f64; 3]) {
+        self.previous_phase = self.phase;
+        self.previous_pitch = self.pitch;
+        self.previous_yaw = self.yaw;
+        self.previous_water = self.water;
+        self.water = water;
+        self.phase = (self.phase + self.velocity).min(std::f32::consts::TAU);
+        if water {
+            if self.phase < std::f32::consts::PI {
+                if self.phase / std::f32::consts::PI > 0.75 {
+                    self.angular_speed = 1.0;
+                } else {
+                    self.angular_speed *= 0.8;
+                }
+            } else {
+                self.angular_speed *= 0.99;
+            }
+            self.yaw = (f64::from(self.yaw)
+                + std::f64::consts::PI * f64::from(self.angular_speed) * 1.5)
+                as f32;
+            let horizontal = (motion[0] * motion[0] + motion[2] * motion[2]).sqrt() as f32;
+            self.pitch += (-(f64::from(horizontal).atan2(motion[1]) as f32) * 180.0
+                / std::f32::consts::PI
+                - self.pitch)
+                * 0.1;
+        } else {
+            self.pitch = (f64::from(self.pitch) + f64::from(-90.0 - self.pitch) * 0.02) as f32;
+        }
+    }
 }
 
 fn solid(world: &crate::World, at: [f64; 3]) -> bool {
@@ -185,16 +336,36 @@ impl Entity {
             Kind::Player { .. } => 1.8,
             _ => 1.8,
         };
-        let height = if self.child { height / 2.0 } else { height };
+        let height = if self.child && self.kind != Kind::Object(78) {
+            height / 2.0
+        } else {
+            height
+        };
         height + 0.5
+    }
+
+    /// Change a profile only when its allocation changes; render snapshots share
+    /// the optional state and must not copy it on every inventory/world frame.
+    pub fn set_profile(
+        &mut self,
+        profile: Option<std::sync::Arc<horizon_protocol_47::player_list::Profile>>,
+    ) {
+        let same = match (self.profile.as_ref(), profile.as_ref()) {
+            (Some(a), Some(b)) => std::sync::Arc::ptr_eq(a, b),
+            (None, None) => true,
+            _ => false,
+        };
+        if !same {
+            self.profile = profile;
+        }
     }
 
     fn new(kind: Kind, uuid: u128, server: [i32; 3], yaw: f32, pitch: f32) -> Self {
         let position = server.map(|value| f64::from(value) / 32.0);
-        Self {
+        let mut entity = Self {
             kind,
             uuid,
-            profile: None,
+            state: None,
             skin_parts: 0x7f,
             server,
             target: position,
@@ -234,7 +405,11 @@ impl Entity {
             critical: false,
             stuck: false,
             data: 0,
+        };
+        if kind == Kind::Mob(100) {
+            entity.horse = Some(Box::new(HorsePose::default()));
         }
+        entity
     }
 
     /// Server-sized collision dimensions shared by selection and overlays.
@@ -279,7 +454,7 @@ impl Entity {
             Kind::Object(78) => (0.5, 1.975),
             _ => return None,
         };
-        Some(if self.child {
+        Some(if self.child && self.kind != Kind::Object(78) {
             (width * 0.5, height * 0.5)
         } else {
             (width, height)
@@ -316,11 +491,48 @@ impl Entity {
                 (16, Meta::Byte(value)) if matches!(self.kind, Kind::Mob(55 | 62 | 91 | 95)) => {
                     self.variant = *value as u8
                 }
+                (16, Meta::Int(flags)) if self.kind == Kind::Mob(100) => {
+                    if let Some(h) = &mut self.horse {
+                        h.flags = *flags;
+                    }
+                }
+                (19, Meta::Byte(kind)) if self.kind == Kind::Mob(100) => {
+                    if let Some(h) = &mut self.horse {
+                        h.kind = *kind as u8;
+                    }
+                }
+                (20, Meta::Int(variant)) if self.kind == Kind::Mob(100) => {
+                    if let Some(h) = &mut self.horse {
+                        h.variant = *variant;
+                    }
+                }
+                (22, Meta::Int(armor)) if self.kind == Kind::Mob(100) => {
+                    if let Some(h) = &mut self.horse {
+                        h.armor = *armor;
+                    }
+                }
+                (16, Meta::Byte(flags)) if self.kind == Kind::Mob(98) => {
+                    self.tame_flags = *flags as u8
+                }
+                (18, Meta::Byte(variant)) if self.kind == Kind::Mob(98) => {
+                    self.variant = *variant as u8
+                }
+                (18, Meta::Byte(variant)) if self.kind == Kind::Mob(101) => {
+                    self.variant = *variant as u8
+                }
                 (10, Meta::Byte(parts)) if matches!(self.kind, Kind::Player { .. }) => {
                     self.skin_parts = *parts as u8
                 }
                 (10, Meta::Byte(flags)) if self.kind == Kind::Object(78) => {
-                    self.stand_flags = *flags as u8
+                    self.stand_flags = *flags as u8;
+                    self.child = self.stand_flags & 1 != 0;
+                }
+                (11..=16, Meta::Rotation(angles)) if self.kind == Kind::Object(78) => {
+                    let pose = self
+                        .stand_pose
+                        .get_or_insert_with(|| std::sync::Arc::new(STAND_POSE));
+                    std::sync::Arc::make_mut(pose)[usize::from(*index - 11)] =
+                        angles.map(|v| if v.is_finite() { v % 360.0 } else { 0.0 });
                 }
                 (10, Meta::Item(item)) if self.kind == Kind::Object(2) => {
                     self.item = item.clone();
@@ -377,6 +589,15 @@ impl Entity {
 
     fn tick(&mut self) {
         self.hurt_time = self.hurt_time.saturating_sub(1);
+        if self.kind == Kind::Mob(101) && self.rabbit_jump.is_some() {
+            let next = self.rabbit_jump.unwrap() + 1;
+            self.rabbit_jump = (next <= 10).then_some(next);
+        }
+        if self.kind == Kind::Mob(99) && (self.golem_attack > 0 || self.golem_flower > 0) {
+            let state = &mut **self;
+            state.golem_attack = state.golem_attack.saturating_sub(1);
+            state.golem_flower = state.golem_flower.saturating_sub(1);
+        }
         if self.living() && self.health <= 0.0 {
             self.death_time = self.death_time.saturating_add(1);
         }
@@ -408,7 +629,16 @@ impl Entity {
                 self.swing = None;
             }
         }
+        if self.kind == Kind::Mob(100)
+            && let Some(horse) = &mut self.horse
+        {
+            horse.tick();
+        }
         if !self.living() {
+            if self.kind == Kind::Object(78) {
+                self.body_yaw = self.yaw;
+                self.head_yaw = self.yaw;
+            }
             return;
         }
         // EntityLivingBase.onUpdate body yaw and limb swing.
@@ -490,6 +720,23 @@ impl Entities {
         for entity in self.map.values_mut() {
             entity.tick();
             entity.simulate(world);
+            if entity.kind == Kind::Mob(94) {
+                let [x, y, z] = entity.position.map(|v| v.floor() as i32);
+                let motion = entity.motion;
+                let water = world
+                    .block(x, y, z)
+                    .is_some_and(|b| matches!(b.block_id(), 8 | 9));
+                if let Some(squid) = &mut entity.squid {
+                    squid.tick(water, motion);
+                }
+                if water {
+                    entity.body_yaw += (-(motion[0].atan2(motion[2]) as f32) * 180.0
+                        / std::f32::consts::PI
+                        - entity.body_yaw)
+                        * 0.1;
+                    entity.yaw = entity.body_yaw;
+                }
+            }
             if let Some((_, ticks)) = &mut entity.collector {
                 *ticks += 1;
             }
@@ -512,7 +759,7 @@ impl Entities {
     /// S12 for another entity: objects take it as their motion.
     pub fn set_velocity(&mut self, id: i32, velocity: [i16; 3]) {
         if let Some(entity) = self.map.get_mut(&id)
-            && !entity.living()
+            && (!entity.living() || entity.kind == Kind::Mob(94))
         {
             entity.motion = velocity.map(|v| f64::from(v) / 8000.0);
             entity.stuck = false;
@@ -526,7 +773,7 @@ impl Entities {
                 Update::Add { uuid, profile, .. } => {
                     let profile = std::sync::Arc::new(profile);
                     for entity in self.map.values_mut().filter(|entity| entity.uuid == uuid) {
-                        entity.profile = Some(profile.clone());
+                        entity.set_profile(Some(profile.clone()));
                     }
                     self.profiles.insert(uuid, profile);
                 }
@@ -558,7 +805,7 @@ impl Entities {
                     angle(yaw),
                     angle(pitch),
                 );
-                entity.profile = self.profiles.get(&uuid).cloned();
+                entity.set_profile(self.profiles.get(&uuid).cloned());
                 entity.metadata(&metadata);
                 self.map.insert(id, entity);
             }
@@ -573,6 +820,9 @@ impl Entities {
             } => {
                 let mut entity =
                     Entity::new(Kind::Mob(kind), 0, position, angle(yaw), angle(pitch));
+                if kind == 94 {
+                    entity.squid = Some(Box::new(SquidPose::new(id)));
+                }
                 entity.head_yaw = angle(head_yaw);
                 entity.metadata(&metadata);
                 self.map.insert(id, entity);
@@ -602,7 +852,15 @@ impl Entities {
                 for id in ids {
                     // A pickup in flight stays for its three ticks.
                     if self.map.get(&id).is_some_and(|e| e.collector.is_none()) {
-                        self.map.remove(&id);
+                        let vehicle = self.map.remove(&id).and_then(|e| e.vehicle);
+                        if let Some(vehicle) = vehicle {
+                            let ridden = self.map.values().any(|e| e.vehicle == Some(vehicle));
+                            if let Some(horse) =
+                                self.map.get_mut(&vehicle).and_then(|e| e.horse.as_mut())
+                            {
+                                horse.ridden = ridden;
+                            }
+                        }
                     }
                 }
             }
@@ -638,6 +896,23 @@ impl Entities {
                     entity.move_to(Some(angle(yaw)), Some(angle(pitch)));
                 }
             }
+            EntityPacket::Attach { id, vehicle, leash } => {
+                if !leash && let Some(rider) = self.map.get_mut(&id) {
+                    let previous = rider.vehicle;
+                    rider.vehicle = (vehicle >= 0).then_some(vehicle);
+                    for vehicle in previous
+                        .into_iter()
+                        .chain((vehicle >= 0).then_some(vehicle))
+                    {
+                        let ridden = self.map.values().any(|e| e.vehicle == Some(vehicle));
+                        if let Some(horse) =
+                            self.map.get_mut(&vehicle).and_then(|e| e.horse.as_mut())
+                        {
+                            horse.ridden = ridden;
+                        }
+                    }
+                }
+            }
             EntityPacket::HeadLook { id, yaw } => {
                 if let Some(entity) = self.map.get_mut(&id) {
                     entity.head_yaw = angle(yaw);
@@ -654,7 +929,24 @@ impl Entities {
                         .ok()
                         .and_then(|slot| entity.equipment.get_mut(slot))
                 {
+                    let owner = item
+                        .as_ref()
+                        .filter(|i| i.id == 397 && i.damage == 3)
+                        .and_then(|i| i.nbt.as_ref())
+                        .and_then(|tag| tag.get("SkullOwner"))
+                        .and_then(crate::block_entities::Owner::from_nbt)
+                        .map(std::sync::Arc::new);
                     *target = item;
+                    let index = match slot {
+                        0 => Some(0),
+                        4 => Some(1),
+                        _ => None,
+                    };
+                    if let Some(index) = index
+                        && (owner.is_some() || entity.equipment_heads[index].is_some())
+                    {
+                        entity.equipment_heads[index] = owner;
+                    }
                 }
             }
             EntityPacket::Status { id, status: 2 } => {
@@ -673,7 +965,21 @@ impl Entities {
                     entity.dead_player = matches!(entity.kind, Kind::Player { .. });
                 }
             }
-            EntityPacket::Status { .. } => {}
+            EntityPacket::Status { id, status } => {
+                if let Some(entity) = self.map.get_mut(&id) {
+                    match (entity.kind, status) {
+                        (Kind::Mob(99), 4) => entity.golem_attack = 10,
+                        (Kind::Mob(99), 11) => entity.golem_flower = 400,
+                        (Kind::Mob(101), 1) => entity.rabbit_jump = Some(0),
+                        (Kind::Mob(94), 19) => {
+                            if let Some(squid) = &mut entity.squid {
+                                squid.phase = 0.0;
+                            }
+                        }
+                        _ => {}
+                    }
+                }
+            }
             EntityPacket::Animation { id, animation } => {
                 if animation == 0
                     && let Some(entity) = self.map.get_mut(&id)
@@ -704,6 +1010,103 @@ mod tests {
     /// EntityLivingBase.onDeathUpdate on the client: a living entity at zero
     /// health stays (and stays targetable) for twenty ticks, then setDead
     /// removes it; EntityPlayer.onDeath (status 3) shrinks a player to 0.2.
+    #[test]
+    fn model_state_keeps_the_original_inline_layout_and_idle_snapshots_shared() {
+        #[cfg(all(target_arch = "aarch64", target_pointer_width = "64"))]
+        assert_eq!(
+            std::mem::size_of::<Entity>(),
+            496,
+            "Renderer contains Entity inline"
+        );
+        let mut player = Entity::new(Kind::Player { slim: false }, 0, [0; 3], 0.0, 0.0);
+        for _ in 0..20 {
+            player.tick();
+        }
+        assert!(
+            player.state.is_none(),
+            "ordinary players do not allocate model state"
+        );
+        let profile = std::sync::Arc::new(horizon_protocol_47::player_list::Profile {
+            name: "NativeModels".into(),
+            properties: vec![],
+        });
+        player.set_profile(Some(profile.clone()));
+        let snapshot = player.clone();
+        for _ in 0..20 {
+            player.tick();
+            player.set_profile(Some(profile.clone()));
+        }
+        assert!(std::sync::Arc::ptr_eq(
+            player.state.as_ref().unwrap(),
+            snapshot.state.as_ref().unwrap()
+        ));
+    }
+
+    #[test]
+    fn stand_pose_and_golem_rabbit_states_follow_legacy_packets() {
+        let mut stand = Entity::new(Kind::Object(78), 0, [0; 3], 0.0, 0.0);
+        stand.metadata(&[
+            (10, Meta::Byte(13)),
+            (11, Meta::Rotation([370.0, f32::NAN, -370.0])),
+        ]);
+        assert!(stand.child);
+        assert_eq!(stand.stand_flags, 13);
+        assert_eq!(stand.dimensions(), Some((0.5, 1.975)));
+        assert_eq!(stand.label_height(), 1.4875);
+        let snapshot = stand.clone();
+        stand.metadata(&[(12, Meta::Rotation([20.0, 30.0, 40.0]))]);
+        assert_eq!(snapshot.stand_pose.as_ref().unwrap()[0], [10.0, 0.0, -10.0]);
+        assert_eq!(snapshot.stand_pose.as_ref().unwrap()[1], [0.0; 3]);
+        assert_eq!(stand.stand_pose.as_ref().unwrap()[1], [20.0, 30.0, 40.0]);
+        let mut entities = Entities::default();
+        entities
+            .map
+            .insert(1, Entity::new(Kind::Mob(99), 0, [0; 3], 0.0, 0.0));
+        entities
+            .map
+            .insert(2, Entity::new(Kind::Mob(101), 0, [0; 3], 0.0, 0.0));
+        entities.apply(EntityPacket::Status { id: 1, status: 4 });
+        entities.apply(EntityPacket::Status { id: 1, status: 11 });
+        entities.apply(EntityPacket::Status { id: 2, status: 1 });
+        entities.tick(&crate::World::default());
+        assert_eq!(entities.get(1).unwrap().golem_attack, 9);
+        assert_eq!(entities.get(1).unwrap().golem_flower, 399);
+        assert_eq!(entities.get(2).unwrap().rabbit_jump, Some(1));
+        for _ in 0..10 {
+            entities.tick(&crate::World::default());
+        }
+        assert_eq!(entities.get(2).unwrap().rabbit_jump, None);
+    }
+
+    #[test]
+    fn horse_rider_and_leash_are_distinct_and_detach_clears_reins() {
+        let mut entities = Entities::default();
+        entities
+            .map
+            .insert(1, Entity::new(Kind::Mob(100), 0, [0; 3], 0.0, 0.0));
+        entities
+            .map
+            .insert(2, Entity::new(Kind::Mob(54), 0, [0; 3], 0.0, 0.0));
+        entities.apply(EntityPacket::Attach {
+            id: 2,
+            vehicle: 1,
+            leash: true,
+        });
+        assert!(!entities.get(1).unwrap().horse.as_ref().unwrap().ridden);
+        entities.apply(EntityPacket::Attach {
+            id: 2,
+            vehicle: 1,
+            leash: false,
+        });
+        assert!(entities.get(1).unwrap().horse.as_ref().unwrap().ridden);
+        entities.apply(EntityPacket::Attach {
+            id: 2,
+            vehicle: -1,
+            leash: false,
+        });
+        assert!(!entities.get(1).unwrap().horse.as_ref().unwrap().ridden);
+    }
+
     #[test]
     fn dying_entities_linger_twenty_ticks_and_dead_players_shrink() {
         let world = crate::World::default();

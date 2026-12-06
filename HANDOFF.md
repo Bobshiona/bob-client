@@ -5460,3 +5460,68 @@ card and caption (sung fill, instrumental dots, next line), Lens and Bubbles
 still drawing. Quiet A/B vs b912d3d895, three pairs, Bobtrench paused and
 resumed: lobby p50 -0.17%, CPU p99 -13.15%; flyover p50 -5.41%, CPU p99
 -5.72%; BENCH_REGRESSION=0.
+
+## 165 — Vanilla mob models and equipped armor stands
+
+Base a131e24b31 (164). Replaces placeholder cuboids for armor stands (object
+78), zombie pigmen (57), witches (66), iron golems (99), blazes (61),
+mooshrooms (96), snow golems (97), squids (94), ocelots/cats (98), horses
+(100) and rabbits (101). Textures are read from the owned runtime; 38
+entity layers are appended, preserving all existing texture indices.
+
+References: owned 1.8.9 javap for ModelArmorStand (bat),
+ModelArmorStandArmor (bas), ModelZombie (bcn), ModelWitch (bck),
+ModelIronGolem (bch), ModelBlaze (baw), ModelCow (bbb), ModelSnowMan (bcd),
+ModelSquid (bcf), ModelOcelot (bbp), ModelHorse (bbh) and ModelRabbit (bbu).
+Constructor boxes/UVs/pivots/children and the setRotationAngles /
+setLivingAnimations methods govern the port. LayerCustomHead, LayerHeldItem,
+LayerMooshroomMushroom, LayerSnowmanHead and LayerIronGolemFlower govern
+attachments; RenderHorse / RenderIronGolem / RenderSquid govern root poses.
+Original reflection tooling in tools/test_189_mob_models.py compiles only in
+an external temporary directory. Its independent constructor comparison
+against ten owned model classes passes; no game files or decompiled source
+are committed.
+
+Armor stands honor the six rotation watchers, Small, ShowArms, NoBasePlate
+and Marker. Invisible bodies still draw equipment. Small held items use
+LayerHeldItem's separate child transform; small stands retain the vanilla
+full-size collision box. Armor, block helmets and skull helmets use their
+proper bones. SkullOwner profiles are decoded on equipment packets and
+requested through the existing skin loader, with Steve fallback. Pigmen
+and the existing humanoid renderer now draw their held equipment. Golem
+attack/flower and rabbit jump status timers, cat variants/poses, horse
+coat/marking/armor/saddle/chest/reins and eating/rearing/mouth poses, squid
+phase and orientation, and mooshroom/snow-golem attachments are included.
+S1B attach/detach is decoded for horse rein visibility (leashes are distinct).
+This does not add vehicle controls or any outgoing packet.
+
+Layout safeguard: the renderer stores its own Entity inline. An initial
+implementation enlarged App; it was replaced before benchmarking. Optional
+model state now shares the existing profile pointer's heap allocation slot.
+Entity remains 496 bytes; the a131 baseline and candidate both measure App
+10,576 and Settings 704 bytes. Ordinary player ticks and repeated profile
+assignments retain shared state; per-frame own-body geometry uses the profile
+already supplied separately to the renderer. No App/Renderer/Launcher fields
+were added. A regression test pins the inline size and idle sharing.
+
+Checks: full workshop gate PASS, including strict and alloc-count Clippy,
+reference (337 client tests + 2 CLI), constructor oracle, and Watchdog 234
+packets / two windows; review observer matches all five own attack packets.
+Seven final native capture groups at 960x600 were inspected (round5-models),
+including invisible/small/equipped stands, NPCs, all requested species and
+horse variants. Earlier capture fixtures accidentally disabled animals;
+those incomplete captures are retained separately, not used as final evidence.
+
+Quiet A/B vs b912d3d895, QUIET_ALL=1, three alternating pairs per run,
+Bobtrench and children paused/resumed, limits unchanged. First run medians:
+lobby p50 -3.55%, CPU p99 +0.32%; flyover p50 +0.12%, CPU p99 -9.31%.
+Unchanged-binary confirmation: lobby -14.43% / +4.85%; flyover +1.88% /
++19.86%. BENCH_REGRESSION=0 in both runs. Per-pair variance remains in both
+raw reports; these are default trace regression checks, not a stress benchmark
+of a scene filled with the new mobs.
+
+Final binary SHA-256:
+212ab8be404586abbbb6cda7aa9a14880c8f9cbe35f7ca5ad443c8fb4089d96f.
+Evidence: ~/Developer/horizon-189-validation/dec06-codex165/.
+Skull inventory/held-item rendering and Home's record flankers are the next
+separate queue items; skull helmets are included here.

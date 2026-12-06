@@ -68,6 +68,11 @@ pub enum EntityPacket {
         slot: i16,
         item: Option<Item>,
     },
+    Attach {
+        id: i32,
+        vehicle: i32,
+        leash: bool,
+    },
     Status {
         id: i32,
         status: i8,
@@ -219,6 +224,11 @@ pub fn decode(id: i32, fields: &[u8]) -> io::Result<Option<EntityPacket>> {
         0x1a => EntityPacket::Status {
             id: int(&mut input)?,
             status: byte(&mut input)?,
+        },
+        0x1b => EntityPacket::Attach {
+            id: int(&mut input)?,
+            vehicle: int(&mut input)?,
+            leash: byte(&mut input)? != 0,
         },
         0x1c => EntityPacket::Metadata {
             id: read_varint(&mut input)?,
