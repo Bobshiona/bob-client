@@ -5572,3 +5572,26 @@ custom heads. Final binary SHA-256:
 e36043f95334577feaa2c11ca607229fcf628f7a066505c6fb09693630bb9ce0.
 Evidence: ~/Developer/horizon-189-validation/dec06-codex166/.
 Home's random record flankers remain the final separate queue item.
+
+## 167 — Home focused on Play
+
+Base db6c857ebc (166). Removed the unrelated Keystrokes and Potions decorative
+flankers from Home, using the owner's approved drop option. The authored Play
+hero keeps its exact corners and two-pixel hover lift; header, catalogue rows,
+server/Play targets and subtle background remain unchanged. Existing sleeve
+PNGs and Image API remain available, with a narrow dead-code allowance on the
+unused variant. No new art, fonts, assets, settings or struct fields.
+
+Checks: full workshop gate PASS (fmt, strict and alloc-count Clippy,
+layers/tree, trace/Python tests, reference, owned model constructor oracle,
+release, Watchdog 234 packets / two windows, privacy). Native Home captures
+at 960x600 and 1671x941 were inspected; both show a single Play sleeve with
+working layout and readable catalogue navigation.
+
+Quiet A/B vs b912d3d895, QUIET_ALL=1, three alternating pairs, unchanged
+limits: lobby frame p50 +0.11%, CPU p99 +2.71%; flyover p50 -0.21%, CPU
+p99 +1.06%. BENCH_REGRESSION=0. Bobtrench and children paused/resumed.
+Final binary SHA-256:
+97981ccc1ef6e5f5dd8616d4fe82bf8d2e1f668a741b0a01bc9e1c80ee8b2a04.
+Evidence: ~/Developer/horizon-189-validation/dec06-codex167/.
+The three-item queue (mob models, skull items, Home flankers) is complete.

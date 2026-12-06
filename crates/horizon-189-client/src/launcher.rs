@@ -983,7 +983,7 @@ impl Launcher {
         }
     }
 
-    /// The record-library home: authored sleeves, quiet editorial navigation,
+    /// The record-library home: one hero sleeve, quiet editorial navigation,
     /// and a single paper Play ticket. Values and click targets remain live.
     fn home_poster(
         &self,
@@ -1035,38 +1035,19 @@ impl Launcher {
         let [rx, ry] = p([50.0, 97.0]);
         let [rr, _] = p([1621.0, 97.0]);
         canvas.rect(rx, ry, rr, ry + k, 0x99F2_E3C0);
-        // Real isolated covers, not a screenshot of a library or blank squares.
-        for (image, corners) in [
-            (
-                Image::LaunchSleeve(0),
-                [[94.0, 292.0], [337.0, 263.0], [300.0, 837.0], [31.0, 808.0]],
-            ),
-            (
-                Image::LaunchSleeve(1),
-                [
-                    [824.0, 280.0],
-                    [1043.0, 323.0],
-                    [1082.0, 806.0],
-                    [858.0, 827.0],
-                ],
-            ),
-            (
-                Image::Hero,
-                [
-                    [307.0, 193.0],
-                    [848.0, 224.0],
-                    [882.0, 848.0],
-                    [286.0, 863.0],
-                ],
-            ),
-        ] {
-            let lift = if image == Image::Hero && over(home.hero) {
-                2.0
-            } else {
-                0.0
-            };
-            canvas.art_corners(image, corners.map(|[x, y]| p([x, y - lift])), 1.0);
-        }
+        // One hero sleeve anchors Play; the catalogue rows carry navigation.
+        let lift = if over(home.hero) { 2.0 } else { 0.0 };
+        canvas.art_corners(
+            Image::Hero,
+            [
+                [307.0, 193.0],
+                [848.0, 224.0],
+                [882.0, 848.0],
+                [286.0, 863.0],
+            ]
+            .map(|[x, y]| p([x, y - lift])),
+            1.0,
+        );
         text(
             canvas,
             "MINECRAFT JAVA",

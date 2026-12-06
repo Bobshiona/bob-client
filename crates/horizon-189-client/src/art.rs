@@ -262,7 +262,11 @@ pub enum Image {
     Hero,
     /// Authored Play ticket, including its fixed printed lettering.
     PlayTicket,
-    /// Neighboring sleeves on the record-library launcher.
+    /// Existing launcher sleeve artwork, retained for asset-kit access.
+    #[allow(
+        dead_code,
+        reason = "Keep access to the existing sleeve assets after removing Home flankers"
+    )]
     LaunchSleeve(u8),
     Control(Control),
     Mode(Mode),
