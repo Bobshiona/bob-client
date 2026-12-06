@@ -3,7 +3,7 @@
 Newest first. The launcher's News page shows this file; write for players.
 
 ## Your client, on record
-- Browse 53 illustrated mod records. Search, switch categories and open a sleeve to change its settings.
+- Browse 47 illustrated mod records. Search, switch categories and open a sleeve to change its settings.
 - Servers, News, Mods and Settings now share the record-library launcher, with readable catalogue rows and paper controls.
 - Choose Ink, Paper or Clear HUD materials. Each module keeps its own position, scale and appearance.
 

@@ -69,6 +69,8 @@ pub struct Options {
     pub smoke_gamma: Option<f32>,
     /// Validation only: Mipmap Levels, 0 to 4.
     pub smoke_mipmaps: Option<u8>,
+    /// Validation only: frame limit, 0 VSync / 4294967295 Unlimited.
+    pub smoke_fps_limit: Option<u32>,
     /// Create or refresh the app in Applications from this program.
     pub install: bool,
     /// Validation only: show the launcher (signed out, no updates).
@@ -192,6 +194,7 @@ pub const HELP: &str = "Horizon 1.8.9\n\
     --smoke-stats                 With --smoke-frames, open Statistics and request them\n\
     --smoke-pitch DEGREES         With --smoke-frames, look down (or up, negative) once in the world\n\
     --smoke-gamma 0..1            With --smoke-frames, set Brightness (0 Moody, 1 Bright)\n\
+    --smoke-fps-limit N          With --smoke-frames, set Max Framerate (0 VSync, 4294967295 Unlimited)\n\
     --smoke-mipmaps 0..4          With --smoke-frames, set Mipmap Levels\n\
     --pvp-hud                     Show passive FPS and left/right CPS\n\
     --fast-graphics               Graphics: Fast (opaque leaves) for this run\n\
@@ -496,6 +499,7 @@ impl Options {
                     }
                     options.smoke_pitch = Some(pitch);
                 }
+                "--smoke-fps-limit" => options.smoke_fps_limit = Some(value()?.parse()?),
                 "--smoke-gamma" => {
                     let gamma: f32 = value()?.parse()?;
                     if !(0.0..=1.0).contains(&gamma) {
@@ -579,6 +583,7 @@ impl Options {
             || options.smoke_pitch.is_some()
             || options.smoke_gamma.is_some()
             || options.smoke_mipmaps.is_some()
+            || options.smoke_fps_limit.is_some()
             || options.smoke_launcher
             || options.smoke_connection.is_some()
             || options.smoke_bridge

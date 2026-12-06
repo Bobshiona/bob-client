@@ -918,11 +918,7 @@ pub(super) fn draw(menu: &Menu, canvas: &mut Canvas<'_>, settings: &Settings, mo
             fade(CREAM, e * o),
         );
     }
-    let page = format!(
-        "{:02} / {:02}",
-        (menu.focus + 1).min(s.count.max(1)),
-        s.count
-    );
+    let page = format!("{:02} / {:02}", (menu.focus + 1).min(s.count), s.count);
     let size = m.mono(20.0);
     let pw = spaced_width(canvas, &page, size, Weight::Mono, m.s(1.0));
     spaced(
@@ -1822,10 +1818,10 @@ mod tests {
         let settings = Settings::default();
         let mut menu = Menu::default();
         let all = posters(&menu, &settings);
-        assert_eq!(all.len(), 53);
+        assert_eq!(all.len(), 47);
         assert!(all.iter().all(|e| finished(*e).is_some()));
         let ids: std::collections::HashSet<_> = all.iter().map(|e| e.id()).collect();
-        assert_eq!(ids.len(), 53);
+        assert_eq!(ids.len(), 47);
         menu.category = Category::Hud;
         let hud = posters(&menu, &settings);
         assert_eq!(hud.len(), 24);
@@ -1840,6 +1836,64 @@ mod tests {
                 Entry::Zoom
             ]
         );
+    }
+
+    #[test]
+    fn vanilla_settings_never_return_through_tabs_search_or_old_favorites() {
+        let mut settings = Settings::default();
+        let removed = [
+            Entry::Brightness,
+            Entry::Mipmaps,
+            Entry::Clouds,
+            Entry::Particles,
+            Entry::FpsLimit,
+            Entry::MaxFps,
+        ];
+        settings.favorite_mods = removed.iter().map(|e| e.id().to_owned()).collect();
+        let mut menu = Menu::default();
+        let all = posters(&menu, &settings);
+        assert_eq!(all.len(), 47);
+        menu.category = Category::Hud;
+        let hud = posters(&menu, &settings);
+        menu.category = Category::Gameplay;
+        let gameplay = posters(&menu, &settings);
+        assert_eq!((hud.len(), gameplay.len()), (24, 23));
+        assert!(hud.iter().all(|e| !gameplay.contains(e)));
+        assert!(all.iter().all(|e| hud.contains(e) || gameplay.contains(e)));
+        for kept in [
+            Entry::RawInput,
+            Entry::KeepChunks,
+            Entry::DynamicFov,
+            Entry::Fullbright,
+            Entry::ScoreboardNumbers,
+        ] {
+            assert!(gameplay.contains(&kept));
+        }
+        for category in Category::ALL.into_iter().chain([Category::Gameplay]) {
+            menu.category = category;
+            for query in [
+                "",
+                "brightness",
+                "mipmap",
+                "clouds",
+                "particles",
+                "frame",
+                "max fps",
+            ] {
+                menu.query = query.to_owned();
+                assert!(
+                    posters(&menu, &settings)
+                        .iter()
+                        .all(|e| !removed.contains(e))
+                );
+            }
+        }
+        // The reference order applies with no user favorites.
+        settings.favorite_mods.clear();
+        // Index 04 still selects the original ARMOR artwork in the HUD crate.
+        menu.category = Category::Hud;
+        menu.query.clear();
+        assert_eq!(posters(&menu, &settings)[3], Entry::Hud(HudKind::Armor));
     }
 
     #[test]

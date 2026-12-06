@@ -29,6 +29,8 @@ pub enum Entry {
     ScoreboardNumbers,
     Crosshair,
     BlockOutline,
+    // Legacy identity retained; vanilla Video Settings owns this control.
+    #[allow(dead_code)]
     FpsLimit,
     MetalHud,
     TimeChanger,
@@ -61,6 +63,8 @@ pub enum Entry {
     SongNote,
     LyricsRomanize,
     LyricsLobbies,
+    // Preserve Entry layout/asset IDs while its control lives under Esc.
+    #[allow(dead_code)]
     MaxFps,
     Mode(GameMode),
 }
@@ -69,6 +73,7 @@ pub enum Entry {
 pub const FPS_LIMITS: [u32; 7] = [0, 60, 120, 144, 240, 360, u32::MAX];
 
 fn entries() -> Vec<Entry> {
+    // Vanilla video options and Max FPS live under Esc, never in this catalogue.
     // Bridge Trainer's card follows its mode, so it has no switch of its own.
     // The HUD mods in the mockup's order around Armor (04 of the HUD tab):
     // CPS, FPS, Keystrokes, Armor, Potions, then the rest.
@@ -93,15 +98,9 @@ fn entries() -> Vec<Entry> {
         Entry::Fullbright,
         Entry::KeepChunks,
         Entry::DynamicFov,
-        Entry::Particles,
-        Entry::Brightness,
-        Entry::Mipmaps,
-        Entry::Clouds,
         Entry::ScoreboardNumbers,
         Entry::Crosshair,
         Entry::BlockOutline,
-        Entry::FpsLimit,
-        Entry::MaxFps,
         Entry::MetalHud,
         Entry::TimeChanger,
         Entry::ClearWeather,

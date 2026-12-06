@@ -1543,7 +1543,7 @@ impl Launcher {
                 if mods {
                     l.text(
                         c,
-                        "All 53 records · Right Shift in game",
+                        "Full catalogue · Right Shift in game",
                         493.0,
                         805.0,
                         19.0,

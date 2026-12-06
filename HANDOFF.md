@@ -5152,3 +5152,38 @@ covers 156, which had no A/B of its own.
 156 review: captures inspected (small-window editor toolbar clears Armor, Coordinates, Direction,
 Items, Resources, Held Item and FPS; launcher pages and menu entrance consistent). Follow-up: at
 960x600 the default Lyrics card position overlaps the top of the Items/Resources columns.
+
+## 158 — Vanilla video settings leave Right Shift; Max FPS moves to Esc (local; no push)
+
+Base bad3475119 / HANDOFF 157. The shared catalogue omits Brightness, Mipmaps,
+Clouds, Particles, FpsLimit and MaxFps, so All/HUD/Gameplay, every other category,
+search and old favorites cannot expose them. Raw Input, Keep Chunks, Dynamic
+FOV, Fullbright and Scoreboard Numbers remain. Counts: All 47, HUD 24,
+Gameplay 23. Finished art still resolves by stable mod ID; original poster
+files and Entry identities are retained. Empty search counters show 00 / 00;
+launcher copy no longer advertises 53 active records.
+
+Esc > Video Settings adds Max FPS immediately after Max Framerate, with the
+vanilla button widget and translated ON/OFF. It writes the existing
+video.max_fps key, enabled only with toggles.fps_limit == u32::MAX. Disabled
+clicks neither change nor save it; numeric caps/VSync retain its saved value.
+The extra row participates in native scrolling, with Window Size still
+reachable. The legacy fallback layout fits the longer list in short windows.
+A smoke-only --smoke-fps-limit N override supports deterministic state captures
+without changing ordinary settings or adding fields to App.
+
+settings.rs is unchanged, including every key/default/parser/serializer. Tests
+round-trip all six affected settings and verify toggle gating and disabled
+input. Protected lyrics.rs, lyrics/kinetic.rs, now_playing/covers.rs and the
+whole models.rs are byte-identical. App/Launcher/Menu/Pause field declarations
+are unchanged; Launcher’s entrance timestamp and 157’s boxes remain intact.
+
+Checks: fmt, strict all-target Clippy, 305 unit + 2 login CLI tests (13 existing
+owned-reference fixtures ignored), release, layers, public tree and whitespace.
+Nine native captures inspected: All/HUD/Gameplay, Gameplay’s last record, Max
+FPS On/Off under Unlimited, disabled under VSync/60 fps, and bottom Video
+Settings scrolling. Evidence and exact binary:
+~/Developer/horizon-189-validation/dec05-codex158/
+(AUDIT.md, validation.json, protected-files.json, client-158). Every build/test/
+capture checked pgrep -f bob-bench-ab.sh. No A/B, Bobtrench signals or push;
+owner retains the gate.

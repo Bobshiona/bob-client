@@ -192,6 +192,8 @@ enum Target {
     Particles,
     /// Max Framerate (this client's frame cap steps).
     FpsLimit,
+    /// Bob's two frames in flight, only available with Unlimited framerate.
+    MaxFps,
     /// Entity Shadows: ON / OFF.
     EntityShadows,
     /// Statistics on the game menu.
@@ -237,12 +239,13 @@ const SEARCHING: [&str; 7] = [
 
 /// `GuiVideoSettings`' options this client has, in its order.
 // GuiVideoSettings (ayb), verified against the owned 1.8.9 jar. Native
-// extensions follow its sixteen options instead of displacing them.
-const VIDEO_ROWS: [Target; 18] = [
+// extensions follow its options, except Max FPS directly follows its frame cap.
+const VIDEO_ROWS: [Target; 19] = [
     Target::Graphics,
     Target::Slider(Slider::Distance),
     Target::Inert("options.ao"),
     Target::FpsLimit,
+    Target::MaxFps,
     Target::Inert("options.anaglyph"),
     Target::Bobbing,
     Target::GuiScale,
@@ -258,6 +261,12 @@ const VIDEO_ROWS: [Target; 18] = [
     Target::Slider(Slider::Scale),
     Target::WindowSize,
 ];
+
+/// Disabled native extensions use the same rule for painting and input.
+fn target_enabled(target: Target, settings: &Settings) -> bool {
+    !matches!(target, Target::Inert(_))
+        && (target != Target::MaxFps || settings.toggles.fps_limit == u32::MAX)
+}
 
 const BUTTON_H: f32 = 20.0;
 const ROW_H: f32 = 22.0;
@@ -440,21 +449,20 @@ fn geometry(page: Page, layout: Layout, vanilla: bool) -> Geometry {
             };
             // Rows tighten (never below the GUI-scale picker's 18) to fit short
             // windows; each control stays centred in its row. A list that still
-            // does not fit splits into two columns on a wider sheet.
+            // does not fit splits into additional columns on a wider sheet.
             let fixed = 34.0 + 8.0 + BUTTON_H + PAD;
             let room = layout.height - 4.0 - fixed;
-            let columns = if rows.len() as f32 * 18.0 > room {
-                2
-            } else {
-                1
-            };
+            let fitting = (room / 18.0).floor().max(1.0) as usize;
+            let columns = rows.len().div_ceil(fitting);
             let per_column = rows.len().div_ceil(columns);
-            let width = if columns == 2 { 560.0f32 } else { 300.0 }.min(layout.width - 8.0);
+            let width = if columns > 1 { 560.0f32 } else { 300.0 }.min(layout.width - 8.0);
             let row_h = ROW_H.min(room / per_column as f32).max(18.0);
             let inset = (ROW_H - row_h) / 2.0;
             let height = fixed + per_column as f32 * row_h;
             let sheet = centred(layout, width, height);
             let column_w = (width - PAD * (columns as f32 - 1.0)) / columns as f32;
+            let track = TRACK.min((column_w - 2.0 * PAD).max(18.0));
+            let choice = 70.0f32.min((column_w - 2.0 * PAD).max(18.0));
             let lefts: Vec<f32> = (0..columns)
                 .map(|c| sheet[0] + c as f32 * (column_w + PAD))
                 .collect();
@@ -466,17 +474,17 @@ fn geometry(page: Page, layout: Layout, vanilla: bool) -> Geometry {
                 let y = y - inset;
                 let rect = match target {
                     Target::Slider(_) | Target::Volume(_) => {
-                        [right - PAD - TRACK, y + 4.0, right - PAD, y + 18.0]
+                        [right - PAD - track, y + 4.0, right - PAD, y + 18.0]
                     }
                     Target::ChatOption(option) if chat_slider(option) => {
-                        [right - PAD - TRACK, y + 4.0, right - PAD, y + 18.0]
+                        [right - PAD - track, y + 4.0, right - PAD, y + 18.0]
                     }
                     Target::GuiScale
                     | Target::ChatOption(0)
                     | Target::VideoSettings
                     | Target::Clouds
                     | Target::Particles
-                    | Target::FpsLimit => [right - PAD - 70.0, y + 2.0, right - PAD, y + 20.0],
+                    | Target::FpsLimit => [right - PAD - choice, y + 2.0, right - PAD, y + 20.0],
                     _ => [right - PAD - 18.0, y + 5.0, right - PAD, y + 16.0],
                 };
                 targets.push((target, rect));
@@ -790,7 +798,10 @@ impl Pause {
         else {
             return Click::Nothing;
         };
-        self.pressed = !matches!(target, Target::Inert(_));
+        self.pressed = target_enabled(target, settings);
+        if !self.pressed {
+            return Click::Nothing;
+        }
         let video = &mut settings.video;
         match target {
             Target::Resume => {
@@ -843,6 +854,10 @@ impl Pause {
             }
             Target::Particles => {
                 video.particles = (video.particles + 1) % 3;
+                Click::Changed
+            }
+            Target::MaxFps => {
+                video.max_fps = !video.max_fps;
                 Click::Changed
             }
             Target::FpsLimit => {
@@ -1161,7 +1176,17 @@ impl Pause {
                             4 => chat.links_prompt,
                             _ => chat.reduced_debug,
                         };
-                        switch(canvas, rect[0], rect[1], if on { 1.0 } else { 0.0 }, e);
+                        switch(
+                            canvas,
+                            rect[0],
+                            rect[1],
+                            if on { 1.0 } else { 0.0 },
+                            if target_enabled(target, settings) {
+                                e
+                            } else {
+                                e * 0.45
+                            },
+                        );
                     }
                 }
                 Target::SkinPart(part) => {
@@ -1171,7 +1196,17 @@ impl Pause {
                     ));
                     row_label(canvas, g.label_x(rect), rect, &label, e);
                     let on = settings.skin_parts & (1 << part) != 0;
-                    switch(canvas, rect[0], rect[1], if on { 1.0 } else { 0.0 }, e);
+                    switch(
+                        canvas,
+                        rect[0],
+                        rect[1],
+                        if on { 1.0 } else { 0.0 },
+                        if target_enabled(target, settings) {
+                            e
+                        } else {
+                            e * 0.45
+                        },
+                    );
                 }
                 Target::GuiScale => {
                     row_label(
@@ -1191,6 +1226,7 @@ impl Pause {
                     button(canvas, rect, &value, hover, false, e);
                 }
                 Target::Bobbing
+                | Target::MaxFps
                 | Target::Fullscreen
                 | Target::Vsync
                 | Target::Graphics
@@ -1198,6 +1234,7 @@ impl Pause {
                 | Target::EntityShadows => {
                     let (label, on) = match target {
                         Target::Bobbing => (translate("options.viewBobbing"), video.view_bobbing),
+                        Target::MaxFps => (translate("horizon.options.maxFps"), video.max_fps),
                         Target::EntityShadows => {
                             (translate("options.entityShadows"), video.entity_shadows)
                         }
@@ -1220,7 +1257,17 @@ impl Pause {
                         _ => ("Vanilla Menu".to_owned(), settings.toggles.vanilla_menu),
                     };
                     row_label(canvas, g.label_x(rect), rect, &label, e);
-                    switch(canvas, rect[0], rect[1], if on { 1.0 } else { 0.0 }, e);
+                    switch(
+                        canvas,
+                        rect[0],
+                        rect[1],
+                        if on { 1.0 } else { 0.0 },
+                        if target_enabled(target, settings) {
+                            e
+                        } else {
+                            e * 0.45
+                        },
+                    );
                 }
                 Target::ResourcePacks => button(canvas, rect, "Packs", hover, false, e),
                 Target::VideoSettings => {
@@ -1378,6 +1425,11 @@ impl Pause {
                     translate("options.vsync"),
                     on_off(settings.toggles.fps_limit == 0)
                 ),
+                Target::MaxFps => format!(
+                    "{}: {}",
+                    translate("horizon.options.maxFps"),
+                    on_off(video.max_fps)
+                ),
                 Target::EntityShadows => format!(
                     "{}: {}",
                     translate("options.entityShadows"),
@@ -1435,7 +1487,7 @@ impl Pause {
                     on_off(settings.skin_parts & (1 << part) != 0)
                 ),
             };
-            let enabled = !matches!(target, Target::Inert(_));
+            let enabled = target_enabled(target, settings);
             button_widget(canvas, &label, size, enabled, hover && enabled);
         }
     }
@@ -1654,6 +1706,52 @@ mod tests {
     }
 
     #[test]
+    fn max_fps_requires_unlimited_and_preserves_its_saved_value() {
+        let layout = Layout::new((960, 600), 1.0, 2);
+        let mut pause = Pause::default();
+        pause.open_video_settings();
+        let mut settings = Settings::parse(
+            r#"{"video":{"max_fps":true,"gamma":0.72,"mipmaps":3,"clouds":0,"particles":2},"toggles":{"fps_limit":144}}"#,
+        );
+        let rows = &VIDEO_ROWS;
+        let cap = rows.iter().position(|t| *t == Target::FpsLimit).unwrap();
+        assert_eq!(rows[cap + 1], Target::MaxFps);
+        let button = pause
+            .geometry(layout, true)
+            .targets
+            .into_iter()
+            .find(|(t, _)| *t == Target::MaxFps)
+            .unwrap()
+            .1;
+        for limit in [0, 60, 144, 360] {
+            settings.toggles.fps_limit = limit;
+            assert!(!target_enabled(Target::MaxFps, &settings));
+            assert_eq!(
+                pause.press(layout, centre(button), &mut settings),
+                Click::Nothing
+            );
+            assert!(!pause.pressed);
+            assert!(settings.video.max_fps);
+        }
+        settings.toggles.fps_limit = u32::MAX;
+        assert!(target_enabled(Target::MaxFps, &settings));
+        assert_eq!(
+            pause.press(layout, centre(button), &mut settings),
+            Click::Changed
+        );
+        assert!(!settings.video.max_fps);
+        pause.press(layout, centre(button), &mut settings);
+        settings.toggles.fps_limit = 144;
+        let loaded = Settings::parse(&settings.to_json());
+        assert!(loaded.video.max_fps);
+        assert_eq!(loaded.toggles.fps_limit, 144);
+        assert_eq!(loaded.video.gamma, 0.72);
+        assert_eq!(loaded.video.mipmaps, 3);
+        assert_eq!(loaded.video.clouds, 0);
+        assert_eq!(loaded.video.particles, 2);
+    }
+
+    #[test]
     fn vanilla_video_scroll_reaches_window_size_and_disabled_slots_do_nothing() {
         let layout = Layout::new((640, 480), 1.0, 2);
         let mut settings = Settings::default();
@@ -1713,6 +1811,8 @@ mod tests {
         assert_eq!(pause.video_scroll, 0);
         pause.release();
         assert_eq!(settings, saved);
+        // The extra Max FPS option shifts VSync onto the next scroll row.
+        pause.scroll(layout, (0.0, 0.0), -1);
         let g = pause.geometry(layout, true);
         let vsync = g
             .targets
@@ -1991,7 +2091,7 @@ mod tests {
             slot(Target::Slider(Slider::Distance)),
             [245.0, 36.0, 395.0, 56.0]
         );
-        assert_eq!(slot(Target::EntityShadows), [245.0, 211.0, 395.0, 231.0]);
+        assert_eq!(slot(Target::MaxFps), [85.0, 86.0, 235.0, 106.0]);
 
         assert_eq!(slot(Target::Done), [140.0, 243.0, 340.0, 263.0]);
         // Graphics flips Fancy and Fast; Done returns to the options.

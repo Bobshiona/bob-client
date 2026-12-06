@@ -3343,6 +3343,9 @@ fn main() -> Result<(), Box<dyn Error>> {
             if let Some(gamma) = options.smoke_gamma {
                 settings.video.gamma = gamma;
             }
+            if let Some(limit) = options.smoke_fps_limit {
+                settings.toggles.fps_limit = limit;
+            }
             if let Some(levels) = options.smoke_mipmaps {
                 settings.video.mipmaps = levels;
             }

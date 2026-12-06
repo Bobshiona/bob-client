@@ -1,4 +1,5 @@
 {
+  "horizon.options.maxFps": "Max FPS",
   "horizon.options.windowSize": "Window Size",
   "horizon.pvp.fps": "%s FPS",
   "horizon.pvp.cps": "%s / %s CPS",

@@ -208,3 +208,14 @@ existing Reduce motion option skip entrance movement. Settled launcher views
 stop sampling the clock and stop applying a transform. Menu entrances reuse
 their existing bounded progress state. No fields are added to Launcher, App
 or Menu; the restored 16-byte timestamp remains in its original field.
+
+## Catalogue ownership (handoff 158)
+
+Right Shift contains 47 active records: 24 HUD and 23 Gameplay. Brightness,
+Mipmap Levels, Clouds, Particles and Max Framerate are owned by Esc > Video
+Settings. Max FPS is there too, immediately after Max Framerate, enabled only
+with Unlimited. It retains the existing video.max_fps value while unavailable;
+no saved settings or keys are removed. The six retired catalogue identities
+and original art remain available for compatibility, while category/search/
+favorites use only the active entry list. FPS HUD, Raw Input, Keep Chunks,
+Dynamic FOV, Fullbright and Scoreboard Numbers remain in the catalogue.
