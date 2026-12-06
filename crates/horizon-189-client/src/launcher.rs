@@ -554,11 +554,9 @@ pub struct Launcher {
     pinger: Pinger,
     news: Vec<Entry>,
     news_page: usize,
-    /// Page entrance start; becomes ui_motion::IDLE after settling. Kept in place:
-    /// `App` holds `Option<Launcher>` inline, and removing these 16 bytes
-    /// shifted `App`'s layout enough to double the in-game CPU frame-time
-    /// tail (p99) in the trace bench without running any launcher code.
-    /// See HANDOFF 155 before changing this struct's size.
+    /// Page entrance start; becomes ui_motion::IDLE after settling. `App`
+    /// boxes the launcher, so this struct's size no longer moves `App`'s
+    /// in-game layout (HANDOFF 155, 157).
     started: std::time::Instant,
     /// Home's account menu (Sign out) is open.
     account_menu: bool,

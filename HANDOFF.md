@@ -5123,3 +5123,32 @@ frames. Evidence: ~/Developer/horizon-189-validation/dec05-codex156/AUDIT.md.
 Guard before every build/test/capture: pgrep -f bob-bench-ab.sh, as clarified by
 Claude (quiet_ab’s detached failsafe remains visible for 12 minutes). No A/B,
 Bobtrench signals or push. Owner retains the performance and push gate.
+
+## 157 — Box the launcher and arena so App's in-game layout no longer depends on them
+
+Previous commit 8ce1a7a839 (156, Codex). `App` now holds `Option<Box<Launcher>>` and
+`Option<Box<Arena>>` (were 128 and 688 bytes inline; now 8 each). Only `main.rs` construction
+and one `as_deref` change; launcher behaviour is unchanged.
+
+Why: 155 showed a 16-byte change to `Launcher` doubled the in-game CPU frame-time tail. An
+experiment separated code from data layout: building the good and bad layouts with
+`-C llvm-args=-align-all-functions=6` (every function 64-byte aligned) still left the bad one
++77% lobby / +127% flyover cpu_p99, so the cause is `App`'s data layout (fields after `launcher`
+include six contiguous 8 KB frame histograms and the 1.9 KB frame timer), not code placement.
+With both boxed, removing the `Launcher::started` field no longer matters: quiet A/B boxed-with
+vs boxed-without, cpu_p99 lobby +2.46%, flyover -1.51% (previously +140%..+165%). That run's lobby
+p50 read +8.05% under a noisy machine (base cpu_p99 ~2x its quiet value); it compares two
+variants of this change, not the shipped build against the baseline. The exact hot field is still
+unidentified; other `App` changes can still move layout and must keep going through the A/B.
+`Launcher::started` is now Codex's entrance-animation state (156), not padding.
+
+Checks on 8ce1a7a839 + this change: workshop gate all PASS (FMT, CLIPPY, CLIPPY_ALLOC, LAYERS,
+TREE, TRACE_TESTS, PY_TESTS, REFERENCE incl. 312 native tests, RELEASE, WATCHDOG 234 packets /
+2 windows, PRIVACY). Quiet A/B vs b912d3d895, 960x600 scale 1, three pairs, Bobtrench paused and
+resumed: lobby p50 +3.67%, lobby cpu_p99 -5.48%, flyover p50 +0.82%, flyover cpu_p99 +8.59% —
+BENCH_REGRESSION=0 (machine moderately loaded; base cpu_p99 ~1.9x its quiet value). This also
+covers 156, which had no A/B of its own.
+
+156 review: captures inspected (small-window editor toolbar clears Armor, Coordinates, Direction,
+Items, Resources, Held Item and FPS; launcher pages and menu entrance consistent). Follow-up: at
+960x600 the default Lyrics card position overlaps the top of the Items/Resources columns.

@@ -253,9 +253,13 @@ struct App {
     /// The Escape game menu and settings.
     pause: pause::Pause,
     /// The installed app's launcher screen, shown while not in a world.
-    launcher: Option<launcher::Launcher>,
+    /// Boxed so `App`'s in-game layout never depends on the launcher's
+    /// size: a 16-byte change to `Launcher` once doubled the game's CPU
+    /// frame-time tail (HANDOFF 155, 157).
+    launcher: Option<Box<launcher::Launcher>>,
     /// The launcher's live scene.
-    arena: Option<arena::Arena>,
+    /// Boxed for the same reason as `launcher`.
+    arena: Option<Box<arena::Arena>>,
     updater: Option<updater::Updater>,
     /// Started by the launcher: leaving the game reopens it.
     from_launcher: bool,
@@ -559,7 +563,11 @@ impl App {
     /// on its stdin, then close. While an update is still building, the
     /// launcher hides instead and closes once the update is installed.
     fn launch_game(&mut self, event_loop: &ActiveEventLoop, host: &str, port: u16) {
-        let session = match self.launcher.as_ref().and_then(launcher::Launcher::session) {
+        let session = match self
+            .launcher
+            .as_deref()
+            .and_then(launcher::Launcher::session)
+        {
             Some(session) => session,
             None => match horizon_auth::Session::offline("Player", None) {
                 Ok(session) => Arc::new(session),
@@ -3393,14 +3401,14 @@ fn main() -> Result<(), Box<dyn Error>> {
             pause
         },
         launcher: launcher_mode.then(|| {
-            if preview {
+            Box::new(if preview {
                 launcher::Launcher::preview(launcher::Page::ALL[smoke_page])
             } else {
                 launcher::Launcher::new()
-            }
+            })
         }),
         updater: (launcher_mode && !preview).then(updater::Updater::start),
-        arena: launcher_mode.then(arena::Arena::new),
+        arena: launcher_mode.then(|| Box::new(arena::Arena::new())),
         from_launcher,
         closing: false,
         selector: Default::default(),
