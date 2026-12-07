@@ -61,10 +61,12 @@ public class Model189Oracle {
    for(Class<?> c=cls;c!=null;c=c.getSuperclass())for(Field f:c.getDeclaredFields()){
     if(Modifier.isStatic(f.getModifiers()))continue;f.setAccessible(true);Object value=f.get(model);String n=names.getProperty(c.getName().replace('.','/')+"/"+f.getName(),f.getName());
     if(renderer.isInstance(value))parts.put(n,part(value));
-    if(value!=null&&value.getClass().isArray()&&renderer.isAssignableFrom(value.getClass().getComponentType())){List<Object> a=new ArrayList<>();for(Object p:(Object[])value)a.add(part(p));parts.put(n,a);}
+    if(value!=null&&value.getClass().isArray()&&renderer.isAssignableFrom(value.getClass().getComponentType())){List<Object> a=new ArrayList<>();for(Object p:(Object[])value)a.add(p==null?null:part(p));parts.put(n,a);}
    }
    result.put(entry.getKey().substring(entry.getKey().lastIndexOf('/')+1),parts);
   }
+  Class<?> cart=Class.forName("va");
+  for(Field f:cart.getDeclaredFields())if(Modifier.isStatic(f.getModifiers())&&f.getType()==int[][][].class){f.setAccessible(true);result.put("MinecartRails",f.get(null));}
   System.out.println(new GsonBuilder().setPrettyPrinting().create().toJson(result));
  }
 }
@@ -82,7 +84,7 @@ def main():
     if not mappings:raise SystemExit('Provide local mappings with --srg')
     if subprocess.run(['pgrep','-f','bob-bench-ab.sh'],capture_output=True).stdout.strip():raise SystemExit('A quiet benchmark is running; retry after it ends')
     java=pathlib.Path(os.environ.get('HORIZON_189_REFERENCE_JDK','/Library/Java/JavaVirtualMachines/zulu-8.jdk/Contents/Home/bin'))
-    wanted=['ModelArmorStandArmor','ModelArmorStand','ModelIronGolem','ModelSnowMan','ModelWitch','ModelCow','ModelOcelot','ModelRabbit','ModelSquid','ModelHorse']
+    wanted=['ModelArmorStandArmor','ModelArmorStand','ModelIronGolem','ModelSnowMan','ModelWitch','ModelCow','ModelOcelot','ModelRabbit','ModelSquid','ModelHorse','ModelBoat','ModelMinecart']
     rows=zipfile.ZipFile(mappings).read('joined.srg').decode().splitlines()
     classes={r.split()[2]:r.split()[1] for r in rows if r.startswith('CL: ')}
     # Oracle fields are accessed by SRG names, stable for this exact version.

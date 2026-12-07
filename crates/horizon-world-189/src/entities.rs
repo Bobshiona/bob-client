@@ -3,6 +3,7 @@
 //! entities, watcher flags, equipment, arm swings and the body-yaw and limb
 //! animation state `EntityLivingBase` derives every tick.
 pub mod hanging;
+pub mod vehicle;
 use horizon_protocol_47::{
     entities::{EntityPacket, angle},
     nbt::{Item, Meta},
@@ -106,6 +107,7 @@ pub struct EntityState {
     pub squid: Option<Box<SquidPose>>,
     pub horse: Option<Box<HorsePose>>,
     pub vehicle: Option<i32>,
+    pub vehicle_pose: Option<Box<vehicle::VehiclePose>>,
     pub hanging: Option<Box<hanging::Hanging>>,
     pub frame_rotation: u8,
     pub framed_map: Option<std::sync::Arc<hanging::MapData>>,
@@ -121,6 +123,7 @@ static EMPTY_ENTITY_STATE: EntityState = EntityState {
     squid: None,
     horse: None,
     vehicle: None,
+    vehicle_pose: None,
     hanging: None,
     frame_rotation: 0,
     framed_map: None,
@@ -417,6 +420,9 @@ impl Entity {
         if kind == Kind::Mob(100) {
             entity.horse = Some(Box::new(HorsePose::default()));
         }
+        if matches!(kind, Kind::Object(1 | 10)) {
+            entity.vehicle_pose = Some(Box::default());
+        }
         entity
     }
 
@@ -542,6 +548,28 @@ impl Entity {
                     std::sync::Arc::make_mut(pose)[usize::from(*index - 11)] =
                         angles.map(|v| if v.is_finite() { v % 360.0 } else { 0.0 });
                 }
+                (17, Meta::Int(v)) if self.vehicle_pose.is_some() => {
+                    self.vehicle_pose.as_mut().unwrap().hit_ticks = (*v).max(0);
+                }
+                (18, Meta::Int(v)) if self.vehicle_pose.is_some() => {
+                    self.vehicle_pose.as_mut().unwrap().direction = *v;
+                }
+                (19, Meta::Float(v)) if self.vehicle_pose.is_some() => {
+                    self.vehicle_pose.as_mut().unwrap().damage =
+                        if v.is_finite() { v.max(0.0) } else { 0.0 };
+                }
+                (20, Meta::Int(v)) if self.kind == Kind::Object(10) => {
+                    self.vehicle_pose.as_mut().unwrap().display = *v;
+                }
+                (21, Meta::Int(v)) if self.kind == Kind::Object(10) => {
+                    self.vehicle_pose.as_mut().unwrap().offset = *v;
+                }
+                (22, Meta::Byte(v)) if self.kind == Kind::Object(10) => {
+                    self.vehicle_pose.as_mut().unwrap().custom = *v != 0;
+                }
+                (16, Meta::Byte(v)) if self.kind == Kind::Object(10) => {
+                    self.vehicle_pose.as_mut().unwrap().powered = v & 1 != 0;
+                }
                 (8, Meta::Item(item)) if self.kind == Kind::Object(71) => {
                     self.item = item.clone();
                 }
@@ -603,6 +631,11 @@ impl Entity {
 
     fn tick(&mut self) {
         self.hurt_time = self.hurt_time.saturating_sub(1);
+        if self.vehicle_pose.is_some()
+            && let Some(pose) = &mut self.vehicle_pose
+        {
+            pose.tick();
+        }
         if self.kind == Kind::Mob(101) && self.rabbit_jump.is_some() {
             let next = self.rabbit_jump.unwrap() + 1;
             self.rabbit_jump = (next <= 10).then_some(next);
@@ -649,7 +682,7 @@ impl Entity {
             horse.tick();
         }
         if !self.living() {
-            if self.kind == Kind::Object(78) {
+            if matches!(self.kind, Kind::Object(1 | 10 | 78)) {
                 self.body_yaw = self.yaw;
                 self.head_yaw = self.yaw;
             }
@@ -768,6 +801,12 @@ impl Entities {
         for entity in self.map.values_mut() {
             entity.tick();
             entity.simulate(world);
+            if entity.kind == Kind::Object(10) {
+                let at = entity.position;
+                if let Some(pose) = &mut entity.vehicle_pose {
+                    pose.rails.snapshot(world, at);
+                }
+            }
             if entity.kind == Kind::Mob(94) {
                 let [x, y, z] = entity.position.map(|v| v.floor() as i32);
                 let motion = entity.motion;

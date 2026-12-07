@@ -9,6 +9,8 @@ mod parts;
 use parts::*;
 #[path = "missing_mobs/horse.rs"]
 mod horse;
+#[path = "missing_mobs/vehicles.rs"]
+mod vehicles;
 
 #[derive(Clone, Copy)]
 struct Node {
@@ -64,6 +66,10 @@ pub(super) fn render(
     glint: &mut Vec<Vertex>,
     millis: u64,
 ) {
+    if matches!(e.kind, Kind::Object(1 | 10)) {
+        vehicles::render(out, id, e, p, origin, registry);
+        return;
+    }
     let yaw = lerp_angle(e.previous_body_yaw, e.body_yaw, p);
     let head = [
         lerp(e.previous_pitch, e.pitch, p).to_radians(),
@@ -690,6 +696,22 @@ mod tests {
         };
         let reference: serde_json::Value =
             serde_json::from_slice(&std::fs::read(path).unwrap()).unwrap();
+        for (&node, r) in BOAT_BOAT_SIDES
+            .iter()
+            .zip(reference["ModelBoat"]["boatSides"].as_array().unwrap())
+        {
+            compare(node, r);
+        }
+        for (&node, r) in MINECART_SIDE_MODELS
+            .iter()
+            .zip(reference["ModelMinecart"]["sideModels"].as_array().unwrap())
+        {
+            compare(node, r);
+        }
+        assert_eq!(
+            serde_json::to_value(horizon_world_189::entities::vehicle::RAILS).unwrap(),
+            reference["MinecartRails"]
+        );
         compare(
             ARMOR_STAND_ARMOR_BIPED_HEAD,
             &reference["ModelArmorStandArmor"]["bipedHead"],

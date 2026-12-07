@@ -5716,3 +5716,52 @@ b912d3d895, three pairs, Bobtrench and its Ollama server paused and resumed:
 lobby p50 -0.45%, CPU p99 +0.90% (one pair +101%, noise); flyover p50
 +0.00%, CPU p99 +1.14%; BENCH_REGRESSION=0. Multi-display placement can't be
 exercised by the headless captures; it needs a check on the owner's Mac.
+## 172 — Boat and minecart models (Codex; validated and pushed by Claude)
+
+Base b9a943dbcc (169). Ported owned ModelBoat/ModelMinecart constructor
+geometry and textures, RenderBoat/RenderMinecart transforms, hit rocking,
+cart display variants/custom blocks and display offsets. Cart poses project
+onto flat, curved and ascending rails using a bounded 3x3x3 world snapshot;
+vehicle state is boxed behind EntityState. The constructor oracle includes
+both models and vanilla's ten rail endpoint pairs. Projection tests cover
+flat axes, slope heights and both sample directions. App stays 10,576 bytes,
+Entity 496 and Settings 704; no App/Renderer fields added.
+
+Full gate PASS (gate-run.log): fmt, strict and alloc-count Clippy, layers,
+public tree, trace/Python/reference tests, both owned model/art oracles,
+release, privacy and Watchdog 234 packets / two windows. Native captures
+inspected: boats on water, cart variants, custom display block and a close-up
+cart tilted on an ascending rail (captures-slope/04-slopes.png). References:
+owned 1.8.9 javap ModelBoat (bax), ModelMinecart (bbn), RenderBoat (bik),
+RenderMinecart (bjm), EntityBoat (ux), EntityMinecart (va), Block (afh).
+Spawner carts draw the cage; the rotating preview entity is outside this port.
+
+PUSH HELD. Quiet A/B vs b912 failed: lobby frame p50 +10.65%, CPU p99
++10.80%; flyover p50 +11.09%, CPU p99 +26.14%, BENCH_REGRESSION=3.
+Pair variance was large (lobby pair 2 +45.74% p50). Browser/video workloads
+were active: Edge, video decoder and WindowServer consumed substantial
+CPU/GPU time despite Bobtrench and its linked Ollama service being paused.
+This does not prove the code is regression-free. An unchanged confirmation
+was started, then explicitly stopped when the owner chose to keep the push
+held and validate later. No limits changed; the failed and partial logs are
+retained. All paused processes resumed. After the machine restart Bobtrench
+is 833, Ollama 835, runner 1520, and Bobtrench caffeinate 990; discover current
+PIDs before future runs rather than signalling the old 859/861 identities.
+
+Resume with a quiet machine: run the unchanged archived client-170 through
+ab-safe.zsh (dynamic verified process discovery), require BENCH_REGRESSION=0,
+and investigate any reproducible failure before pushing. No installed app
+was opened. Final binary SHA-256:
+f0a994fcceef4c5b065de9007c1e1b8e043ae6aed74bd33572777cdcbc13733e.
+Evidence: ~/Developer/horizon-189-validation/dec06-codex170/.
+Remaining queue: missing mobs (ghast, magma cube, bat, silverfish, endermite,
+guardian/elder, wither, dragon, giant, zombie-villager/profession textures)
+and Lens unsung-word contrast. Neither remaining item has been implemented.
+
+Resolved (Claude, 2026-12-08): rebased onto 6b045628d8 (171) and renumbered
+172. Bobtrench and Ollama are no longer on the Mac, and no browser or video
+was running. Workshop gate all PASS on the rebased tree (watchdog packets=234,
+two windows); Codex's boat, cart and slope captures re-inspected. Quiet A/B
+vs b912d3d895, three pairs, steady: lobby p50 +0.12%, CPU p99 +2.71%;
+flyover p50 +0.42%, CPU p99 +3.11%; BENCH_REGRESSION=0. The earlier failure
+was the busy machine.

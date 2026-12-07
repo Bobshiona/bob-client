@@ -1679,3 +1679,154 @@ pub(super) const HORSE_HORSE_RIGHT_REIN: Node = Node {
     }],
     children: &[],
 };
+
+// ModelBoat.<init> (vanilla 1.8.9).
+pub(super) const BOAT_BOAT_SIDES: &[Node] = &[
+    Node {
+        point: [0.0, 4.0, 0.0],
+        angles: [1.5707964, 0.0, 0.0],
+        cubes: &[Cuboid {
+            u: 0.0,
+            v: 8.0,
+            origin: [-12.0, -8.0, -3.0],
+            size: [24, 16, 4],
+            inflate: 0.0,
+            mirror: false,
+        }],
+        children: &[],
+    },
+    Node {
+        point: [-11.0, 4.0, 0.0],
+        angles: [0.0, 4.712389, 0.0],
+        cubes: &[Cuboid {
+            u: 0.0,
+            v: 0.0,
+            origin: [-10.0, -7.0, -1.0],
+            size: [20, 6, 2],
+            inflate: 0.0,
+            mirror: false,
+        }],
+        children: &[],
+    },
+    Node {
+        point: [11.0, 4.0, 0.0],
+        angles: [0.0, 1.5707964, 0.0],
+        cubes: &[Cuboid {
+            u: 0.0,
+            v: 0.0,
+            origin: [-10.0, -7.0, -1.0],
+            size: [20, 6, 2],
+            inflate: 0.0,
+            mirror: false,
+        }],
+        children: &[],
+    },
+    Node {
+        point: [0.0, 4.0, -9.0],
+        angles: [0.0, 3.1415927, 0.0],
+        cubes: &[Cuboid {
+            u: 0.0,
+            v: 0.0,
+            origin: [-10.0, -7.0, -1.0],
+            size: [20, 6, 2],
+            inflate: 0.0,
+            mirror: false,
+        }],
+        children: &[],
+    },
+    Node {
+        point: [0.0, 4.0, 9.0],
+        angles: [0.0, 0.0, 0.0],
+        cubes: &[Cuboid {
+            u: 0.0,
+            v: 0.0,
+            origin: [-10.0, -7.0, -1.0],
+            size: [20, 6, 2],
+            inflate: 0.0,
+            mirror: false,
+        }],
+        children: &[],
+    },
+];
+
+// ModelMinecart.<init> (vanilla 1.8.9).
+pub(super) const MINECART_SIDE_MODELS: &[Node] = &[
+    Node {
+        point: [0.0, 4.0, 0.0],
+        angles: [1.5707964, 0.0, 0.0],
+        cubes: &[Cuboid {
+            u: 0.0,
+            v: 10.0,
+            origin: [-10.0, -8.0, -1.0],
+            size: [20, 16, 2],
+            inflate: 0.0,
+            mirror: false,
+        }],
+        children: &[],
+    },
+    Node {
+        point: [-9.0, 4.0, 0.0],
+        angles: [0.0, 4.712389, 0.0],
+        cubes: &[Cuboid {
+            u: 0.0,
+            v: 0.0,
+            origin: [-8.0, -9.0, -1.0],
+            size: [16, 8, 2],
+            inflate: 0.0,
+            mirror: false,
+        }],
+        children: &[],
+    },
+    Node {
+        point: [9.0, 4.0, 0.0],
+        angles: [0.0, 1.5707964, 0.0],
+        cubes: &[Cuboid {
+            u: 0.0,
+            v: 0.0,
+            origin: [-8.0, -9.0, -1.0],
+            size: [16, 8, 2],
+            inflate: 0.0,
+            mirror: false,
+        }],
+        children: &[],
+    },
+    Node {
+        point: [0.0, 4.0, -7.0],
+        angles: [0.0, 3.1415927, 0.0],
+        cubes: &[Cuboid {
+            u: 0.0,
+            v: 0.0,
+            origin: [-8.0, -9.0, -1.0],
+            size: [16, 8, 2],
+            inflate: 0.0,
+            mirror: false,
+        }],
+        children: &[],
+    },
+    Node {
+        point: [0.0, 4.0, 7.0],
+        angles: [0.0, 0.0, 0.0],
+        cubes: &[Cuboid {
+            u: 0.0,
+            v: 0.0,
+            origin: [-8.0, -9.0, -1.0],
+            size: [16, 8, 2],
+            inflate: 0.0,
+            mirror: false,
+        }],
+        children: &[],
+    },
+    Node {
+        point: [0.0, 4.0, 0.0],
+        angles: [-1.5707964, 0.0, 0.0],
+        cubes: &[Cuboid {
+            u: 44.0,
+            v: 10.0,
+            origin: [-9.0, -7.0, -1.0],
+            size: [18, 14, 1],
+            inflate: 0.0,
+            mirror: false,
+        }],
+        children: &[],
+    },
+];

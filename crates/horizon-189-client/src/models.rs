@@ -113,10 +113,12 @@ pub enum Texture {
     Painting01,
     Painting11,
     MapIcons,
+    Boat,
+    Minecart,
 }
 
 /// Owned-jar paths for every layer after the generated white one.
-pub const SOURCES: [&str; 93] = [
+pub const SOURCES: [&str; 95] = [
     "minecraft:entity/steve",
     "minecraft:entity/alex",
     "minecraft:entity/chest/normal",
@@ -210,6 +212,8 @@ pub const SOURCES: [&str; 93] = [
     "minecraft:painting/paintings_kristoffer_zetterstrand",
     "minecraft:painting/paintings_kristoffer_zetterstrand",
     "minecraft:map/map_icons",
+    "minecraft:entity/boat",
+    "minecraft:entity/minecart",
 ];
 
 impl From<Texture> for u32 {
@@ -1248,7 +1252,7 @@ pub fn entities(
             Kind::Mob(52 | 55 | 58 | 59 | 91 | 93 | 95) => {
                 mobs::render(out, entity, partial, origin)
             }
-            Kind::Mob(61 | 66 | 94 | 96 | 97 | 98 | 99 | 100 | 101) | Kind::Object(78) => {
+            Kind::Mob(61 | 66 | 94 | 96 | 97 | 98 | 99 | 100 | 101) | Kind::Object(1 | 10 | 78) => {
                 missing::render(
                     out, *id, entity, partial, origin, registry, bindings, glint, millis,
                 );
