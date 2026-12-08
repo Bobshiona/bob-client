@@ -110,7 +110,22 @@ pub const EXTRA_OPTIONS: [(&str, &str, &[&str]); 20] = [
         "lyrics_sky_motion",
         "Sky animation",
         &[
-            "Classic", "Glow", "Rise", "Wave", "Pop", "Depth", "Arc", "Fall", "Spin", "Echo",
+            "Classic",
+            "Glow",
+            "Rise",
+            "Wave",
+            "Pop",
+            "Depth",
+            "Arc",
+            "Fall",
+            "Spin",
+            "Echo",
+            "Comet",
+            "Ripple",
+            "Fireflies",
+            "Heartbeat",
+            "Assemble",
+            "Orbit",
         ],
     ),
     // Sky extras (Sky and Clouds styles), indices 14..=19.
@@ -390,6 +405,9 @@ pub fn sky_words(
     voice: Voice,
 ) -> Vec<SkyWord> {
     let n = words.len();
+    // The word being sung now and how long ago it landed (Ripple, Heartbeat).
+    let current = words.iter().rposition(|w| position >= w.start);
+    let landed = current.map_or(f32::INFINITY, |k| (position - words[k].start) as f32);
     words
         .iter()
         .enumerate()
@@ -467,6 +485,68 @@ pub fn sky_words(
                     word.scale = 0.7 + 0.3 * enter;
                     word.alpha = lit * (0.5 + 0.5 * enter.clamp(0.0, 1.0));
                 }
+                // Comet: each word streaks in from high and far to the right,
+                // curving down into its place, and flares as it lands.
+                10 => {
+                    let away = 1.0 - enter;
+                    word.dx = 46.0 * away;
+                    word.dy = 22.0 * away * away;
+                    word.depth = 6.0 * away;
+                    word.alpha = if age < -0.6 {
+                        0.0
+                    } else {
+                        lit * enter.clamp(0.0, 1.0)
+                    };
+                    word.scale = 1.0 + 0.12 * flash;
+                }
+                // Ripple: the word being sung sends a wave out along the line;
+                // neighbours bob after it, less the farther they are.
+                11 => {
+                    if let Some(k) = current {
+                        let far = (i as f32 - k as f32).abs();
+                        let wave = (landed * 9.0 - far * 1.3).sin().max(0.0);
+                        word.dy = 3.5 * wave * (-far * 0.45).exp() * (-landed * 2.2).exp();
+                    }
+                    word.scale = 1.0 + 0.06 * flash;
+                }
+                // Fireflies: words not yet sung drift faintly around their
+                // spot like fireflies and settle into the line as they are sung.
+                12 => {
+                    let away = (1.0 - enter).clamp(0.0, 1.0);
+                    let phase = word_hash(i as u32) * std::f32::consts::TAU;
+                    word.dx = (seconds * 0.9 + phase).sin() * 9.0 * away;
+                    word.dy = (seconds * 1.3 + phase * 1.7).cos() * 6.0 * away;
+                    word.alpha =
+                        lit * (1.0 - 0.6 * away * (0.5 + 0.5 * (seconds * 5.0 + phase).sin()));
+                    word.scale = 1.0 - 0.15 * away;
+                }
+                // Heartbeat: the whole line thumps each time a word lands.
+                13 => {
+                    let thump = (-landed * 7.0).exp();
+                    word.scale = 1.0 + 0.09 * thump;
+                    word.dy = 1.2 * thump;
+                }
+                // Assemble: unsung words wait scattered and tumbled; each one
+                // flies home and squares up as it is sung.
+                14 => {
+                    let away = 1.0 - enter;
+                    let (a, b) = (word_hash(i as u32 * 3 + 1), word_hash(i as u32 * 3 + 2));
+                    word.dx = (a - 0.5) * 60.0 * away;
+                    word.dy = (b - 0.5) * 34.0 * away;
+                    word.spin = (a - b) * 1.6 * away;
+                    word.depth = 3.0 * away;
+                    word.alpha = lit * (0.25 + 0.75 * enter.clamp(0.0, 1.0));
+                }
+                // Orbit: unsung words circle their place in small loops that
+                // tighten to nothing as they are sung.
+                15 => {
+                    let away = (1.0 - enter).clamp(0.0, 1.0);
+                    let turn = seconds * 2.4 + i as f32 * 0.9;
+                    word.dx = turn.cos() * 7.0 * away;
+                    word.dy = turn.sin() * 4.0 * away;
+                    word.depth = turn.sin() * 1.5 * away;
+                    word.alpha = lit * (0.4 + 0.6 * (1.0 - away));
+                }
                 _ => {}
             }
             // The chorus takes the stage: a little brighter when sung (the
@@ -483,6 +563,16 @@ pub fn sky_words(
             word
         })
         .collect()
+}
+
+/// A steady 0..1 value per word, so scattered and drifting words keep their
+/// own paths from frame to frame.
+fn word_hash(i: u32) -> f32 {
+    let mut x = i.wrapping_mul(0x9E37_79B9) ^ 0x85EB_CA6B;
+    x ^= x >> 15;
+    x = x.wrapping_mul(0x2C1B_3C6D);
+    x ^= x >> 12;
+    (x & 0xFFFF) as f32 / 65535.0
 }
 
 /// This frame's lyric, worked out once and drawn by whichever style is on.
@@ -1600,7 +1690,7 @@ mod tests {
             })
             .collect();
         // Same position, same pose: seeks and dropped frames land identically.
-        for preset in 0..10 {
+        for preset in 0..16 {
             assert_eq!(
                 sky_words(preset, &words, 11.1, 3.0, 0, true, false, Voice::default()),
                 sky_words(preset, &words, 11.1, 3.0, 0, true, false, Voice::default())
@@ -1611,7 +1701,7 @@ mod tests {
         assert!(fall[0].alpha > 0.5, "sung words have landed");
         assert_eq!(fall[4].alpha, 0.0, "words far from their time stay hidden");
         // Reduce motion: no movement, only sung/unsung contrast.
-        for preset in 1..10 {
+        for preset in 1..16 {
             for w in sky_words(preset, &words, 11.1, 3.0, 0, true, true, Voice::default()) {
                 assert_eq!(
                     (w.dx, w.dy, w.depth, w.scale, w.spin),

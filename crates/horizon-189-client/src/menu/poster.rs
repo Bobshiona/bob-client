@@ -23,7 +23,6 @@ const BLUE: u32 = 0xFF26_45D9;
 /// Packed layers: 0 cards, 1 icons, 2 chrome, 3 motion, 4 the tray, 5 its
 /// lip and the control icons in white, 6 poster wear, 7 the parchment, 8
 /// the sheet's and bar's controls.
-const CARDS: u32 = 0;
 const CHROME: u32 = 2;
 const TRAY: u32 = 4;
 const LIP: u32 = 5;
@@ -205,21 +204,21 @@ fn motion(row: u32, frame: u32) -> Image {
 
 /// Once-only strips: 22 ms a frame (the motion spec's 176 ms strips).
 const FRAME: f32 = 0.022;
-/// The front poster's flip-in.
-/// How far the front poster has arrived (0 at the step, 1 settled): the
-/// one spring the posters, the front poster's flip and the sheet all follow.
-fn arrival(menu: &Menu) -> f32 {
-    (1.0 - (menu.focus as f32 - menu.focus_f).abs()).clamp(0.0, 1.0)
+/// How far the front poster still is from its slot, in pixels: the sheet
+/// is carried by that poster, so while the posters slide on their spring the
+/// poster and its sheet move as one piece.
+fn front_offset(menu: &Menu, m: Mock) -> [f32; 2] {
+    let centre = |d: f32| {
+        let corners = slot(d);
+        let mean = |a: usize| corners.iter().map(|c| c[a]).sum::<f32>() / 4.0;
+        m.p([mean(0), mean(1)])
+    };
+    let (now, settled) = (centre(menu.focus as f32 - menu.focus_f), centre(0.0));
+    [now[0] - settled[0], now[1] - settled[1]]
 }
 
 fn chrome(rect: [u32; 4]) -> Image {
     Image::Poster(CHROME, rect)
-}
-
-/// A poster card: 0 cobalt, 1 mustard, 2 red, 3 black, 4 cream, 5 green,
-/// 6 back, 7 glow, 8 disabled.
-fn card(i: u32) -> Image {
-    Image::Poster(CARDS, [i % 5 * 192 + 17, i / 5 * 256 + 22, 159, 212])
 }
 
 mod finished;
@@ -1134,21 +1133,8 @@ fn draw_poster(
     } else {
         0.0
     };
-    let mut to = p.corners.map(|[x, y]| [x, y - lift]);
-    // The front poster flips in edge-on when it arrives, showing its back
-    // for the first part of the turn.
-    let flip = if front { arrival(menu) } else { 1.0 };
-    if flip < 1.0 {
-        let mid = to.iter().map(|c| c[0]).sum::<f32>() / 4.0;
-        let squeeze = ease(flip).max(0.04);
-        for c in &mut to {
-            c[0] = mid + (c[0] - mid) * squeeze;
-        }
-        if flip < 0.45 {
-            canvas.art_corners(card(6), to, p.alpha);
-            return;
-        }
-    }
+    // The front poster slides in with its sheet; no separate flip.
+    let to = p.corners.map(|[x, y]| [x, y - lift]);
     let a = p.alpha;
     // The owner's finished poster for this mod, once its page is built.
     if let Some(art) = finished(p.entry)
@@ -1356,25 +1342,18 @@ fn draw_sheet(
     m: Mock,
 ) {
     let e = ease(menu.shown);
-    // The sheet rides the same spring as the posters: it slides in from the
-    // side the new poster comes from and settles as that poster does, so
-    // the two arrive together instead of one catching up with the other.
-    let t = arrival(menu);
-    let a = e * t.max(0.2);
+    // The sheet is fixed to the front poster: it is drawn wherever that
+    // poster is on its way to the front, fully opaque, so the two move as
+    // one piece on the same spring (no fade, unfold or catch-up).
+    let a = e;
     let hover = |r: [f32; 4]| menu.open && inside(r, mouse);
     let r = sheet.rect;
-    // The parchment unfolds from the poster's edge (B4), then the real sheet
-    // takes over.
-    if t < 0.98 {
-        let frame = (t * 8.0) as u32;
-        let g = (r[2] - r[0]) * 0.09;
-        let unfold = [r[0] - g, r[1] - g, r[2] + g, r[3] + g];
-        canvas.art(motion(9, frame), unfold, e * (1.0 - t).clamp(0.0, 1.0));
-    }
     let shift = canvas.shift;
-    canvas.shift[0] += (menu.focus as f32 - menu.focus_f).clamp(-1.0, 1.0) * m.s(16.0);
+    let [dx, dy] = front_offset(menu, m);
+    canvas.shift[0] += dx;
+    canvas.shift[1] += dy;
     // The owner's parchment, twice the mockup's sheet in size.
-    canvas.art(Image::Poster(SHEET, [0, 0, 1024, 995]), r, e * t.max(0.15));
+    canvas.art(Image::Poster(SHEET, [0, 0, 1024, 995]), r, e);
     text_mid(
         canvas,
         short(sheet.entry),
@@ -2173,6 +2152,46 @@ mod tests {
         // Reset brings the look back.
         reset(Entry::Hud(kind), &mut settings);
         assert_eq!(settings.hud(kind), Settings::default().hud(kind));
+    }
+
+    #[test]
+    fn the_sheet_moves_with_the_front_poster_as_one_piece() {
+        let layout = Layout::new((1920, 1200), 1.0, 4);
+        let settings = Settings::default();
+        let mut menu = open(&settings);
+        let (width, height) = layout.precise_size();
+        let m = Mock::new(width, height);
+        // Settled: nothing to carry.
+        assert_eq!(front_offset(&menu, m), [0.0, 0.0]);
+        // Mid-step: the new front poster is still on its way from the right;
+        // the sheet is offset by exactly that poster's own displacement.
+        browse(&mut menu, &settings, 1);
+        menu.shown = 1.0;
+        menu.focus_f = menu.focus as f32 - 0.5;
+        let s = scene(&menu, layout, &settings);
+        let poster = s
+            .posters
+            .iter()
+            .find(|p| p.index == menu.focus)
+            .expect("front poster");
+        let centre = |c: [[f32; 2]; 4]| {
+            [
+                c.iter().map(|q| q[0]).sum::<f32>() / 4.0,
+                c.iter().map(|q| q[1]).sum::<f32>() / 4.0,
+            ]
+        };
+        let settled = {
+            let c = slot(0.0).map(|q| {
+                let [x, y] = m.p(q);
+                [x, y]
+            });
+            centre(c)
+        };
+        let now = centre(poster.corners);
+        let offset = front_offset(&menu, m);
+        assert!(offset[0] > 0.0, "it comes in from the right");
+        assert!((now[0] - settled[0] - offset[0]).abs() < 0.5);
+        assert!((now[1] - settled[1] - offset[1]).abs() < 0.5);
     }
 
     #[test]

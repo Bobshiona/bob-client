@@ -5899,3 +5899,26 @@ Base 790b3c1729 (177).
 - Not done: GPU-instanced entity models (a rewrite of the vanilla model
   ports, for its own session) and folding the hand pass into the main pass
   (through-wall name tags would then draw over the hand, unlike vanilla).
+
+## 179 — Sheet fixed to its poster; six new sky animations
+
+Base d704cfe476 (178). From the owner: the cover and the settings on the
+right still did not move as one.
+
+- Right Shift menu: the sheet is now carried by the front poster
+  (`front_offset`: the poster's displacement from its slot on the focus
+  spring), fully opaque, with no fade, parchment unfold or 16 px nudge; the
+  front poster no longer flips edge-on as it arrives. Poster and sheet slide
+  in together as one piece. Test: the sheet's offset equals the front
+  poster's own displacement mid-step. Removed the now unused card art helper.
+- Sky animation gains Comet (words streak in from high right and curve down),
+  Ripple (the sung word sends a wave along the line), Fireflies (unsung words
+  drift and flicker, settle when sung), Heartbeat (the line thumps on every
+  word), Assemble (scattered, tumbled words fly home) and Orbit (unsung words
+  loop their place, tightening as sung); presets 10..15, same absolute word
+  clock as the others (seek/frame-drop safe, Reduce Motion stills them).
+  `--smoke-lyrics-sky` accepts up to 15.
+- Not reproduced: "scrambled" Sky tab labels (clean at 1280x800, 1920x1080
+  and Retina with the owner's settings) and missing NPC name tags (hologram
+  stands and named villagers draw identically in the 173 build and today's);
+  waiting on screenshots.

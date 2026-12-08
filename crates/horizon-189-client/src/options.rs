@@ -366,7 +366,7 @@ impl Options {
                     options.smoke_lyrics_art = Some(value()?.parse::<u8>()?.min(7))
                 }
                 "--smoke-lyrics-sky" => {
-                    options.smoke_lyrics_sky = Some(value()?.parse::<u8>()?.min(9))
+                    options.smoke_lyrics_sky = Some(value()?.parse::<u8>()?.min(15))
                 }
                 "--smoke-lyrics-palette" => {
                     options.smoke_lyrics_palette = Some(value()?.parse::<u8>()?.min(6))
