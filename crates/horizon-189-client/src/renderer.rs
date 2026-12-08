@@ -664,7 +664,7 @@ impl Renderer {
         };
         let planes = scene.planes(&self.world_config);
         let origin = scene.origin();
-        scene.refresh_walk();
+        scene.refresh_walk(&planes);
         let walk = scene.walk();
         let in_view = |entity: &horizon_world_189::entities::Entity| {
             crate::scene::entity_reached(walk, entity)

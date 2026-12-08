@@ -5811,3 +5811,34 @@ Base 21fed79f61 (173). Documentation and images only; no code changes.
 - New images in docs/media/bob/ (WebP, captured from the 173 gate build with
   offline fixtures, offline name only): launcher, mods menu, sky lyrics, HUD
   editor, now-playing card, mobs.
+
+## 175 — Frustum-aware occlusion walk, no GPU occlusion by default, sRGB table
+
+Base e1698c01e6 (174). Against OneClient (Argentum renderer) and Lunar in a
+local bench world (dec08-claude/bench-world: seed 8675309, render distance
+16, 80 named villagers on a platform; Fast graphics and no mipmaps to match
+the other clients' settings, 1280x720). Metal System Trace put Bob's frame in
+the vertex/tiling stage of the terrain pass (~1 ms of ~1.6 ms GPU).
+
+- `view_walk.rs`: the VisGraph walk now steps only into sections inside the
+  frustum, as `RenderGlobal.setupTerrain` does (`isBoundingBoxInFrustum` while
+  walking), every frame on a dense grid of the loaded columns (rebuilt when
+  columns change; the same camera section and view reuse the last walk).
+  Terrain scene: 4665 candidate sections become 2729. Entities follow the
+  same walk, as vanilla's renderInfos do. The old frustum-free `reachable`
+  stays as the tests' reference.
+- GPU occlusion (occluder pass, depth pyramid, occlusion test) is off by
+  default (`BOB_OCCLUDER_REACH=32` restores it). It split the frame into two
+  render passes on a tile-based GPU and, with the view walk, dropped little;
+  it also cost ~0.6 ms of CPU in the crowd scene. Medians of interleaved runs:
+  crowd 346 -> 578 FPS, terrain 428 -> 507 (with the walk and table below).
+- Terrain vertex shader: sRGB to linear through a 256-entry table (the
+  exact values) instead of three `pow` calls per vertex.
+
+Measured (quiet round, Fast graphics, 1280x720, `--bench`): crowd 372 -> 439,
+terrain 554 -> 616; with `--max-fps` (two frames in flight, like the other
+clients' GL queues) crowd 742 -> 822, terrain 706 -> 837. OneClient on the
+same scene: ~870 / ~915; Lunar ~117 / ~238. The machine was noisy (battery,
+other apps): numbers within ~10% are not significant.
+Note: the default stays one frame in flight (lower input latency); Max FPS in
+Video Settings is the setting to compare against other clients' FPS counters.

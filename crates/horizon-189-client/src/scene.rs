@@ -6,7 +6,7 @@
 //! reversed-Z with an infinite far plane, as upstream Horizon's terrain.
 use crate::{
     network::MeshUpdate,
-    terrain::{FACES, Registry, TerrainPass, TerrainVertex, Vertex, quad_indices, sees},
+    terrain::{Registry, TerrainPass, TerrainVertex, Vertex, quad_indices},
 };
 use glam::{Mat4, Vec3, Vec4};
 use horizon_protocol_47::play::PositionLook;
@@ -290,16 +290,19 @@ fn facing_visible(group: usize, eye: [f32; 3], low: [f32; 3], high: [f32; 3]) ->
 }
 
 /// Horizontal distance (blocks, to column centres) within which solid terrain is
-/// drawn first as the occluders for GPU occlusion culling. Two chunks covers the
-/// ground and walls around the player; `BOB_OCCLUDER_REACH` overrides it for
-/// measurement (0 turns occlusion off).
+/// drawn first as the occluders for GPU occlusion culling, or 0 (the default)
+/// for none. Off by default: with the frustum-aware walk the depth-pyramid test
+/// dropped little, and the occluder pass split the frame into two render passes
+/// on a tile-based GPU, so a frame cost more with it than without (bench world,
+/// Apple M5: crowd 346 vs 578 FPS, terrain 428 vs 507). `BOB_OCCLUDER_REACH=32`
+/// turns it back on for measurement.
 fn occluder_reach() -> f32 {
     static REACH: std::sync::OnceLock<f32> = std::sync::OnceLock::new();
     *REACH.get_or_init(|| {
         std::env::var("BOB_OCCLUDER_REACH")
             .ok()
             .and_then(|value| value.parse().ok())
-            .unwrap_or(32.0)
+            .unwrap_or(0.0)
     })
 }
 
@@ -337,9 +340,10 @@ fn facing_runs(
 /// `RenderGlobal.setupTerrain`'s occlusion walk: breadth-first from the
 /// camera's section, never stepping back toward the camera, and leaving a
 /// section only through a face its `VisGraph` joins to the face it was
-/// entered by. Returns the reached sections of each loaded column. Frustum
-/// culling is applied afterwards, so the walk only reruns when the camera
-/// changes section or columns change.
+/// entered by. Returns the reached sections of each loaded column. This is
+/// the walk without the frustum, the reference [`crate::view_walk`]'s tests
+/// compare against; frames use the view walk.
+#[cfg(test)]
 pub fn reachable(
     start: [i32; 3],
     visibility: impl Fn((i32, i32)) -> Option<[u64; 16]>,
@@ -356,12 +360,12 @@ pub fn reachable(
             continue;
         };
         let here = sections[at[1] as usize];
-        for (face, step) in FACES.iter().enumerate() {
+        for (face, step) in crate::terrain::FACES.iter().enumerate() {
             if directions & (1 << (face ^ 1)) != 0 {
                 continue;
             }
             if let Some(entered) = entered
-                && here & sees(entered ^ 1, face) == 0
+                && here & crate::terrain::sees(entered ^ 1, face) == 0
             {
                 continue;
             }
@@ -420,9 +424,10 @@ pub struct Scene {
     /// and a crowd's megabytes of fresh pages cost more than the copy.
     belt: wgpu::util::StagingBelt,
     upload: Option<wgpu::CommandEncoder>,
-    /// The occlusion walk's result and the camera section it started from;
-    /// `None` reruns it.
-    reached: Option<([i32; 3], HashMap<(i32, i32), u16>)>,
+    /// The frustum-aware occlusion walk, rerun when the view changes; its
+    /// grid is rebuilt when `walk_stale` (columns changed).
+    view_walk: Box<crate::view_walk::ViewWalk>,
+    walk_stale: bool,
     /// In gamma space after the world: block cracks, the enchantment glint over entity
     /// geometry it matches in depth, `renderLivingLabel` without and with a
     /// depth test, and `RenderFish` lines.
@@ -1137,7 +1142,8 @@ impl Scene {
             frame: Vec::new(),
             belt: wgpu::util::StagingBelt::new(device.clone(), 8 << 20),
             upload: None,
-            reached: None,
+            view_walk: Box::default(),
+            walk_stale: true,
             label_pipelines,
             labels,
             labels_capacity,
@@ -1294,12 +1300,12 @@ impl Scene {
         if update.origin != self.origin {
             self.columns.clear();
             self.origin = update.origin;
-            self.reached = None;
+            self.walk_stale = true;
         }
         match update.mesh {
             None => {
                 if self.columns.remove(&update.key).is_some() {
-                    self.reached = None;
+                    self.walk_stale = true;
                 }
             }
             Some(mesh) => {
@@ -1310,7 +1316,7 @@ impl Scene {
                     .get(&update.key)
                     .is_none_or(|old| old.visibility != mesh.visibility)
                 {
-                    self.reached = None;
+                    self.walk_stale = true;
                 }
                 let column = GpuColumn {
                     terrain_bounds: terrain_envelope([
@@ -1874,7 +1880,7 @@ impl Scene {
     pub fn adopt(&mut self, old: Scene) {
         self.columns = old.columns;
         self.regions = old.regions;
-        self.reached = None;
+        self.walk_stale = true;
         self.quads = old.quads;
         self.quad_capacity = old.quad_capacity;
         self.origin = old.origin;
@@ -1924,7 +1930,7 @@ impl Scene {
         self.native_draws.clear();
         self.entity_frame.clear();
         self.native_active = false;
-        self.reached = None;
+        self.walk_stale = true;
         self.fixture = None;
         self.origin = [0; 3];
         self.entity_count = 0;
@@ -2129,32 +2135,40 @@ impl Scene {
         })
     }
 
-    /// Reruns the occlusion walk when the camera changed section or columns
-    /// changed (which clears `reached`).
-    pub fn refresh_walk(&mut self) {
+    /// Reruns the occlusion walk for this view (`planes`, from
+    /// [`Self::planes`]): only sections inside the frustum are stepped into,
+    /// as `RenderGlobal.setupTerrain` does. Same camera section and view
+    /// reuse the last walk.
+    pub fn refresh_walk(&mut self, planes: &[Vec4; 5]) {
         let camera = [
             ((f64::from(self.eye.x) + self.origin[0] as f64) / 16.0).floor() as i32,
             ((f64::from(self.eye.y) + self.origin[1] as f64) / 16.0).floor() as i32,
             ((f64::from(self.eye.z) + self.origin[2] as f64) / 16.0).floor() as i32,
         ];
-        if self
-            .reached
-            .as_ref()
-            .is_none_or(|(from, _)| *from != camera)
-        {
-            let columns = &self.columns;
-            let walk = reachable(camera, |key| columns.get(&key).map(|c| c.visibility));
-            self.reached = Some((camera, walk));
+        if std::mem::take(&mut self.walk_stale) {
+            self.view_walk
+                .rebuild(self.columns.iter().map(|(&key, c)| (key, c.visibility)));
         }
+        let origin = self.origin;
+        let key = planes.map(|plane| plane.to_array());
+        self.view_walk.walk(camera, key, |[x, y, z]| {
+            let low = Vec3::new(
+                (i64::from(x) * 16 - origin[0]) as f32,
+                (i64::from(y) * 16 - origin[1]) as f32,
+                (i64::from(z) * 16 - origin[2]) as f32,
+            );
+            Self::visible(
+                planes,
+                low - Vec3::splat(1.0 / 64.0),
+                low + Vec3::splat(16.0 + 1.0 / 64.0),
+            )
+        });
     }
 
     /// The occlusion walk (after [`Self::refresh_walk`]) for
     /// [`entity_reached`]; `None` when nothing occludes.
     pub fn walk(&self) -> Option<&HashMap<(i32, i32), u16>> {
-        self.reached
-            .as_ref()
-            .filter(|(_, walk)| !walk.is_empty())
-            .map(|(_, walk)| walk)
+        self.view_walk.reached()
     }
 
     /// `TextureMap.updateAnimations` after `ticks` client ticks, with OptiFine's
@@ -2246,13 +2260,9 @@ impl Scene {
         self.native_active = false;
         self.entity_frame.clear();
         let native = self.native.is_some();
-        self.refresh_walk();
+        self.refresh_walk(&planes);
         // Outside the loaded world (or above or below it) nothing occludes.
-        let occlusion = self
-            .reached
-            .as_ref()
-            .filter(|(_, walk)| !walk.is_empty())
-            .map(|(_, walk)| walk);
+        let occlusion = self.view_walk.reached();
         let mut visible = std::mem::take(&mut self.culled);
         visible.clear();
         for (&(x, z), column) in &self.columns {
@@ -2349,7 +2359,8 @@ impl Scene {
         self.native_draws.clear();
         let eye = self.eye.to_array();
         let reach = occluder_reach();
-        let mut occluders = None;
+        // Without occlusion every draw goes in one pass.
+        let mut occluders = (reach <= 0.0).then_some(0);
         let mut spans = std::array::from_fn(|_| 0..0);
         for (which, span) in spans.iter_mut().enumerate() {
             let first = self.native_draws.len();

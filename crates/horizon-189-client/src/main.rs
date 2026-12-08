@@ -74,6 +74,7 @@ mod ui;
 mod updater;
 mod upscale;
 mod view;
+mod view_walk;
 mod watchdog;
 mod weather;
 mod wheel;
