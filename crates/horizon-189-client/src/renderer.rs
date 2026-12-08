@@ -27,6 +27,8 @@ pub struct Renderer {
     view_distance: u8,
     pose: PositionLook,
     entity_vertices: Vec<crate::terrain::Vertex>,
+    /// Entity culling's per-entity results (`entity_cull`).
+    entity_cull: Box<crate::entity_cull::Cache>,
     /// See-through and depth-tested label vertices, reused between frames.
     label_vertices: [Vec<crate::terrain::Vertex>; 5],
     ui: Option<crate::ui::Pass>,
@@ -196,6 +198,7 @@ impl Renderer {
             view_distance,
             pose: PositionLook::default(),
             entity_vertices: Vec::new(),
+            entity_cull: Box::default(),
             label_vertices: Default::default(),
             ui,
             glass,
@@ -684,7 +687,40 @@ impl Renderer {
             }
             None => entities,
         };
-        self.entities_drawn = drawn.iter().filter(|(_, e)| in_view(e)).count();
+        // Entity culling: models behind walls are skipped; their name tags
+        // still draw (through walls, as vanilla's do).
+        let now = std::time::Instant::now();
+        let eye = scene.eye_world();
+        let mut hidden = std::collections::HashSet::new();
+        if entity_culling() {
+            let scene: &Scene = scene;
+            for (id, entity) in drawn {
+                if !in_view(entity) || never_culled(entity) {
+                    continue;
+                }
+                let feet: [f64; 3] = std::array::from_fn(|axis| {
+                    let previous = entity.previous[axis];
+                    previous + (entity.position[axis] - previous) * f64::from(partial)
+                });
+                let near = (0..3).map(|a| (feet[a] - eye[a]).powi(2)).sum::<f64>() < 4.0;
+                if !near
+                    && self.entity_cull.hidden(*id, now, eye, feet, |low, high| {
+                        scene.sight_blocked(low, high)
+                    })
+                {
+                    hidden.insert(std::ptr::from_ref(entity) as usize);
+                }
+            }
+            if self.entity_cull.len() > 4 * drawn.len() + 64 {
+                let alive: std::collections::HashSet<i32> =
+                    drawn.iter().map(|(id, _)| *id).collect();
+                self.entity_cull.retain(|id| alive.contains(&id));
+            }
+        }
+        let model_in_view = |entity: &horizon_world_189::entities::Entity| {
+            in_view(entity) && !hidden.contains(&(std::ptr::from_ref(entity) as usize))
+        };
+        self.entities_drawn = drawn.iter().filter(|(_, e)| model_in_view(e)).count();
         crate::models::entities(
             &mut vertices,
             drawn,
@@ -696,7 +732,7 @@ impl Renderer {
             &mut glint,
             crate::models::millis(),
             angler,
-            &in_view,
+            &model_in_view,
         );
         vertices.extend_from_slice(extra);
         for head in heads {
@@ -1568,4 +1604,21 @@ mod eye_tests {
         let stand = entities.get(9).unwrap();
         assert_eq!(debug_eye_height(stand, 1.975), Some(1.975 * 0.9));
     }
+}
+
+/// Entity culling is on unless `BOB_ENTITY_CULL=0` (for measurement).
+fn entity_culling() -> bool {
+    static ON: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
+    *ON.get_or_init(|| std::env::var_os("BOB_ENTITY_CULL").is_none_or(|v| v != "0"))
+}
+
+/// Large or special models drawn whatever the rays say: ghast, giant, slime,
+/// magma cube, ender dragon, wither, iron golem, and fishing bobbers and
+/// paintings (thin or wall-mounted).
+fn never_culled(entity: &horizon_world_189::entities::Entity) -> bool {
+    use horizon_world_189::entities::Kind;
+    matches!(
+        entity.kind,
+        Kind::Mob(53 | 55 | 56 | 62 | 63 | 64 | 99) | Kind::Object(90) | Kind::Painting
+    )
 }

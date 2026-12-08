@@ -21,6 +21,7 @@ mod connection;
 mod container_input;
 mod controls_screen;
 mod debug;
+mod entity_cull;
 mod fight_mode;
 mod frame_stats;
 mod framed_art;

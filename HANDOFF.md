@@ -5862,3 +5862,21 @@ Base f85a7888dd (175). The owner chose it on by default.
   This morning's default build to today's build with Max FPS: 2.06x crowd,
   1.93x terrain. OneClient measured ~870 / ~915 earlier (not re-measured on
   the quiet machine).
+
+## 177 — Entity culling
+
+Base 4d0c9411c8 (176). The EntityCulling mod's idea, without a world lock.
+
+- The mesher writes each section's opaque full blocks as 4096 bits
+  (`ColumnMesh::opaque`, 512 bytes, `None` when a section has none); the
+  scene keeps them per column. `entity_cull::hidden` casts voxel rays from the
+  eye to an entity's box (8 corners pulled in 0.05, and the centre) through
+  those bits; when every ray crosses an opaque block, the model is skipped.
+  Name tags still draw (through walls, as vanilla's do), so nothing seen
+  changes. Results are cached per entity for 50 ms; entities beyond 64 blocks,
+  within 2 blocks of the eye, or large/special (ghast, giant, slimes, dragon,
+  wither, iron golem, bobbers, paintings) are never culled. An eye inside an
+  opaque block hides nothing. `BOB_ENTITY_CULL=0` turns it off (measurement).
+- Bench world, Max FPS, 1280x720, Fast graphics: open crowd 1304 -> 1299 FPS
+  (nothing to cull, no cost); the 80 villagers behind a stone wall 1333/1330
+  -> 1378/1377 FPS, CPU per frame 316 -> 225 us. Off: 1333.

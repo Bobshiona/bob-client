@@ -95,6 +95,8 @@ struct GpuColumn {
     /// Extent of the block-entity geometry, relative to the mesh origin.
     entity_bounds: Option<[f32; 6]>,
     visibility: [u64; 16],
+    /// `ColumnMesh::opaque`.
+    opaque: crate::entity_cull::Sections,
     /// `ColumnMesh::animated`.
     animated: u32,
 }
@@ -1312,7 +1314,7 @@ impl Scene {
                     self.walk_stale = true;
                 }
             }
-            Some(mesh) => {
+            Some(mut mesh) => {
                 // Block edits that keep every section's face connectivity
                 // leave the occlusion walk as it was.
                 if self
@@ -1329,6 +1331,7 @@ impl Scene {
                         &mesh.translucent,
                     ]),
                     visibility: mesh.visibility,
+                    opaque: std::mem::take(&mut mesh.opaque),
                     animated: mesh.animated,
                     entity_bounds: vertex_bounds(&mesh.entity),
                     passes: [
@@ -2177,6 +2180,20 @@ impl Scene {
                 low + Vec3::splat(16.0 + 1.0 / 64.0),
             )
         });
+    }
+
+    /// Whether every line of sight from the eye to the box `low`..`high`
+    /// (world coordinates) crosses an opaque block (`entity_cull::hidden`).
+    pub fn sight_blocked(&self, low: [f64; 3], high: [f64; 3]) -> bool {
+        let eye = self.eye_world();
+        let mut blocks =
+            crate::entity_cull::Blocks::new(|key| self.columns.get(&key).map(|c| &c.opaque));
+        crate::entity_cull::hidden(&mut blocks, eye, low, high)
+    }
+
+    /// The camera's eye in world coordinates.
+    pub fn eye_world(&self) -> [f64; 3] {
+        std::array::from_fn(|a| f64::from(self.eye[a]) + self.origin[a] as f64)
     }
 
     /// The occlusion walk (after [`Self::refresh_walk`]) for

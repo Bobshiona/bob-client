@@ -309,6 +309,8 @@ pub struct ColumnMesh {
     pub entity: Vec<Vertex>,
     /// `VisGraph` face connectivity per section (see `visibility`).
     pub visibility: [u64; 16],
+    /// Opaque full blocks per section, for entity culling (`entity_cull`).
+    pub opaque: crate::entity_cull::Sections,
     /// Bits of the `Registry::animations` the terrain passes sample.
     pub animated: u32,
 }
@@ -2059,6 +2061,9 @@ impl Registry {
             section.states().unpack(&mut states);
             mesh.visibility[section_y] =
                 visibility(|index| self.opaque(BlockState(states[index]).block_id()));
+            mesh.opaque[section_y] = crate::entity_cull::section_bits(|index| {
+                self.opaque(BlockState(states[index]).block_id())
+            });
             for (index, &raw) in states.iter().enumerate() {
                 if raw == 0 {
                     continue;
