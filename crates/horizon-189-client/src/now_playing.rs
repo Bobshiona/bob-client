@@ -279,6 +279,7 @@ fn watch(state: &Arc<Mutex<State>>, child: &Mutex<Option<Child>>, stop: &AtomicB
                     continue;
                 }
                 last_art = Some(fingerprint);
+                eprintln!("COVER_MEDIA bytes={}", data.len() * 3 / 4);
                 queue_cover(state, key, data.trim().to_owned());
             }
         }
@@ -331,6 +332,9 @@ fn queue_cover(state: &Arc<Mutex<State>>, key: String, data: String) {
                     .decode(data)
                     .ok()
                     .and_then(|bytes| covers::prepare(&bytes, &key));
+                if art.is_none() {
+                    eprintln!("COVER_DECODE_FAILED");
+                }
                 if let Some(art) = art {
                     let mut s = lock(&shared);
                     if s.covers.len() >= 32 {
@@ -386,6 +390,8 @@ fn report(state: &Arc<Mutex<State>>, report: Option<(Track, f64, bool)>) {
             });
     }
     if !same {
+        // Which player is reporting, for the cover diagnostics (no titles).
+        eprintln!("NOW_PLAYING_TRACK app={}", track.app);
         art_fallback(state, track.clone(), track.key());
     }
     s.track = Some(track);
@@ -414,17 +420,28 @@ fn art_fallback(state: &Arc<Mutex<State>>, track: Track, key: String) {
                 return;
             }
             let agent = agent();
-            let found = get_json(
+            let term = format!("{artist} {title}");
+            // Deezer first (its catalogue covers Latin and dancehall well),
+            // then the iTunes Search API. Both need no key or account.
+            let deezer = get_json(
                 agent
-                    .get("https://itunes.apple.com/search")
-                    .query("term", &format!("{artist} {title}"))
-                    .query("entity", "song")
-                    .query("limit", "10"),
-            );
-            let Some(url) = found
-                .as_ref()
-                .and_then(|found| pick_cover(found, &title, track.duration))
-            else {
+                    .get("https://api.deezer.com/search")
+                    .query("q", &term)
+                    .query("limit", "15"),
+            )
+            .and_then(|found| pick_deezer(&found, &title, &artist, track.duration));
+            let url = deezer.or_else(|| {
+                get_json(
+                    agent
+                        .get("https://itunes.apple.com/search")
+                        .query("term", &term)
+                        .query("entity", "song")
+                        .query("limit", "15"),
+                )
+                .and_then(|found| pick_cover(&found, &title, &artist, track.duration))
+            });
+            let Some(url) = url else {
+                eprintln!("COVER_LOOKUP_MISS");
                 return;
             };
             crate::fight_mode::wait();
@@ -444,32 +461,108 @@ fn art_fallback(state: &Arc<Mutex<State>>, track: Track, key: String) {
                 return;
             }
             use base64::Engine;
+            eprintln!("COVER_LOOKUP_FOUND bytes={}", bytes.len());
             let data = base64::engine::general_purpose::STANDARD.encode(&bytes);
             queue_cover(&state, key, data);
         });
 }
 
-/// The best match's cover URL at 600 pixels: the same title first, among
-/// results near the song's length.
-pub fn pick_cover(found: &serde_json::Value, title: &str, duration: f64) -> Option<String> {
-    let results = found.get("results")?.as_array()?;
-    let near: Vec<&serde_json::Value> = results
-        .iter()
-        .filter(|r| {
-            let ms = r
-                .get("trackTimeMillis")
-                .and_then(serde_json::Value::as_f64)
-                .unwrap_or(0.0);
-            duration <= 0.0 || ms <= 0.0 || (ms / 1000.0 - duration).abs() < 6.0
+/// Lowercase letters and digits only, for loose title and artist matching.
+fn plain(text: &str) -> String {
+    text.chars()
+        .filter(|c| c.is_alphanumeric())
+        .flat_map(char::to_lowercase)
+        .collect()
+}
+
+/// The best of a search's (title, artist, seconds, cover URL) candidates:
+/// it must share the title (or the artist, at the song's length); the
+/// artist and a length within six seconds break ties.
+fn best_cover(
+    candidates: impl Iterator<Item = (String, String, f64, String)>,
+    title: &str,
+    artist: &str,
+    duration: f64,
+) -> Option<String> {
+    let (want_title, want_artist) = (plain(title), plain(artist));
+    // The lead artist alone: "Bad Bunny, Jhayco" matches "Bad Bunny".
+    let lead = plain(artist.split([',', '&']).next().unwrap_or(artist));
+    candidates
+        .filter_map(|(t, a, seconds, url)| {
+            let (t, a) = (plain(&t), plain(&a));
+            let same_title = !want_title.is_empty()
+                && (t == want_title || t.starts_with(&want_title) || want_title.starts_with(&t));
+            let same_artist = !lead.is_empty() && (a.contains(&lead) || want_artist.contains(&a));
+            let near = duration <= 0.0 || seconds <= 0.0 || (seconds - duration).abs() < 6.0;
+            if !(same_title || same_artist && near) || url.is_empty() {
+                return None;
+            }
+            let score = 4 * u8::from(same_title) + 2 * u8::from(same_artist) + u8::from(near);
+            Some((score, url))
         })
-        .collect();
-    let same = |r: &&&serde_json::Value| {
-        r.get("trackName")
+        .max_by_key(|(score, _)| *score)
+        .map(|(_, url)| url)
+}
+
+/// Deezer search results' best cover, at 1000 pixels.
+pub fn pick_deezer(
+    found: &serde_json::Value,
+    title: &str,
+    artist: &str,
+    duration: f64,
+) -> Option<String> {
+    let text = |v: &serde_json::Value, k: &str| {
+        v.get(k)
             .and_then(serde_json::Value::as_str)
-            .is_some_and(|n| n.eq_ignore_ascii_case(title))
+            .unwrap_or("")
+            .to_owned()
     };
-    let best = near.iter().find(same).or(near.first())?;
-    let url = best.get("artworkUrl100")?.as_str()?;
+    best_cover(
+        found.get("data")?.as_array()?.iter().map(|r| {
+            (
+                text(r, "title"),
+                r.get("artist").map_or(String::new(), |a| text(a, "name")),
+                r.get("duration")
+                    .and_then(serde_json::Value::as_f64)
+                    .unwrap_or(0.0),
+                r.get("album")
+                    .map_or(String::new(), |a| text(a, "cover_xl")),
+            )
+        }),
+        title,
+        artist,
+        duration,
+    )
+}
+
+/// iTunes Search results' best cover, at 600 pixels.
+pub fn pick_cover(
+    found: &serde_json::Value,
+    title: &str,
+    artist: &str,
+    duration: f64,
+) -> Option<String> {
+    let text = |v: &serde_json::Value, k: &str| {
+        v.get(k)
+            .and_then(serde_json::Value::as_str)
+            .unwrap_or("")
+            .to_owned()
+    };
+    let url = best_cover(
+        found.get("results")?.as_array()?.iter().map(|r| {
+            (
+                text(r, "trackName"),
+                text(r, "artistName"),
+                r.get("trackTimeMillis")
+                    .and_then(serde_json::Value::as_f64)
+                    .map_or(0.0, |ms| ms / 1000.0),
+                text(r, "artworkUrl100"),
+            )
+        }),
+        title,
+        artist,
+        duration,
+    )?;
     url.rfind("100x100bb")
         .map(|at| format!("{}600x600bb.jpg", &url[..at]))
 }
@@ -829,6 +922,39 @@ fn netease(
 }
 
 #[cfg(test)]
+mod cover_probe {
+    use super::*;
+    #[test]
+    #[ignore = "network"]
+    fn lookup_supplies_a_cover() {
+        let state = Arc::new(Mutex::new(State::default()));
+        for (artist, title, duration) in [
+            ("Bad Bunny", "DtMF", 237.0),
+            ("KAROL G", "Si Antes Te Hubiera Conocido", 195.0),
+            ("Lady Gaga", "Die With A Smile", 251.0),
+        ] {
+            let track = Track {
+                title: title.into(),
+                artist: artist.into(),
+                album: String::new(),
+                duration,
+                app: "com.spotify.client".into(),
+            };
+            report(&state, Some((track.clone(), 1.0, true)));
+            let mut got = false;
+            for _ in 0..80 {
+                std::thread::sleep(Duration::from_millis(100));
+                if lock(&state).covers.contains_key(&track.key()) {
+                    got = true;
+                    break;
+                }
+            }
+            println!("COVER_PROBE {artist} - {title}: {got}");
+        }
+    }
+}
+
+#[cfg(test)]
 mod tests {
     use super::*;
 
@@ -896,13 +1022,30 @@ mod tests {
              "artworkUrl100": "https://a/b.jpg/100x100bb.jpg"},
         ]});
         assert_eq!(
-            pick_cover(&found, "Blueming", 217.0)
+            pick_cover(&found, "Blueming", "IU", 217.0)
                 .as_deref()
                 .map(|url| url.replace("600x600bb.jpg", "64x64bb.png"))
                 .as_deref(),
             Some("https://a/b.jpg/64x64bb.png")
         );
-        assert!(pick_cover(&serde_json::json!({"results": []}), "x", 0.0).is_none());
+        assert!(pick_cover(&serde_json::json!({"results": []}), "x", "y", 0.0).is_none());
+        // A same-named song by someone else loses to the artist's own, and
+        // an unrelated result is never taken just for being first.
+        let deezer = serde_json::json!({"data": [
+            {"title": "DtMF Bad Bunny", "duration": 180, "artist": {"name": "D'SH!T"},
+             "album": {"cover_xl": "https://d/x.jpg"}},
+            {"title": "DtMF", "duration": 237, "artist": {"name": "Bad Bunny"},
+             "album": {"cover_xl": "https://d/b.jpg"}},
+        ]});
+        assert_eq!(
+            pick_deezer(&deezer, "DtMF", "Bad Bunny", 237.0).as_deref(),
+            Some("https://d/b.jpg")
+        );
+        let unrelated = serde_json::json!({"data": [
+            {"title": "Bipolar", "duration": 252, "artist": {"name": "Chanell"},
+             "album": {"cover_xl": "https://d/c.jpg"}},
+        ]});
+        assert!(pick_deezer(&unrelated, "DtMF", "Bad Bunny", 237.0).is_none());
         let mut png_bytes = Vec::new();
         {
             let mut encoder = png::Encoder::new(&mut png_bytes, 2, 1);

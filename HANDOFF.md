@@ -5765,3 +5765,33 @@ two windows); Codex's boat, cart and slope captures re-inspected. Quiet A/B
 vs b912d3d895, three pairs, steady: lobby p50 +0.12%, CPU p99 +2.71%;
 flyover p50 +0.42%, CPU p99 +3.11%; BENCH_REGRESSION=0. The earlier failure
 was the busy machine.
+
+## 173 — Invisible mobs' names, poster/sheet arrival together, cover lookup
+
+Base f65189df7b (172). From the owner's Hypixel sessions.
+
+- Floating names: invisible mobs still drew their custom names. Servers park
+  an invisible named wither in front of the player for boss-bar text
+  (Hypixel's lobby and queue ads), so that name followed the view far out.
+  Mob labels now follow `RendererLivingEntity.canRenderName` and skip
+  invisible mobs; armor stands keep `RenderArmorStand`'s own rule, so
+  holograms still show. Capture before/after: an invisible named zombie's
+  name is gone, a visible zombie and an invisible named stand keep theirs
+  (dec08-claude/captures-labels). The boss bar itself is not drawn yet.
+- Right Shift menu: the sleeves moved on the focus spring while the sheet on
+  the right used its own 0.16 s timer and the front sleeve a 0.14 s flip, so
+  one arrived before the other. The sheet's slide, fade and unfold and the
+  front sleeve's flip now all follow the one spring (`arrival`), sliding in
+  from the side the new sleeve comes from.
+- Cover lookup: Deezer search first, then iTunes, each scored on title,
+  lead artist and length; an unrelated first result is never taken. The
+  iTunes-only lookup missed songs whose top results were other artists'
+  (DtMF). Ignored-network probe: covers found for DtMF, Si Antes Te Hubiera
+  Conocido and Die With A Smile. game.log now records NOW_PLAYING_TRACK app=,
+  COVER_MEDIA, COVER_LOOKUP_FOUND/MISS and COVER_DECODE_FAILED (no titles),
+  so the next session shows which source each cover came from.
+
+Checks: workshop gate all PASS (watchdog packets=234); menu captures (Lyrics
+and Armor sheets beside their sleeves) and label captures inspected. Quiet
+A/B vs b912d3d895, three pairs: lobby p50 +1.17%, CPU p99 -0.67%; flyover
+p50 -0.07%, CPU p99 +2.00%; BENCH_REGRESSION=0.

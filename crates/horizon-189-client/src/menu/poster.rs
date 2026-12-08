@@ -206,7 +206,11 @@ fn motion(row: u32, frame: u32) -> Image {
 /// Once-only strips: 22 ms a frame (the motion spec's 176 ms strips).
 const FRAME: f32 = 0.022;
 /// The front poster's flip-in.
-const FLIP: f32 = 0.14;
+/// How far the front poster has arrived (0 at the step, 1 settled): the
+/// one spring the posters, the front poster's flip and the sheet all follow.
+fn arrival(menu: &Menu) -> f32 {
+    (1.0 - (menu.focus as f32 - menu.focus_f).abs()).clamp(0.0, 1.0)
+}
 
 fn chrome(rect: [u32; 4]) -> Image {
     Image::Poster(CHROME, rect)
@@ -1133,11 +1137,7 @@ fn draw_poster(
     let mut to = p.corners.map(|[x, y]| [x, y - lift]);
     // The front poster flips in edge-on when it arrives, showing its back
     // for the first part of the turn.
-    let flip = if front {
-        (menu.flip_t / FLIP).min(1.0)
-    } else {
-        1.0
-    };
+    let flip = if front { arrival(menu) } else { 1.0 };
     if flip < 1.0 {
         let mid = to.iter().map(|c| c[0]).sum::<f32>() / 4.0;
         let squeeze = ease(flip).max(0.04);
@@ -1356,21 +1356,23 @@ fn draw_sheet(
     m: Mock,
 ) {
     let e = ease(menu.shown);
-    // The sheet slides in a little each time the front poster changes.
-    let t = ease(menu.panel_t);
+    // The sheet rides the same spring as the posters: it slides in from the
+    // side the new poster comes from and settles as that poster does, so
+    // the two arrive together instead of one catching up with the other.
+    let t = arrival(menu);
     let a = e * t.max(0.2);
     let hover = |r: [f32; 4]| menu.open && inside(r, mouse);
     let r = sheet.rect;
     // The parchment unfolds from the poster's edge (B4), then the real sheet
     // takes over.
-    if menu.panel_t < 1.0 {
-        let frame = (menu.panel_t * 8.0) as u32;
+    if t < 0.98 {
+        let frame = (t * 8.0) as u32;
         let g = (r[2] - r[0]) * 0.09;
         let unfold = [r[0] - g, r[1] - g, r[2] + g, r[3] + g];
         canvas.art(motion(9, frame), unfold, e * (1.0 - t).clamp(0.0, 1.0));
     }
     let shift = canvas.shift;
-    canvas.shift[0] += (1.0 - t) * m.s(16.0);
+    canvas.shift[0] += (menu.focus as f32 - menu.focus_f).clamp(-1.0, 1.0) * m.s(16.0);
     // The owner's parchment, twice the mockup's sheet in size.
     canvas.art(Image::Poster(SHEET, [0, 0, 1024, 995]), r, e * t.max(0.15));
     text_mid(

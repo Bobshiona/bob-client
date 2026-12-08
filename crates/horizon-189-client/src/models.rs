@@ -1799,6 +1799,14 @@ pub fn nametags(
                 if !entity.name_visible || distance > 64.0 * 64.0 {
                     continue;
                 }
+                // `RendererLivingEntity.canRenderName`: an invisible mob shows
+                // no name. Servers park an invisible, named wither in front
+                // of the player for the boss-bar text (Hypixel's lobby ads);
+                // its name followed the view far out. Armor stands override
+                // the check (`RenderArmorStand`), so holograms still show.
+                if entity.invisible() && entity.kind != Kind::Object(78) {
+                    continue;
+                }
                 let at = position(entity, partial, origin)
                     + Vec3::new(0.0, entity.label_height() as f32, 0.0);
                 label(through, tested, at, name, false);
