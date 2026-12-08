@@ -54,6 +54,10 @@ pub fn entity_reached(walk: Option<&HashMap<(i32, i32), u16>>, entity: &Entity) 
 }
 use std::{collections::HashMap, error::Error};
 
+/// Video Settings' Fog Culling (on by default): the walk skips sections whose
+/// every point is at or past the fog end, where terrain draws only as fog.
+pub static FOG_CULLING: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(true);
+
 const MIP_LEVELS: u32 = 5;
 /// Vanilla-like daytime fog and sky, sRGB (0.66, 0.78, 1.0) in linear light.
 pub const SKY: [f64; 3] = [0.392, 0.571, 1.0];
@@ -2151,12 +2155,22 @@ impl Scene {
         }
         let origin = self.origin;
         let key = planes.map(|plane| plane.to_array());
-        self.view_walk.walk(camera, key, |[x, y, z]| {
+        let limit = if FOG_CULLING.load(std::sync::atomic::Ordering::Relaxed) {
+            self.fog_end
+        } else {
+            f32::INFINITY
+        };
+        let eye = self.eye;
+        self.view_walk.walk(camera, key, limit, |[x, y, z]| {
             let low = Vec3::new(
                 (i64::from(x) * 16 - origin[0]) as f32,
                 (i64::from(y) * 16 - origin[1]) as f32,
                 (i64::from(z) * 16 - origin[2]) as f32,
             );
+            // Wholly in the fog: every point at or past the fog end.
+            if eye.clamp(low, low + Vec3::splat(16.0)).distance(eye) >= limit {
+                return false;
+            }
             Self::visible(
                 planes,
                 low - Vec3::splat(1.0 / 64.0),

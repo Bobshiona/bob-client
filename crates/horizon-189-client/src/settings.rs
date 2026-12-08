@@ -355,6 +355,10 @@ pub struct Video {
     pub clouds: u8,
     /// `entityShadows`.
     pub entity_shadows: bool,
+    /// Fog Culling: terrain sections wholly inside the fog (every point at or
+    /// past the fog end) are not drawn; the sky shows where vanilla draws
+    /// fog-coloured silhouettes.
+    pub fog_culling: bool,
     /// Max FPS: with no frame limit, the CPU prepares the next frame while
     /// the GPU draws this one (two frames in flight) instead of waiting.
     pub max_fps: bool,
@@ -377,6 +381,7 @@ impl Default for Video {
             mipmaps: 4,
             clouds: 1,
             entity_shadows: true,
+            fog_culling: true,
             max_fps: false,
         }
     }
@@ -889,6 +894,7 @@ impl Settings {
                 mipmaps: number("mipmaps").map_or(d.mipmaps, |n| n.clamp(0.0, 4.0) as u8),
                 clouds: number("clouds").map_or(d.clouds, |n| n.clamp(0.0, 1.0) as u8),
                 entity_shadows: flag("entity_shadows", d.entity_shadows),
+                fog_culling: flag("fog_culling", d.fog_culling),
                 max_fps: flag("max_fps", d.max_fps),
             };
         }
@@ -1042,6 +1048,7 @@ impl Settings {
                 "mipmaps": self.video.mipmaps,
                 "clouds": self.video.clouds,
                 "entity_shadows": self.video.entity_shadows,
+                "fog_culling": self.video.fog_culling,
                 "max_fps": self.video.max_fps,
                 "render_scale": self.video.render_scale,
             },

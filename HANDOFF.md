@@ -5842,3 +5842,23 @@ same scene: ~870 / ~915; Lunar ~117 / ~238. The machine was noisy (battery,
 other apps): numbers within ~10% are not significant.
 Note: the default stays one frame in flight (lower input latency); Max FPS in
 Video Settings is the setting to compare against other clients' FPS counters.
+
+## 176 — Fog Culling (Video Settings, on by default)
+
+Base f85a7888dd (175). The owner chose it on by default.
+
+- The view walk no longer enters a section whose every point is at or past
+  the fog end (spherical, as the terrain shader's fog): such terrain draws only
+  as fog colour. The sky now shows where vanilla draws fog-coloured
+  silhouettes at the horizon. Video Settings > Fog Culling turns it off
+  (`video.fog_culling`, saved; `scene::FOG_CULLING` carries it to the walk,
+  whose cache key now includes the limit). Entities in culled sections are
+  skipped with them (fully fogged).
+- Bench world, quiet machine on power (175's figures were taken on battery
+  with other apps busy and read low), 1280x720, Fast graphics, one round
+  (a second round agreed where load stayed low):
+  default mode crowd 630 -> 737 FPS, terrain 599 -> 787;
+  `--max-fps` crowd 1039 -> 1300, terrain 818 -> 1155 (base = 173 build).
+  This morning's default build to today's build with Max FPS: 2.06x crowd,
+  1.93x terrain. OneClient measured ~870 / ~915 earlier (not re-measured on
+  the quiet machine).

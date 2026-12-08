@@ -375,6 +375,7 @@ impl App {
         self.sensitivity = video.sensitivity;
         self.view_bobbing = video.view_bobbing;
         self.gui_scale = video.gui_scale;
+        crate::scene::FOG_CULLING.store(video.fog_culling, std::sync::atomic::Ordering::Relaxed);
         if let Some(registry) = self.renderer.as_ref().and_then(|r| r.registry.as_ref())
             && registry.set_fancy_graphics(video.fancy_graphics)
         {

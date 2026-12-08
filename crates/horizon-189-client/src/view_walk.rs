@@ -25,8 +25,8 @@ pub struct ViewWalk {
     queue: VecDeque<([i32; 3], u8, u8)>,
     /// The walk's result: reached sections of each reached column.
     reached: HashMap<(i32, i32), u16>,
-    /// The camera section and view the result belongs to.
-    last: Option<([i32; 3], [[f32; 4]; 5])>,
+    /// The camera section, view and fog limit the result belongs to.
+    last: Option<([i32; 3], [[f32; 4]; 5], f32)>,
 }
 
 const NONE: u8 = 6;
@@ -73,20 +73,21 @@ impl ViewWalk {
         self.visibility[index].as_ref().map(|v| (index, v))
     }
 
-    /// Walk from `start` for the view `planes` (only to tell a new view from
-    /// the last one), entering only sections for which `in_view` holds. A
-    /// camera outside the loaded world reaches nothing, which callers read as
-    /// "nothing occludes".
+    /// Walk from `start` for the view `planes` and fog `limit` (only to tell
+    /// a new view from the last one), entering only sections for which
+    /// `in_view` holds. A camera outside the loaded world reaches nothing,
+    /// which callers read as "nothing occludes".
     pub fn walk(
         &mut self,
         start: [i32; 3],
         planes: [[f32; 4]; 5],
+        limit: f32,
         in_view: impl Fn([i32; 3]) -> bool,
     ) {
-        if self.last == Some((start, planes)) {
+        if self.last == Some((start, planes, limit)) {
             return;
         }
-        self.last = Some((start, planes));
+        self.last = Some((start, planes, limit));
         for &index in &self.touched {
             self.masks[index as usize] = 0;
         }
@@ -175,7 +176,7 @@ mod tests {
         for start in [[0, 4, 0], [2, 1, -1], [-3, 15, 3], [1, 0, 1]] {
             let expected = crate::scene::reachable(start, lookup);
             let mut walk = grid(&columns);
-            walk.walk(start, [[0.0; 4]; 5], |_| true);
+            walk.walk(start, [[0.0; 4]; 5], 0.0, |_| true);
             assert_eq!(
                 walk.reached().cloned().unwrap_or_default(),
                 expected,
@@ -191,18 +192,18 @@ mod tests {
         let mut walk = grid(&columns);
         // Looking along +x, but column 1 is out of view: column 2 and 3 are
         // reachable only through it (no sideways columns are loaded).
-        walk.walk([0, 4, 0], [[1.0; 4]; 5], |s| s[0] != 1);
+        walk.walk([0, 4, 0], [[1.0; 4]; 5], 0.0, |s| s[0] != 1);
         let reached = walk.reached().expect("start reached");
         assert!(reached.contains_key(&(0, 0)));
         assert!(!reached.contains_key(&(1, 0)));
         assert!(!reached.contains_key(&(2, 0)));
         // The camera's own section is always reached, even out of view.
         let mut walk = grid(&columns);
-        walk.walk([0, 4, 0], [[2.0; 4]; 5], |_| false);
+        walk.walk([0, 4, 0], [[2.0; 4]; 5], 0.0, |_| false);
         assert_eq!(walk.reached().expect("start")[&(0, 0)], 1 << 4);
         // Outside the loaded world nothing is reached (nothing occludes).
         let mut walk = grid(&columns);
-        walk.walk([9, 4, 0], [[3.0; 4]; 5], |_| true);
+        walk.walk([9, 4, 0], [[3.0; 4]; 5], 0.0, |_| true);
         assert!(walk.reached().is_none());
     }
 
@@ -211,11 +212,11 @@ mod tests {
         let open = [ALL_VISIBLE; 16];
         let columns: Vec<_> = (0..3).map(|x| ((x, 0), open)).collect();
         let mut walk = grid(&columns);
-        walk.walk([0, 4, 0], [[1.0; 4]; 5], |_| true);
+        walk.walk([0, 4, 0], [[1.0; 4]; 5], 0.0, |_| true);
         assert!(walk.reached().expect("all")[&(2, 0)] != 0);
         // Same camera section and view: the predicate is not consulted.
-        walk.walk([0, 4, 0], [[1.0; 4]; 5], |_| panic!("reused"));
-        walk.walk([0, 4, 0], [[4.0; 4]; 5], |s| s[0] == 0);
+        walk.walk([0, 4, 0], [[1.0; 4]; 5], 0.0, |_| panic!("reused"));
+        walk.walk([0, 4, 0], [[4.0; 4]; 5], 0.0, |s| s[0] == 0);
         assert!(!walk.reached().expect("start").contains_key(&(2, 0)));
     }
 }

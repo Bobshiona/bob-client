@@ -196,6 +196,8 @@ enum Target {
     MaxFps,
     /// Entity Shadows: ON / OFF.
     EntityShadows,
+    /// Fog Culling: ON / OFF.
+    FogCulling,
     /// Statistics on the game menu.
     Stats,
     /// GuiStats' General tab: the only list this client draws.
@@ -240,7 +242,7 @@ const SEARCHING: [&str; 7] = [
 /// `GuiVideoSettings`' options this client has, in its order.
 // GuiVideoSettings (ayb), verified against the owned 1.8.9 jar. Native
 // extensions follow its options, except Max FPS directly follows its frame cap.
-const VIDEO_ROWS: [Target; 19] = [
+const VIDEO_ROWS: [Target; 20] = [
     Target::Graphics,
     Target::Slider(Slider::Distance),
     Target::Inert("options.ao"),
@@ -258,6 +260,7 @@ const VIDEO_ROWS: [Target; 19] = [
     Target::Inert("options.blockAlternatives"),
     Target::Inert("options.vbo"),
     Target::EntityShadows,
+    Target::FogCulling,
     Target::Slider(Slider::Scale),
     Target::WindowSize,
 ];
@@ -932,6 +935,10 @@ impl Pause {
                 video.entity_shadows = !video.entity_shadows;
                 Click::Changed
             }
+            Target::FogCulling => {
+                video.fog_culling = !video.fog_culling;
+                Click::Changed
+            }
             Target::Graphics => {
                 video.fancy_graphics = !video.fancy_graphics;
                 Click::Changed
@@ -1330,12 +1337,16 @@ impl Pause {
                 | Target::Vsync
                 | Target::Graphics
                 | Target::MenuStyle
-                | Target::EntityShadows => {
+                | Target::EntityShadows
+                | Target::FogCulling => {
                     let (label, on) = match target {
                         Target::Bobbing => (translate("options.viewBobbing"), video.view_bobbing),
                         Target::MaxFps => (translate("horizon.options.maxFps"), video.max_fps),
                         Target::EntityShadows => {
                             (translate("options.entityShadows"), video.entity_shadows)
+                        }
+                        Target::FogCulling => {
+                            (translate("horizon.options.fogCulling"), video.fog_culling)
                         }
                         Target::Fullscreen => (translate("options.fullscreen"), video.fullscreen),
                         Target::Vsync => {
@@ -1533,6 +1544,11 @@ impl Pause {
                     "{}: {}",
                     translate("options.entityShadows"),
                     on_off(video.entity_shadows)
+                ),
+                Target::FogCulling => format!(
+                    "{}: {}",
+                    translate("horizon.options.fogCulling"),
+                    on_off(video.fog_culling)
                 ),
                 Target::Graphics => format!(
                     "{}: {}",
