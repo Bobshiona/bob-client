@@ -126,6 +126,9 @@ pub const EXTRA_OPTIONS: [(&str, &str, &[&str]); 20] = [
             "Heartbeat",
             "Assemble",
             "Orbit",
+            "Shooting star",
+            "Messages",
+            "Moon",
         ],
     ),
     // Sky extras (Sky and Clouds styles), indices 14..=19.
@@ -363,6 +366,24 @@ pub struct WorldLine {
     pub aurora: Option<([f32; 3], [f32; 3], f32)>,
     /// Seconds since lyrics began showing, for slow ambient motion.
     pub time: f32,
+    /// The beat: 1 as a word lands, decaying fast (stars and aurora pulse).
+    pub pulse: f32,
+    /// Chorus fireworks: progress 0..1 after a chorus line starts, and the
+    /// cover's two colours.
+    pub burst: Option<(f32, [f32; 3], [f32; 3])>,
+    /// Shooting star: the line just sung (in `previous`) streaks away.
+    pub shoot: bool,
+    /// Messages: earlier lines as chat bubbles, newest first, each with its
+    /// side (true right); the current line's side; seconds since it arrived.
+    pub bubbles: Option<(Vec<(String, bool)>, bool, f32)>,
+    /// Moon: wanted by the preset; the caller fills `moon` with the moon's
+    /// compass direction and height while it is up.
+    pub moon_wanted: bool,
+    pub moon: Option<(f32, f32)>,
+    /// Weather the caller fills in: rain strength and how near sunset or
+    /// sunrise it is (0..1).
+    pub rain: f32,
+    pub sunset: f32,
 }
 
 /// Who sings the line and how loudly the stage should react to it.
@@ -536,6 +557,13 @@ pub fn sky_words(
                     word.spin = (a - b) * 1.6 * away;
                     word.depth = 3.0 * away;
                     word.alpha = lit * (0.25 + 0.75 * enter.clamp(0.0, 1.0));
+                }
+                // Shooting star and Moon: a soft swell as each word lands.
+                16 | 18 => word.scale = 1.0 + 0.1 * flash,
+                // Messages: words appear as they are typed (sung), with a pop.
+                17 => {
+                    word.alpha = if sung || !karaoke { 1.0 } else { 0.0 };
+                    word.scale = 1.0 + 0.12 * flash;
                 }
                 // Orbit: unsung words circle their place in small loops that
                 // tighten to nothing as they are sung.
@@ -773,18 +801,27 @@ impl Display {
                 _ => None,
             };
             // Chorus: named by the source, else a line the song repeats 3+ times.
-            let chorus = options.extras[15] != 0
-                && line.is_some_and(|(lines, l)| {
-                    l.chorus
-                        || (!lines.iter().any(|x| x.chorus) && !l.text.trim().is_empty() && {
-                            let key = l.text.trim().to_lowercase();
-                            lines
-                                .iter()
-                                .filter(|x| x.text.trim().to_lowercase() == key)
-                                .count()
-                                >= 3
-                        })
-                });
+            let is_chorus = |lines: &[crate::now_playing::Line], l: &crate::now_playing::Line| {
+                l.chorus
+                    || (!lines.iter().any(|x| x.chorus) && !l.text.trim().is_empty() && {
+                        let key = l.text.trim().to_lowercase();
+                        lines
+                            .iter()
+                            .filter(|x| x.text.trim().to_lowercase() == key)
+                            .count()
+                            >= 3
+                    })
+            };
+            let chorus =
+                options.extras[15] != 0 && line.is_some_and(|(lines, l)| is_chorus(lines, l));
+            // The first line of a chorus run (fireworks).
+            let chorus_start = chorus
+                && match (line, index) {
+                    (Some((lines, _)), Some(i)) => i
+                        .checked_sub(1)
+                        .is_none_or(|j| !is_chorus(lines, &lines[j])),
+                    _ => false,
+                };
             let (accent, second) = (rgb(art.accent), rgb(art.variants.secondary));
             // Cover colours can sit close to the sky's own blue: voices are
             // lifted toward white so the words stay readable, and the aurora
@@ -821,6 +858,47 @@ impl Display {
                 .map(|px| (px, options.extras[14]));
             // Echo rises the line just sung; Clouds breaks it apart instead.
             let scatter = options.style == 4;
+            // The beat: the latest word to land.
+            let pulse = words
+                .iter()
+                .rev()
+                .find(|w| position >= w.start)
+                .map_or(0.0, |w| (-(position - w.start) as f32 * 6.0).exp());
+            // Chorus fireworks over the first 1.6 s of a chorus line.
+            let burst = words.first().and_then(|w| {
+                let p = (position - w.start) as f32 / 1.6;
+                (chorus_start && !reduced && (0.0..1.0).contains(&p)).then_some((
+                    p,
+                    vivid(accent),
+                    vivid(second),
+                ))
+            });
+            // Messages: up to three earlier lines, alternating sides.
+            let bubbles = (sky == 17).then(|| {
+                let (lines, i) = match (&now.lyrics, index) {
+                    (Lyrics::Ready(lines), Some(i)) => (lines.as_slice(), i),
+                    _ => (&[][..], 0),
+                };
+                // Sides alternate by sung lines, skipping blank ones, so a
+                // bubble keeps its side as it scrolls up.
+                let side = |j: usize| {
+                    lines[..j.min(lines.len())]
+                        .iter()
+                        .filter(|l| !l.text.trim().is_empty())
+                        .count()
+                        % 2
+                        == 1
+                };
+                let history = (0..i)
+                    .rev()
+                    .filter_map(|j| {
+                        let text = lines.get(j)?.text.trim();
+                        (!text.is_empty()).then(|| (text.to_owned(), side(j)))
+                    })
+                    .take(3)
+                    .collect::<Vec<_>>();
+                (history, side(i), age)
+            });
             WorldLine {
                 text: shown(options.motion, &current, age).replace('♪', "~ ~ ~"),
                 next: next.clone().filter(|_| options.next_line),
@@ -849,7 +927,7 @@ impl Display {
                 arc: sky == 6 && !reduced,
                 previous: previous
                     .clone()
-                    .filter(|_| (sky == 9 || scatter) && age < 1.2 && !reduced)
+                    .filter(|_| (sky == 9 || sky == 16 || scatter) && age < 1.2 && !reduced)
                     .map(|p| (p, age / 1.2)),
                 scatter,
                 cover,
@@ -857,6 +935,14 @@ impl Display {
                 flourish,
                 aurora,
                 time: if reduced { 0.0 } else { seconds },
+                pulse: if reduced { 0.0 } else { pulse },
+                burst,
+                shoot: sky == 16 && !reduced,
+                bubbles,
+                moon_wanted: sky == 18,
+                moon: None,
+                rain: 0.0,
+                sunset: 0.0,
             }
         });
         Some(View {
@@ -1690,7 +1776,7 @@ mod tests {
             })
             .collect();
         // Same position, same pose: seeks and dropped frames land identically.
-        for preset in 0..16 {
+        for preset in 0..19 {
             assert_eq!(
                 sky_words(preset, &words, 11.1, 3.0, 0, true, false, Voice::default()),
                 sky_words(preset, &words, 11.1, 3.0, 0, true, false, Voice::default())
@@ -1701,7 +1787,7 @@ mod tests {
         assert!(fall[0].alpha > 0.5, "sung words have landed");
         assert_eq!(fall[4].alpha, 0.0, "words far from their time stay hidden");
         // Reduce motion: no movement, only sung/unsung contrast.
-        for preset in 1..16 {
+        for preset in 1..19 {
             for w in sky_words(preset, &words, 11.1, 3.0, 0, true, true, Voice::default()) {
                 assert_eq!(
                     (w.dx, w.dy, w.depth, w.scale, w.spin),

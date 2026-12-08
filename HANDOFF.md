@@ -5922,3 +5922,30 @@ right still did not move as one.
   and Retina with the owner's settings) and missing NPC name tags (hologram
   stands and named villagers draw identically in the 173 build and today's);
   waiting on screenshots.
+
+## 180 — Beat, weather, moon, fireworks; Shooting star, Messages, Moon
+
+Base e6c59808a8 (179). From the owner: sky lyrics that react to the music and
+the world, plus more Verci-style styles (a 3D text-message chain).
+
+- Beat: stars (field and word stars) and the aurora swell as each word lands
+  (`WorldLine.pulse`, exp decay over ~0.2 s of song time).
+- Chorus fireworks: on the first line of a chorus run (Chorus stage on), three
+  shells climb and burst around the line in the cover's two colours with gold,
+  staggered over 1.6 s of song time.
+- Weather-aware: rain (server weather, off with Clear Weather) cools the words
+  and drops gather under the letters and fall; golden hour (vanilla's sunrise
+  band, from the time this client shows) runs the line gold to rose.
+- Sky animation 16 Shooting star: the line just sung folds into a point and
+  streaks off up-left with a tapering tail and a start flash.
+- 17 Messages: the line is a chat bubble (blue right, grey left, pixel corners
+  and tail) that pops in; the last three sung lines stack above, each farther
+  back and tipped away, sliding up as a new one arrives; sides alternate by
+  non-blank lines so a bubble keeps its side; the other side shows a typing
+  bubble once the line is fully sung. Words are typed (shown) as sung.
+- 18 Moon: while the moon is up the line curves in a smile under it, words
+  rolled to the ring, with a faint ring of motes; otherwise it sits as usual.
+- `--smoke-lyrics-sky` accepts up to 18. `BOB_SMOKE_LYRICS_AT=SECONDS` freezes
+  the sample song for captures of brief effects.
+- Checked in captures: Messages, Moon (time 15000), rain, golden hour (12400),
+  fireworks (12.55-13.0 s) and the shooting star at three moments.

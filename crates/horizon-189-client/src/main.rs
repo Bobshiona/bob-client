@@ -1984,8 +1984,13 @@ impl ApplicationHandler for App {
                             self.music = Some(now_playing::Player::start());
                         }
                         let song = match self.smoke_lyrics {
+                            // BOB_SMOKE_LYRICS_AT freezes the sample song at
+                            // one moment, for captures of brief effects.
                             Some(start) => Some(lyrics::sample(
-                                5.0 + at.duration_since(start).as_secs_f64() % 16.0,
+                                std::env::var("BOB_SMOKE_LYRICS_AT")
+                                    .ok()
+                                    .and_then(|v| v.parse::<f64>().ok())
+                                    .unwrap_or(5.0 + at.duration_since(start).as_secs_f64() % 16.0),
                             )),
                             None if preview => Some(lyrics::sample(lyrics::preview_time())),
                             None => self
@@ -2289,11 +2294,9 @@ impl ApplicationHandler for App {
                             .tnt_timer
                             .then(|| snapshot.as_ref().and_then(|s| s.tnt_fuse).unwrap_or(80));
                         renderer.lyric = self.lyric_view.as_ref().and_then(|v| v.world.clone());
-                        if let Some(line) = renderer.lyric.as_mut()
-                            && line.stars == 1
-                        {
-                            // Constellation "At night": the time this client shows
-                            // (Time Changer), as the sky itself does.
+                        if let Some(line) = renderer.lyric.as_mut() {
+                            // The time this client shows (Time Changer), as the
+                            // sky itself does.
                             let shown = match settings::TIMES[usize::from(
                                 self.settings.toggles.time_changer,
                             ) % settings::TIMES.len()]
@@ -2302,9 +2305,32 @@ impl ApplicationHandler for App {
                                 ticks if ticks >= 0 => Some(ticks),
                                 _ => snapshot.as_ref().map(|s| s.time_of_day),
                             };
-                            let night = shown
-                                .is_some_and(|t| (13_000..23_000).contains(&t.rem_euclid(24_000)));
-                            line.stars = u8::from(night);
+                            // Constellation "At night".
+                            if line.stars == 1 {
+                                let night = shown.is_some_and(|t| {
+                                    (13_000..23_000).contains(&t.rem_euclid(24_000))
+                                });
+                                line.stars = u8::from(night);
+                            }
+                            // Weather-aware lyrics: rain and golden hour.
+                            line.rain = if self.settings.toggles.clear_weather {
+                                0.0
+                            } else {
+                                snapshot.as_ref().map_or(0.0, |s| s.weather.rain)
+                            };
+                            if let Some(ticks) = shown {
+                                let angle =
+                                    sky::celestial_angle(ticks, partial) * std::f32::consts::TAU;
+                                // Vanilla paints its sunrise fan while the sun is
+                                // within this band of the horizon.
+                                line.sunset = (1.0 - (angle.cos() / 0.4).abs()).clamp(0.0, 1.0);
+                                // Moon: rotate(-90, Y) then rotate(angle, X) puts
+                                // the moon at (sin, -cos, 0); east is yaw -90.
+                                let (east, up) = (angle.sin(), -angle.cos());
+                                let elevation = up.atan2(east.abs()).to_degrees();
+                                line.moon = (line.moon_wanted && elevation > 8.0)
+                                    .then_some((if east > 0.0 { -90.0 } else { 90.0 }, elevation));
+                            }
                         }
                         renderer.hide_name = self.settings.toggles.nick_hider;
                         // `doRenderEntity` skips the debug box when debug info is reduced.

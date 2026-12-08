@@ -2252,6 +2252,38 @@ fn sky_text(
     }
 }
 
+/// A chat bubble around a line of label text (y 0..8): `half` wide each side
+/// of centre, corners stepped a pixel in, a tail at the bottom of `right`'s
+/// side. Rows never overlap, so a translucent bubble stays even.
+fn chat_bubble(
+    out: &mut Vec<Vertex>,
+    m: Mat4,
+    half: f32,
+    right: bool,
+    colour: [f32; 3],
+    alpha: f32,
+) {
+    let (x0, x1, y0, y1) = (-half, half, -3.0, 10.5);
+    for [a, b, c, d] in [
+        [x0 + 2.0, y0, x1 - 2.0, y0 + 1.0],
+        [x0 + 1.0, y0 + 1.0, x1 - 1.0, y0 + 2.0],
+        [x0, y0 + 2.0, x1, y1 - 2.0],
+        [x0 + 1.0, y1 - 2.0, x1 - 1.0, y1 - 1.0],
+        [x0 + 2.0, y1 - 1.0, x1 - 2.0, y1],
+    ] {
+        sky_rect(out, m, [a, b, c, d], colour, alpha);
+    }
+    // The tail: the corner filled in, then two steps out and down.
+    let (edge, o) = if right { (x1, 1.0) } else { (x0, -1.0) };
+    for [a, b, top, bottom] in [
+        [edge - o, edge, y1 - 2.0, y1 - 1.0],
+        [edge - 2.0 * o, edge + o, y1 - 1.0, y1],
+        [edge, edge + 2.0 * o, y1, y1 + 1.0],
+    ] {
+        sky_rect(out, m, [a.min(b), top, a.max(b), bottom], colour, alpha);
+    }
+}
+
 /// A small deterministic hash in 0..1, for star fields and spark angles.
 fn sky_hash(i: u32) -> f32 {
     let mut x = i.wrapping_mul(0x9E37_79B9) ^ 0x85EB_CA6B;
@@ -2293,10 +2325,25 @@ pub fn sky_lyric(
             * Mat4::from_rotation_x((-elevation).to_radians())
             * Mat4::from_scale(Vec3::new(-f, -f, f))
     };
-    let at = |distance: f32| place(line.yaw, line.elevation, distance);
+    let (anchor_yaw, anchor_elevation) = line.moon.unwrap_or((line.yaw, line.elevation));
+    let at = |distance: f32| place(anchor_yaw, anchor_elevation, distance);
     let shift = |x: f32, y: f32| Mat4::from_translation(Vec3::new(x, y, 0.0));
     let t = line.time;
+    let pulse = line.pulse;
     let space = font.width(" ") as f32;
+    // Moon: the ring the words follow, just outside the moon's disc (vanilla
+    // draws it 20 wide at 100 away), in label pixels.
+    let ring = line.moon.map(|_| SKY_DISTANCE * 0.2 / f + 9.0);
+    // A long line widens the ring so it spans at most ~130 degrees.
+    let ring = ring.map(|r| {
+        let words: f32 = line
+            .words
+            .iter()
+            .map(|w| font.width(&w.text) as f32)
+            .sum::<f32>()
+            + font.width(" ") as f32 * line.words.len().saturating_sub(1) as f32;
+        r.max(words * 1.08 / 2.3)
+    });
     let widths: Vec<f32> = line
         .words
         .iter()
@@ -2308,6 +2355,13 @@ pub fn sky_lyric(
         widths.iter().sum::<f32>() + space * widths.len().saturating_sub(1) as f32
     };
     let (left, right) = (-total / 2.0, total / 2.0);
+    // Messages: bubbles hang toward their side of a chat column.
+    const COLUMN: f32 = 90.0;
+    let lean = match &line.bubbles {
+        Some((_, true, _)) => (COLUMN - total / 2.0 - 5.0).max(0.0),
+        Some((_, false, _)) => (-COLUMN + total / 2.0 + 5.0).min(0.0),
+        None => 0.0,
+    };
 
     // Aurora: a ribbon of the two colours waving behind the line.
     if let Some((a, b, strength)) = line.aurora {
@@ -2316,7 +2370,7 @@ pub fn sky_lyric(
         let steps = (((x1 - x0) / 6.0).ceil() as usize).max(1);
         let edge = |x: f32| {
             let mid = -4.0 + (x * 0.035 + t * 0.7).sin() * 4.0;
-            let half = 14.0 + (x * 0.06 - t * 1.1).sin() * 4.0;
+            let half = 14.0 + (x * 0.06 - t * 1.1).sin() * 4.0 + 3.0 * pulse;
             let fade = (1.0 - ((x - (x0 + x1) / 2.0) / ((x1 - x0) / 2.0)).abs())
                 .max(0.0)
                 .powf(0.6);
@@ -2331,7 +2385,7 @@ pub fn sky_lyric(
             let (mb, hb, fb) = edge(xb);
             let ca = mix3(a, b, (s as f32 / steps as f32 + t * 0.05).fract());
             let cb = mix3(a, b, ((s + 1) as f32 / steps as f32 + t * 0.05).fract());
-            let peak = 0.5 * strength * line.alpha;
+            let peak = 0.5 * strength * line.alpha * (1.0 + 0.6 * pulse);
             // Upper half fades up to nothing, lower half fades down.
             sky_shape(
                 tested,
@@ -2418,8 +2472,10 @@ pub fn sky_lyric(
         for i in 0..28u32 {
             let x = left - 30.0 + sky_hash(i) * (total + 60.0);
             let y = -26.0 + sky_hash(i + 101) * 44.0;
-            let size = 0.5 + sky_hash(i + 202) * 0.7 + (t * 2.3 + i as f32).sin() * 0.25;
-            let alpha = line.alpha * (0.35 + 0.35 * (t * 1.7 + i as f32 * 1.3).sin().abs());
+            let size =
+                0.5 + sky_hash(i + 202) * 0.7 + (t * 2.3 + i as f32).sin() * 0.25 + 0.5 * pulse;
+            let alpha = line.alpha
+                * (0.35 + 0.35 * (t * 1.7 + i as f32 * 1.3).sin().abs() + 0.3 * pulse).min(1.0);
             sky_rect(
                 tested,
                 m,
@@ -2441,7 +2497,7 @@ pub fn sky_lyric(
             if word.alpha < 0.6 {
                 continue;
             }
-            let size = 1.1 + 0.4 * (t * 3.0 + i as f32).sin();
+            let size = 1.1 + 0.4 * (t * 3.0 + i as f32).sin() + 0.5 * pulse;
             sky_rect(
                 tested,
                 m,
@@ -2476,7 +2532,118 @@ pub fn sky_lyric(
         }
     }
 
+    // Moon: a faint ring of motes around the moon, breathing on the beat.
+    if let Some(r) = ring {
+        let m = at(SKY_DISTANCE + 0.6);
+        for k in 0..40u32 {
+            let a = k as f32 / 40.0 * std::f32::consts::TAU + t * 0.05;
+            let rr = r - 4.0 + sky_hash(k) * 2.0;
+            let (x, y) = (a.cos() * rr, a.sin() * rr);
+            let size = 0.35 + 0.3 * pulse;
+            let alpha = line.alpha * (0.2 + 0.2 * (t * 1.3 + k as f32).sin().abs());
+            sky_rect(
+                tested,
+                m,
+                [x - size, y - size, x + size, y + size],
+                [0.9, 0.93, 1.0],
+                alpha,
+            );
+        }
+    }
+
+    // Messages: the line as a chat bubble, earlier lines stacked above it,
+    // each farther back and tipped away like a thread scrolling into the sky.
+    if let Some((history, side, age)) = &line.bubbles {
+        let ease = |q: f32| {
+            let q = q.clamp(0.0, 1.0);
+            1.0 - (1.0 - q).powi(3)
+        };
+        // Pop in with a little overshoot.
+        let q = (age / 0.3).min(1.0);
+        let pop = 1.0 + 2.70158 * (q - 1.0).powi(3) + 1.70158 * (q - 1.0).powi(2);
+        let slide = 15.0 * (1.0 - ease(age / 0.35));
+        let colour = |right: bool| {
+            if right {
+                [0.04, 0.5, 1.0]
+            } else {
+                [0.24, 0.24, 0.27]
+            }
+        };
+        let current = at(SKY_DISTANCE + 0.4)
+            * shift(lean, 3.75)
+            * Mat4::from_scale(Vec3::new(pop, pop, 1.0))
+            * shift(0.0, -3.75);
+        chat_bubble(
+            tested,
+            current,
+            total / 2.0 + 5.0,
+            *side,
+            colour(*side),
+            line.alpha * 0.92,
+        );
+        for (n, (text, right)) in history.iter().enumerate() {
+            let n = n as f32 + 1.0;
+            let width = font.width(text) as f32;
+            let half = width / 2.0 + 5.0;
+            let cx = if *right {
+                (COLUMN - half).max(0.0)
+            } else {
+                (-COLUMN + half).min(0.0)
+            };
+            let fade = line.alpha * (0.85 - 0.22 * n) * ease(age / 0.2 + 0.6);
+            let m = at(SKY_DISTANCE + 0.4 + n * 4.0)
+                * shift(cx, -n * 15.0 + slide)
+                * Mat4::from_rotation_x(-0.2 * n)
+                * Mat4::from_scale(Vec3::splat(0.92f32.powf(n)));
+            chat_bubble(tested, m, half, *right, colour(*right), fade * 0.92);
+            sky_text(
+                tested,
+                m * Mat4::from_translation(Vec3::new(0.0, 0.0, -0.1 / f)),
+                text,
+                font,
+                [0.97; 3],
+                fade,
+            );
+        }
+    }
+
+    // Weather: golden hour runs the line from gold to rose (`u` 0..1 across
+    // it); rain cools it and drops gather under the letters and fall away.
+    let tint = |colour: [f32; 3], u: f32| {
+        let mut colour = colour;
+        if line.sunset > 0.0 {
+            let glow = mix3([1.0, 0.8, 0.38], [1.0, 0.45, 0.6], u.clamp(0.0, 1.0));
+            colour = mix3(colour, glow, 0.7 * line.sunset);
+        }
+        if line.rain > 0.0 {
+            colour = mix3(colour, [0.72, 0.86, 1.0], 0.2 * line.rain);
+        }
+        colour
+    };
+    let drips = |out: &mut Vec<Vertex>, m: Mat4, x0: f32, width: f32, alpha: f32| {
+        if line.rain <= 0.0 || t <= 0.0 {
+            return;
+        }
+        let drops = (width / 6.0).ceil().max(1.0) as u32;
+        let seed = (x0 * 7.0) as i32 as u32;
+        for k in 0..drops {
+            let h = sky_hash(seed.wrapping_add(k * 13));
+            let phase = (t * (0.6 + h * 0.5) + h * 7.0).fract();
+            let x = x0 + (k as f32 + 0.5) * width / drops as f32 + (h - 0.5) * 2.0;
+            let y = 8.5 + phase * phase * 18.0;
+            let length = 1.5 + phase * 2.5;
+            sky_rect(
+                out,
+                m,
+                [x - 0.35, y, x + 0.35, y + length],
+                [0.7, 0.84, 1.0],
+                alpha * line.rain * (1.0 - phase) * 0.8,
+            );
+        }
+    };
+
     if line.words.is_empty() {
+        drips(tested, at(SKY_DISTANCE - 0.05), left, total, line.alpha);
         // A shadow a pixel down-right and a little farther, as the font's own.
         sky_text(
             tested,
@@ -2486,14 +2653,35 @@ pub fn sky_lyric(
             [0.12; 3],
             line.alpha * 0.5,
         );
-        sky_text(
-            tested,
-            at(SKY_DISTANCE - 0.1),
-            &line.text,
-            font,
-            line.color,
-            line.alpha,
-        );
+        if line.sunset > 0.02 {
+            // Word by word, so the golden-hour gradient runs across the line.
+            let mut x = -(font.width(&line.text) as f32) / 2.0;
+            for (i, part) in line.text.split(' ').enumerate() {
+                if i > 0 {
+                    x += space;
+                }
+                let width = font.width(part) as f32;
+                let u = (x + width / 2.0 - left) / total.max(1.0);
+                sky_text(
+                    tested,
+                    at(SKY_DISTANCE - 0.1) * shift(x + width / 2.0, 0.0),
+                    part,
+                    font,
+                    tint(line.color, u),
+                    line.alpha,
+                );
+                x += width;
+            }
+        } else {
+            sky_text(
+                tested,
+                at(SKY_DISTANCE - 0.1),
+                &line.text,
+                font,
+                tint(line.color, 0.5),
+                line.alpha,
+            );
+        }
     } else {
         // Word by word: each placed where the whole line would put it, then
         // moved, scaled and rolled about its own centre.
@@ -2516,16 +2704,36 @@ pub fn sky_lyric(
                     0.0,
                 )
             } else {
-                (line.yaw, line.elevation, centre)
+                (anchor_yaw, anchor_elevation, centre + lean)
+            };
+            // Moon: along the ring's lower half, like a smile under it,
+            // each word turned to follow the curve.
+            let (across, down, roll) = match ring {
+                Some(r) => {
+                    let a = (centre * 1.08 / r).clamp(-1.4, 1.4);
+                    (a.sin() * r, a.cos() * r - 4.0, -a)
+                }
+                None => (across, 0.0, 0.0),
             };
             let pose = |distance: f32, offset: f32| {
                 place(yaw, elevation, distance)
                     * shift(offset, offset)
-                    * shift(across + word.dx, -word.dy)
-                    * Mat4::from_rotation_z(word.spin)
+                    * shift(across + word.dx, down - word.dy)
+                    * Mat4::from_rotation_z(word.spin + roll)
                     * Mat4::from_scale(Vec3::splat(word.scale))
             };
             let alpha = line.alpha * word.alpha;
+            let mut colour = tint(word.color, (centre - left) / total.max(1.0));
+            if line.bubbles.is_some() {
+                colour = [1.0; 3];
+            }
+            drips(
+                tested,
+                pose(SKY_DISTANCE - 0.05, 0.0),
+                -width / 2.0,
+                width,
+                alpha,
+            );
             sky_text(
                 tested,
                 pose(SKY_DISTANCE + word.depth, 1.0),
@@ -2539,7 +2747,7 @@ pub fn sky_lyric(
                 pose(SKY_DISTANCE - 0.1 + word.depth, 0.0),
                 &word.text,
                 font,
-                word.color,
+                colour,
                 alpha,
             );
         }
@@ -2587,8 +2795,142 @@ pub fn sky_lyric(
         }
     }
 
+    // Chorus fireworks: three shells climb and burst around the line, one
+    // after another, in the cover's colours with gold between.
+    if let Some((p, a, b)) = line.burst {
+        let m = at(SKY_DISTANCE + 0.6);
+        let gold = [1.0, 0.86, 0.42];
+        let shells = [
+            (left + 24.0, -30.0, 0.0),
+            (right - 24.0, -36.0, 0.16),
+            (0.0, -52.0, 0.32),
+        ];
+        for (s, &(sx, sy, delay)) in shells.iter().enumerate() {
+            let q = ((p - delay) / 0.66).clamp(0.0, 1.0);
+            if q <= 0.0 {
+                continue;
+            }
+            let s = s as u32;
+            if q < 0.22 {
+                // The rocket: a bright head climbing on a short trail.
+                let r = q / 0.22;
+                for j in 0..6 {
+                    let y = sy + 36.0 * (1.0 - r) + j as f32 * 2.0;
+                    let size = 1.1 - j as f32 * 0.15;
+                    let alpha = line.alpha * (1.0 - j as f32 * 0.16);
+                    sky_rect(
+                        tested,
+                        m,
+                        [sx - size, y - size, sx + size, y + size],
+                        gold,
+                        alpha,
+                    );
+                }
+                continue;
+            }
+            let r = (q - 0.22) / 0.78;
+            let spread = 1.0 - (1.0 - r).powi(3);
+            // The flash at the heart of the burst.
+            if r < 0.3 {
+                let g = (1.0 - r / 0.3) * 3.0;
+                sky_rect(
+                    tested,
+                    m,
+                    [sx - g, sy - g, sx + g, sy + g],
+                    [1.0; 3],
+                    line.alpha,
+                );
+            }
+            for k in 0..26u32 {
+                let h = sky_hash(k + s * 40);
+                let angle = (k as f32 + h * 0.5) / 26.0 * std::f32::consts::TAU;
+                let reach = (20.0 + h * 12.0) * spread;
+                let fall = 8.0 * r * r;
+                let base = [a, b, gold][(k % 3) as usize];
+                let c = mix3(base, [1.0; 3], 0.25 + (1.0 - r) * 0.45);
+                let alpha = line.alpha * (1.0 - r * r);
+                // Each spark trails two embers back toward the centre.
+                for (step, scale, dim) in [(1.0, 1.0, 1.0), (0.82, 0.65, 0.55), (0.66, 0.45, 0.3)] {
+                    let (x, y) = (
+                        sx + angle.cos() * reach * step,
+                        sy + angle.sin() * reach * step + fall,
+                    );
+                    let size = (1.5 * (1.0 - r) + 0.45) * scale;
+                    sky_rect(
+                        tested,
+                        m,
+                        [x - size, y - size, x + size, y + size],
+                        c,
+                        alpha * dim,
+                    );
+                }
+            }
+        }
+    }
+
+    // Shooting star: the line just sung folds into a point of light that
+    // streaks off across the sky.
+    if line.shoot
+        && let Some((previous, p)) = &line.previous
+    {
+        let c = mix3(line.color, [1.0; 3], 0.6);
+        if *p < 0.3 {
+            let a = p / 0.3;
+            let squeeze =
+                shift(0.0, -14.0) * Mat4::from_scale(Vec3::new(1.0 - a * 0.97, 1.0 - a * 0.6, 1.0));
+            sky_text(
+                tested,
+                at(SKY_DISTANCE - 0.1) * squeeze,
+                previous,
+                font,
+                mix3(line.color, [1.0; 3], a),
+                line.alpha * (0.7 + 0.3 * a),
+            );
+        } else {
+            let b = (p - 0.3) / 0.7;
+            let m = at(SKY_DISTANCE - 0.1);
+            let path = |u: f32| {
+                let e = u.max(0.0).powf(1.6);
+                [-170.0 * e, -10.0 - 60.0 * e - 25.0 * e * e]
+            };
+            let fade = line.alpha * (1.0 - b * b);
+            for j in 0..16 {
+                let [x, y] = path(b - j as f32 * 0.024);
+                let size = (2.0 - j as f32 * 0.09).max(0.3);
+                let alpha = fade * (1.0 - j as f32 / 16.0);
+                sky_rect(
+                    tested,
+                    m,
+                    [x - size, y - size, x + size, y + size],
+                    c,
+                    alpha,
+                );
+            }
+            // A flash where it set off.
+            if b < 0.25 {
+                let g = 1.0 - b / 0.25;
+                for k in 0..6u32 {
+                    let angle = k as f32 / 6.0 * std::f32::consts::TAU;
+                    let (x, y) = (
+                        angle.cos() * 6.0 * (1.0 - g),
+                        -14.0 + angle.sin() * 6.0 * (1.0 - g),
+                    );
+                    sky_rect(
+                        tested,
+                        m,
+                        [x - 0.6, y - 0.6, x + 0.6, y + 0.6],
+                        c,
+                        line.alpha * g,
+                    );
+                }
+            }
+        }
+    }
+
     // The line just sung: Echo rises and dissolves it; Clouds breaks it apart.
-    if let Some((previous, risen)) = &line.previous {
+    if let Some((previous, risen)) = &line.previous
+        && !line.shoot
+    {
         let fade = line.alpha * (1.0 - risen) * 0.6;
         if line.scatter {
             let parts: Vec<&str> = previous.split_whitespace().collect();
@@ -2630,8 +2972,36 @@ pub fn sky_lyric(
         }
     }
 
+    if let Some((_, side, _)) = &line.bubbles {
+        // The other side starts typing once this line is fully sung.
+        if line.next.is_some() || line.words.iter().all(|w| w.alpha >= 1.0) {
+            let right = !side;
+            let cx = if right { COLUMN - 14.0 } else { -COLUMN + 14.0 };
+            let m = at(SKY_DISTANCE + 0.4) * shift(cx, 17.0);
+            let colour = if right {
+                [0.04, 0.5, 1.0]
+            } else {
+                [0.24, 0.24, 0.27]
+            };
+            chat_bubble(tested, m, 9.0, right, colour, line.alpha * 0.8);
+            for i in 0..3 {
+                let x = -4.0 + i as f32 * 4.0;
+                let hop = (t * 6.0 - i as f32 * 0.9).sin().max(0.0) * 1.5;
+                let y = 3.75 - hop;
+                sky_rect(
+                    tested,
+                    m * Mat4::from_translation(Vec3::new(0.0, 0.0, -0.1 / f)),
+                    [x - 1.0, y - 1.0, x + 1.0, y + 1.0],
+                    [0.85; 3],
+                    line.alpha * (0.6 + 0.4 * hop / 1.5),
+                );
+            }
+        }
+        return;
+    }
     if let Some(next) = &line.next {
-        let below = shift(0.0, 11.0) * Mat4::from_scale(Vec3::splat(0.65));
+        let below_y = ring.map_or(11.0, |r| r + 8.0);
+        let below = shift(0.0, below_y) * Mat4::from_scale(Vec3::splat(0.65));
         sky_text(
             tested,
             at(SKY_DISTANCE) * shift(1.0, 1.0) * below,
