@@ -5795,3 +5795,19 @@ Checks: workshop gate all PASS (watchdog packets=234); menu captures (Lyrics
 and Armor sheets beside their sleeves) and label captures inspected. Quiet
 A/B vs b912d3d895, three pairs: lobby p50 +1.17%, CPU p99 -0.67%; flyover
 p50 -0.07%, CPU p99 +2.00%; BENCH_REGRESSION=0.
+
+## 174 — README for the bob-client repository
+
+Base 21fed79f61 (173). Documentation and images only; no code changes.
+
+- The repository is renamed from horizon-1.8.9 to bob-client. README rewritten
+  around Bob Client: performance first, then a gallery, features, parity,
+  install with `--install --update-source`, crates, credits and licence.
+- Performance figures are the 1920x1080 trace benchmark of the 173 gate
+  build (tools/bob-trace-bench.sh, render distance 16, 80-player crowd, M5,
+  three runs, medians): lobby 776 FPS average, 1% low 237, frame p50 1.26 ms,
+  p99 3.36 ms, CPU p50 0.18 ms; flyover 463 FPS, 1% low 149, p50 1.78 ms,
+  p99 6.10 ms; resident memory mean 340 MB, max 385 MB.
+- New images in docs/media/bob/ (WebP, captured from the 173 gate build with
+  offline fixtures, offline name only): launcher, mods menu, sky lyrics, HUD
+  editor, now-playing card, mobs.
