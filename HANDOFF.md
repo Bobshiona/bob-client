@@ -5880,3 +5880,22 @@ Base 4d0c9411c8 (176). The EntityCulling mod's idea, without a world lock.
 - Bench world, Max FPS, 1280x720, Fast graphics: open crowd 1304 -> 1299 FPS
   (nothing to cull, no cost); the 80 villagers behind a stone wall 1333/1330
   -> 1378/1377 FPS, CPU per frame 316 -> 225 us. Off: 1333.
+
+## 178 — Automatic Max FPS when uncapped; flat terrain colour
+
+Base 790b3c1729 (177).
+
+- `pacing::AutoInFlight`: with the frame limit Unlimited (and Max FPS off),
+  two frames go in flight while the mean frame over 240 frames is under 2 ms
+  (the added input delay, about one GPU frame, stays under 2 ms), and back to
+  one above 3 ms (hysteresis: each switch reconfigures the surface). Gaps over
+  100 ms are not counted. A frame limit (the owner's is 240) or VSync is
+  unaffected; Max FPS on still forces two.
+  Bench world, default settings, 1280x720, Fast: crowd 738 -> 1308 FPS,
+  terrain 784 -> 1185 (log shows frame_latency 1 -> 2), equal to Max FPS on.
+- Terrain fragment input: the colour is `[[flat]]` (every quad's corners
+  share one colour, `terrain::append`), so it is not interpolated; pixels are
+  identical. No measurable change (Max FPS: 1308 vs 1308, 1186 vs 1188).
+- Not done: GPU-instanced entity models (a rewrite of the vanilla model
+  ports, for its own session) and folding the hand pass into the main pass
+  (through-wall name tags would then draw over the hand, unlike vanilla).

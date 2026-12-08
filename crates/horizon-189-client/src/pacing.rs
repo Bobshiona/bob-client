@@ -541,3 +541,92 @@ mod tests {
         assert_eq!(pacer.budget(), period - CAP_MARGIN);
     }
 }
+
+/// Automatic Max FPS for an uncapped frame limit: two frames in flight while
+/// frames are short, one when they are not. With two in flight the CPU
+/// prepares the next frame while the GPU draws this one, which adds about one
+/// GPU frame of input delay; below [`AutoInFlight::ON`] per frame that is
+/// under 2 ms. Hysteresis ([`AutoInFlight::OFF`]) keeps it from flapping,
+/// since each switch reconfigures the surface.
+#[derive(Debug, Default)]
+pub struct AutoInFlight {
+    last: Option<std::time::Instant>,
+    total: Duration,
+    frames: u32,
+    /// Whether two frames are in flight now.
+    pub two: bool,
+}
+
+impl AutoInFlight {
+    /// Frames averaged per decision.
+    pub const WINDOW: u32 = 240;
+    /// Mean frame time below which two frames go in flight.
+    pub const ON: Duration = Duration::from_millis(2);
+    /// Mean frame time above which it goes back to one.
+    pub const OFF: Duration = Duration::from_millis(3);
+
+    /// A frame was rendered at `now`. Gaps over 100 ms (menus, a hidden
+    /// window) are left out.
+    pub fn frame(&mut self, now: std::time::Instant) {
+        if let Some(last) = self.last {
+            let gap = now.saturating_duration_since(last);
+            if gap < Duration::from_millis(100) {
+                self.total += gap;
+                self.frames += 1;
+            }
+        }
+        self.last = Some(now);
+        if self.frames >= Self::WINDOW {
+            let mean = self.total / self.frames;
+            if !self.two && mean < Self::ON {
+                self.two = true;
+            } else if self.two && mean > Self::OFF {
+                self.two = false;
+            }
+            self.total = Duration::ZERO;
+            self.frames = 0;
+        }
+    }
+}
+
+#[cfg(test)]
+mod auto_tests {
+    use super::*;
+    use std::time::Instant;
+
+    fn run(auto: &mut AutoInFlight, start: Instant, frame: Duration, frames: u32) -> Instant {
+        let mut now = start;
+        for _ in 0..frames {
+            now += frame;
+            auto.frame(now);
+        }
+        now
+    }
+
+    #[test]
+    fn short_frames_turn_two_in_flight_on_and_long_ones_turn_it_off() {
+        let mut auto = AutoInFlight::default();
+        let start = Instant::now();
+        let at = run(&mut auto, start, Duration::from_micros(2500), 500);
+        assert!(!auto.two, "2.5 ms frames stay at one in flight");
+        let at = run(&mut auto, at, Duration::from_micros(1200), 500);
+        assert!(auto.two, "1.2 ms frames go to two");
+        // Between the thresholds nothing changes (hysteresis).
+        let at = run(&mut auto, at, Duration::from_micros(2500), 500);
+        assert!(auto.two);
+        run(&mut auto, at, Duration::from_micros(3500), 500);
+        assert!(!auto.two, "3.5 ms frames go back to one");
+    }
+
+    #[test]
+    fn long_gaps_are_not_counted() {
+        let mut auto = AutoInFlight::default();
+        let mut now = Instant::now();
+        for _ in 0..1000 {
+            now += Duration::from_millis(500);
+            auto.frame(now);
+        }
+        assert!(!auto.two);
+        assert_eq!(auto.frames, 0);
+    }
+}

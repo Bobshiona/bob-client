@@ -141,6 +141,8 @@ struct App {
     /// Just-in-time vsync pacing, and (smoke runs) each frame's input age
     /// when shown.
     pacer: pacing::Pacer,
+    /// Automatic Max FPS (two frames in flight) when uncapped.
+    auto_in_flight: Box<pacing::AutoInFlight>,
     jit: bool,
     input_ages: Box<frame_stats::FrameStats>,
     /// When the pacer asked for the redraw now pending.
@@ -1197,10 +1199,14 @@ impl App {
         }
         self.menu.step(dt, &self.settings);
         self.pause.step(dt);
-        let vsync = self.schedule() == pacing::Schedule::Vsync;
+        let schedule = self.schedule();
+        let vsync = schedule == pacing::Schedule::Vsync;
+        // Uncapped, short frames get two in flight automatically.
+        let max_fps = self.settings.video.max_fps
+            || (schedule == pacing::Schedule::Timer(Duration::ZERO) && self.auto_in_flight.two);
         if let Some(renderer) = &mut self.renderer {
             renderer.bench = self.bench;
-            if renderer.set_vsync(vsync, self.settings.video.max_fps) {
+            if renderer.set_vsync(vsync, max_fps) {
                 self.pacer.reset_phase();
                 self.planned = None;
                 self.next_frame = now;
@@ -2840,6 +2846,7 @@ impl ApplicationHandler for App {
                     let readback = capture.is_some() || renderer.screenshot;
                     match renderer.render(capture.as_deref(), self.smoke_frames.is_some()) {
                         Ok(true) => {
+                            self.auto_in_flight.frame(Instant::now());
                             if vsync && !readback && renderer.offscreen_frames == offscreen {
                                 let age = self.pacer.presented(pacing::Frame {
                                     planned: self.planned.take().filter(|_| self.jit),
@@ -3399,6 +3406,7 @@ fn main() -> Result<(), Box<dyn Error>> {
         frame_stats: Default::default(),
         frame_intervals: Default::default(),
         pacer: pacing::Pacer::new(Duration::from_micros(16_667)),
+        auto_in_flight: Box::default(),
         jit: !options.no_jit_pacing,
         input_ages: Default::default(),
         planned: None,

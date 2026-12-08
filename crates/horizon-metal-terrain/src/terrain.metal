@@ -8,8 +8,10 @@ struct Geometry { array<device const packed_uint3 *, 1024> pages [[id(0)]]; };
 struct Icb { command_buffer commands [[id(0)]]; };
 struct Material { texture2d_array<float> atlas [[id(0)]]; sampler filtering [[id(1)]]; };
 // Vertex outputs are kept small (half colour, the eye distance rather than the
-// eye-relative vector): their size bounds the tiler's cost on Apple GPUs.
-struct Out { float4 position [[position]]; float2 uv; uint layer [[flat]]; half3 color; float distance; };
+// eye-relative vector): their size bounds the tiler's cost on Apple GPUs. A
+// quad's four corners share one colour (`terrain::append`), so the colour is
+// flat: nothing to interpolate, identical pixels.
+struct Out { float4 position [[position]]; float2 uv; uint layer [[flat]]; half3 color [[flat]]; float distance; };
 // The sRGB transfer function of each byte value i / 255, as a table: three
 // reads per vertex instead of three pow calls.
 constant float SRGB_TO_LINEAR[256] = {
