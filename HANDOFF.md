@@ -6085,3 +6085,14 @@ never-build list (`docs/sprint-queue.md`); all four start off.
   Clock, Day); `art.rs`'s bespoke-art test lists the three HUD kinds.
 - Not exercised live: markers between two Bob accounts, Levelhead (needs
   the key), Tier Tagger in a real lobby.
+
+## 185 — Gemini's posters for the new mods
+
+Base 3cc41506ab (184). Gemini made the six posters 184 left borrowing art:
+Hypixel, Interface, World, Cooldowns, Stopwatch and Playtime. Downloaded from
+the Gemini app (832x1248 JPEG), cropped to 720:1040, scaled to 720x1040 and
+given the set's deckle-edge alpha (taken from `hud_clock.png`), then pointed
+at from `finished.rs`. Checked in the World Visuals sheet capture. The three
+new HUD cards still borrow their neighbours' plates in the generated atlas
+(`art.rs`'s `PENDING_ART`). Next from Gemini: a redesigned emote wheel and a
+cosmetics locker screen.

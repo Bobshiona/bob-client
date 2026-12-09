@@ -18,11 +18,11 @@ pub(super) fn finished(entry: Entry) -> Option<&'static [u8]> {
         "glint_color" => include_bytes!("../../../art/posters/glint_color.png"),
         "hit_color" => include_bytes!("../../../art/posters/hit_color.png"),
         "hud_armor" => include_bytes!("../../../art/reference/hud_armor.png"),
-        "hud_clock" | "hud_stopwatch" => include_bytes!("../../../art/posters/hud_clock.png"),
+        "hud_clock" => include_bytes!("../../../art/posters/hud_clock.png"),
         "hud_combo" => include_bytes!("../../../art/posters/hud_combo.png"),
         "hud_coordinates" => include_bytes!("../../../art/posters/hud_coordinates.png"),
         "hud_cps" => include_bytes!("../../../art/posters/hud_cps.png"),
-        "hud_day" | "hud_playtime" => include_bytes!("../../../art/posters/hud_day.png"),
+        "hud_day" => include_bytes!("../../../art/posters/hud_day.png"),
         "hud_direction" => include_bytes!("../../../art/posters/hud_direction.png"),
         "hud_fps" => include_bytes!("../../../art/posters/hud_fps.png"),
         "hud_held" => include_bytes!("../../../art/posters/hud_held.png"),
@@ -31,11 +31,11 @@ pub(super) fn finished(entry: Entry) -> Option<&'static [u8]> {
         "hud_memory" => include_bytes!("../../../art/posters/hud_memory.png"),
         "hud_pack" => include_bytes!("../../../art/posters/hud_pack.png"),
         "hud_ping" => include_bytes!("../../../art/posters/hud_ping.png"),
-        "hud_potions" | "hud_cooldowns" => include_bytes!("../../../art/posters/hud_potions.png"),
+        "hud_potions" => include_bytes!("../../../art/posters/hud_potions.png"),
         "hud_resources" => include_bytes!("../../../art/posters/hud_resources.png"),
         "hud_saturation" => include_bytes!("../../../art/posters/hud_saturation.png"),
         "hud_server" => include_bytes!("../../../art/posters/hud_server.png"),
-        "hud_theme" | "interface_mods" => include_bytes!("../../../art/posters/hud_theme.png"),
+        "hud_theme" => include_bytes!("../../../art/posters/hud_theme.png"),
         "keep_chunks" => include_bytes!("../../../art/posters/keep_chunks.png"),
         "low_fire" => include_bytes!("../../../art/posters/low_fire.png"),
         "lyrics" => include_bytes!("../../../art/posters/lyrics.png"),
@@ -48,9 +48,9 @@ pub(super) fn finished(entry: Entry) -> Option<&'static [u8]> {
         "cosmetics" => include_bytes!("../../../art/posters/cosmetics.png"),
         "own_nametag" => include_bytes!("../../../art/posters/own_nametag.png"),
         "particle_multiplier" => include_bytes!("../../../art/posters/particle_multiplier.png"),
-        "particles" | "world_mods" => include_bytes!("../../../art/posters/particles.png"),
+        "particles" => include_bytes!("../../../art/posters/particles.png"),
         "raw_input" => include_bytes!("../../../art/posters/raw_input.png"),
-        "scoreboard_numbers" | "hypixel_mods" => {
+        "scoreboard_numbers" => {
             include_bytes!("../../../art/posters/scoreboard_numbers.png")
         }
         "smooth_zoom" => include_bytes!("../../../art/posters/smooth_zoom.png"),
@@ -58,6 +58,12 @@ pub(super) fn finished(entry: Entry) -> Option<&'static [u8]> {
         "tnt_timer" => include_bytes!("../../../art/posters/tnt_timer.png"),
         "toggle_sprint" => include_bytes!("../../../art/posters/toggle_sprint.png"),
         "zoom" => include_bytes!("../../../art/posters/zoom.png"),
+        "hud_cooldowns" => include_bytes!("../../../art/posters/hud_cooldowns.png"),
+        "hud_playtime" => include_bytes!("../../../art/posters/hud_playtime.png"),
+        "hud_stopwatch" => include_bytes!("../../../art/posters/hud_stopwatch.png"),
+        "hypixel_mods" => include_bytes!("../../../art/posters/hypixel_mods.png"),
+        "interface_mods" => include_bytes!("../../../art/posters/interface_mods.png"),
+        "world_mods" => include_bytes!("../../../art/posters/world_mods.png"),
         _ => return None,
     })
 }
