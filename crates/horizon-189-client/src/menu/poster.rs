@@ -776,7 +776,7 @@ fn sheet(entry: Entry, m: Mock, rise: f32, tab: SheetTab, settings: &Settings) -
             let slots = (0..crate::cosmetics::OPTIONS.len() as u8)
                 .map(Entry::Cosmetic)
                 .collect();
-            (rows, dividers) = rows_at(slots, 340.0, 50.0);
+            (rows, dividers) = rows_at(slots, 336.0, 44.0);
         }
         _ => {
             let mut body = if header.is_none() {

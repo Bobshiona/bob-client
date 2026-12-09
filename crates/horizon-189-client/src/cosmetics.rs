@@ -285,13 +285,14 @@ pub fn by_id(id: &str) -> Option<&'static Model> {
 }
 
 /// The menu's cosmetic cards: saved key and title.
-pub const OPTIONS: [(&str, &str); 6] = [
+pub const OPTIONS: [(&str, &str); 7] = [
     ("cosmetic_hat", "Hat"),
     ("cosmetic_back", "Back"),
     ("cosmetic_cape", "Cape"),
     ("cosmetic_pet", "Pet"),
     ("cosmetic_frame", "Nametag Frame"),
     ("cosmetic_hologram", "Now Playing Hologram"),
+    ("cosmetic_hide_others", "Hide Others' Cosmetics"),
 ];
 
 /// Nametag frame styles, after "None".
@@ -312,6 +313,7 @@ pub fn choices(option: usize) -> &'static [&'static str] {
             slot(Slot::Cape),
             slot(Slot::Pet),
             FRAMES.to_vec(),
+            vec!["Off", "On"],
             vec!["Off", "On"],
         ]
     });
@@ -342,6 +344,11 @@ impl Choices {
 
     pub fn hologram(&self) -> bool {
         self.values[5] != 0
+    }
+
+    /// Other Bob players' cosmetics stay hidden.
+    pub fn hide_others(&self) -> bool {
+        self.values[6] != 0
     }
 
     /// The next choice on a card.
@@ -422,6 +429,85 @@ struct Own {
     /// Nametag frame style (`FRAMES`), 0 none.
     frame: u8,
     hologram: Option<Hologram>,
+    /// Other Bob players' cosmetics, from the cosmetics service.
+    remote: HashMap<u128, Remote>,
+    hide_others: bool,
+}
+
+/// Another Bob player's cosmetics: what they wear and their nametag frame.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct Remote {
+    pub loadout: Loadout,
+    pub frame: u8,
+}
+
+impl Own {
+    /// What `uuid` wears and its frame: ours, or another Bob player's.
+    fn wearing(&self, uuid: u128) -> Option<(Loadout, u8)> {
+        if uuid == 0 {
+            None
+        } else if uuid == self.uuid {
+            Some((self.loadout, self.frame))
+        } else if self.hide_others {
+            None
+        } else {
+            self.remote.get(&uuid).map(|r| (r.loadout, r.frame))
+        }
+    }
+}
+
+/// Record (or forget) another Bob player's cosmetics.
+pub fn set_remote(uuid: u128, remote: Option<Remote>) {
+    if let Ok(mut own) = own().write() {
+        match remote {
+            Some(remote) => own.remote.insert(uuid, remote),
+            None => own.remote.remove(&uuid),
+        };
+    }
+}
+
+/// The service's form of what is worn: model ids by slot and the frame.
+pub fn wear_json(choices: &Choices) -> serde_json::Value {
+    let id = |slot: Slot, choice: u8| {
+        usize::from(choice)
+            .checked_sub(1)
+            .and_then(|i| in_slot(slot).nth(i))
+            .map_or("", |m| m.id.as_str())
+    };
+    let l = choices.loadout();
+    serde_json::json!({
+        "hat": id(Slot::Hat, l.hat),
+        "back": id(Slot::Back, l.back),
+        "cape": id(Slot::Cape, l.cape),
+        "pet": id(Slot::Pet, l.pet),
+        "frame": choices.frame(),
+    })
+}
+
+/// Another player's cosmetics from the service; unknown ids wear nothing.
+pub fn remote_from_json(value: &serde_json::Value) -> Remote {
+    let choice = |slot: Slot, key: &str| {
+        let id = value
+            .get(key)
+            .and_then(serde_json::Value::as_str)
+            .unwrap_or("");
+        in_slot(slot)
+            .position(|m| !id.is_empty() && m.id == id)
+            .map_or(0, |i| (i + 1).min(255) as u8)
+    };
+    Remote {
+        loadout: Loadout {
+            hat: choice(Slot::Hat, "hat"),
+            back: choice(Slot::Back, "back"),
+            cape: choice(Slot::Cape, "cape"),
+            pet: choice(Slot::Pet, "pet"),
+        },
+        frame: value
+            .get("frame")
+            .and_then(serde_json::Value::as_u64)
+            .filter(|&f| (f as usize) < FRAMES.len())
+            .map_or(0, |f| f as u8),
+    }
 }
 
 fn own() -> &'static RwLock<Own> {
@@ -438,6 +524,7 @@ pub fn set_own(uuid: u128, choices: &Choices, beat: f32, hologram: Option<Hologr
         own.beat = beat;
         own.frame = choices.frame();
         own.hologram = hologram.filter(|_| choices.hologram());
+        own.hide_others = choices.hide_others();
         if own
             .emote
             .is_some_and(|(model, start)| finished(model, start.elapsed().as_secs_f32()))
@@ -474,10 +561,12 @@ pub fn is_own(uuid: u128) -> bool {
     uuid != 0 && own().read().is_ok_and(|own| own.uuid == uuid)
 }
 
-/// The local player's nametag frame style and the beat, for `uuid`.
+/// The nametag frame style for `uuid` (ours or another Bob player's) and
+/// the beat.
 pub fn own_frame(uuid: u128) -> Option<(u8, f32)> {
     let own = own().read().ok()?;
-    (own.uuid == uuid && uuid != 0 && own.frame != 0).then_some((own.frame, own.beat))
+    let (_, frame) = own.wearing(uuid)?;
+    (frame != 0).then_some((frame, own.beat))
 }
 
 /// The local player's hologram and the beat, for `uuid`.
@@ -493,7 +582,7 @@ pub fn own_hologram(uuid: u128) -> Option<(Hologram, f32)> {
 pub fn wears_cape(uuid: u128) -> bool {
     own()
         .read()
-        .is_ok_and(|own| own.uuid == uuid && uuid != 0 && own.loadout.cape != 0)
+        .is_ok_and(|own| own.wearing(uuid).is_some_and(|(l, _)| l.cape != 0))
 }
 
 /// The emote playing, if any.
@@ -669,11 +758,11 @@ pub fn worn(
     let Ok(own) = own().read() else {
         return Vec::new();
     };
-    if own.uuid != uuid || uuid == 0 {
+    let Some((loadout, _)) = own.wearing(uuid) else {
         return Vec::new();
-    }
+    };
     let mut out = Vec::new();
-    for model in own.loadout.worn() {
+    for model in loadout.worn() {
         // Capes fold back further while sneaking, as vanilla's does.
         let idle = model.clips.get("idle");
         let walk = model.clips.get("move");
@@ -955,6 +1044,20 @@ mod tests {
         assert!((end - start).abs() < 0.2, "{end} vs {start}");
         // Held at the ends when not looping.
         assert_eq!(sample(&keys, 5.0, 2.0, false), Some([0.0; 3]));
+    }
+
+    #[test]
+    fn worn_choices_round_trip_through_the_service_by_id() {
+        let mut choices = Choices::default();
+        choices.values[..5].copy_from_slice(&[2, 1, 3, 2, 4]);
+        let wear = wear_json(&choices);
+        assert_eq!(wear["hat"], in_slot(Slot::Hat).nth(1).unwrap().id.as_str());
+        let remote = remote_from_json(&wear);
+        assert_eq!(remote.loadout, choices.loadout());
+        assert_eq!(remote.frame, 4);
+        // Ids this build lacks, and bad frames, wear nothing.
+        let odd = remote_from_json(&serde_json::json!({"hat": "nope", "frame": 99}));
+        assert_eq!(odd, Remote::default());
     }
 
     #[test]

@@ -6003,3 +6003,30 @@ Base a533b6833e (181). The owner had Gemini extend the cosmetics from the
   Slime and Ghost (the import put a face on every side of the box).
 - `cosmetics/import_nanobanana.py` maps artwork onto box-UV faces; noted in
   `cosmetics/README.md`.
+
+## 183 — Cosmetics sync: Bob players see each other's cosmetics
+
+Base 66d7913fd5 (182). From the owner: the cosmetics server, for free.
+
+- `services/cosmetics`: a Cloudflare Worker with a D1 table (free plan: 5M
+  rows read and 100k written a day), live at
+  `bob-cosmetics.bobclientmc.workers.dev` on the owner's account (database
+  `bob-cosmetics`). `GET /v1/cosmetics?u=...` returns what up to 100 players
+  wear (model ids by slot, frame); `POST` saves the caller's once Mojang's
+  `hasJoined` confirms the account for a random server id the client just
+  `join`ed with, as an online-mode server does. Access tokens go only to
+  Mojang. Checked live: unknown players return nothing, a forged save is
+  refused (403), junk is rejected (400), a stored row round-trips by UUID.
+- Client `src/cosmetics_sync.rs`, on its own thread: publishes the choices
+  once they have been still 3 s; asks about player entities around us at
+  most every 5 s, each again after 10 min, 100 per request. Offline sessions
+  (captures, benchmarks, the bench server) neither publish nor fetch.
+  `BOB_COSMETICS_URL` overrides the address.
+- Other Bob players render their hats, back items, capes (in place of the
+  Mojang cape) and pets, and their nametag frame; emotes and the hologram
+  stay local. New card: Hide Others' Cosmetics. The Cosmetics sheet's rows
+  are 44 apart to fit seven.
+- Not yet exercised: a real publish from a signed-in account (the owner's
+  saved sign-in is not used for testing).
+- Test: choices round-trip through the service form by id; unknown ids and
+  frames wear nothing.

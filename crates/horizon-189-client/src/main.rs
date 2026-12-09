@@ -21,6 +21,7 @@ mod connection;
 mod container_input;
 mod controls_screen;
 mod cosmetics;
+mod cosmetics_sync;
 mod debug;
 mod entity_cull;
 mod fight_mode;
@@ -177,6 +178,8 @@ struct App {
     smoke_lyrics: Option<std::time::Instant>,
     /// `--smoke-emote`: an emote held at one moment, for captures.
     smoke_emote: Option<(String, f32)>,
+    /// Publishes our cosmetics and fetches other Bob players'.
+    cosmetics_sync: cosmetics_sync::Sync,
     /// The emote wheel while its key is held: mouse travel since it opened.
     emote_wheel: Option<[f64; 2]>,
     /// The perspective to return to when an emote ends.
@@ -2532,6 +2535,18 @@ impl ApplicationHandler for App {
                                     style,
                                 ))
                             });
+                        self.cosmetics_sync.tick(
+                            Instant::now(),
+                            self.server
+                                .as_ref()
+                                .filter(|c| !c.offline)
+                                .map(|c| &c.session),
+                            &self.settings.cosmetics,
+                            entities.iter().filter_map(|(_, e)| {
+                                matches!(e.kind, horizon_world_189::entities::Kind::Player { .. })
+                                    .then_some(e.uuid)
+                            }),
+                        );
                         if let Err(error) = renderer.set_entities(
                             &entities,
                             partial,
@@ -3543,6 +3558,7 @@ fn main() -> Result<(), Box<dyn Error>> {
             Some([x.parse().ok()?, y.parse().ok()?])
         }),
         emote_camera: None,
+        cosmetics_sync: cosmetics_sync::Sync::new(),
         connection: {
             let mut screen =
                 connection::Screen::new(server.is_some() || smoke_connection.is_some());
