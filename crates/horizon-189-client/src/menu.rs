@@ -1266,6 +1266,8 @@ pub struct Menu {
     profiles: bool,
     /// The poster sheet's tab for HUD mods.
     sheet_tab: poster::SheetTab,
+    /// The cosmetics locker, open over the posters.
+    pub locker: Option<crate::locker::Locker>,
 }
 
 impl Menu {
@@ -1284,6 +1286,27 @@ impl Menu {
             Some(Entry::Hud(kind)) => Some(kind),
             _ => None,
         }
+    }
+
+    /// The locker's stage while it is open: where the player stands, GUI
+    /// pixels to a block and its turn.
+    pub fn locker_stage(&self, layout: Layout) -> Option<crate::locker::Stage> {
+        self.locker
+            .as_ref()
+            .filter(|_| self.open)
+            .map(|locker| locker.stage(layout))
+    }
+
+    /// The locker's drag turns its stage.
+    pub fn locker_moved(&mut self, layout: Layout, mouse: (f32, f32)) {
+        if let Some(locker) = &mut self.locker {
+            locker.moved(layout, mouse);
+        }
+    }
+
+    /// Captures: the locker open on `tab`.
+    pub fn smoke_locker(&mut self, tab: usize) {
+        self.locker = Some(crate::locker::Locker::new(tab));
     }
 
     /// Still drawn: open, editing, or animating closed.
@@ -1400,6 +1423,10 @@ impl Menu {
         if !self.open || self.selected.is_some() {
             return;
         }
+        if let Some(locker) = &mut self.locker {
+            locker.wheel(notches);
+            return;
+        }
         if settings.menu_preset == MenuPreset::Bob {
             poster::browse(self, settings, -i64::from(notches.signum()));
             return;
@@ -1423,6 +1450,12 @@ impl Menu {
         use winit::keyboard::KeyCode;
         if !self.open {
             return false;
+        }
+        if self.locker.is_some() {
+            if key == KeyCode::Escape {
+                self.locker = None;
+            }
+            return true;
         }
         if self.selected.is_some() {
             if key == KeyCode::Escape {
@@ -1501,6 +1534,7 @@ impl Menu {
     pub fn toggle(&mut self) {
         crate::ui_motion::refresh();
         self.profiles = false;
+        self.locker = None;
         if self.editing {
             self.editing = false;
             self.open = true;
@@ -1519,6 +1553,7 @@ impl Menu {
     }
 
     pub fn close(&mut self) {
+        self.locker = None;
         self.open = false;
         self.editing = false;
         self.drag = None;
@@ -1531,6 +1566,17 @@ impl Menu {
     pub fn click(&mut self, layout: Layout, mouse: (f32, f32), settings: &mut Settings) -> Click {
         if !self.open {
             return Click::Nothing;
+        }
+        if let Some(locker) = &mut self.locker {
+            return match locker.click(layout, mouse, settings) {
+                crate::locker::Click::Changed => Click::Changed,
+                crate::locker::Click::Moved => Click::Back,
+                crate::locker::Click::Closed => {
+                    self.locker = None;
+                    Click::Back
+                }
+                crate::locker::Click::Nothing => Click::Nothing,
+            };
         }
         if settings.menu_preset == MenuPreset::Bob {
             return poster::click(self, layout, mouse, settings);
@@ -1805,6 +1851,9 @@ impl Menu {
 
     /// Editor: drop the card; true when a drag ended (save now).
     pub fn release(&mut self) -> bool {
+        if let Some(locker) = &mut self.locker {
+            locker.release();
+        }
         self.guides = (None, None);
         let art = self.art_drag.take().is_some();
         self.drag.take().is_some() || art
@@ -1890,6 +1939,10 @@ impl Menu {
             return;
         }
         if self.shown <= 0.0 {
+            return;
+        }
+        if let Some(locker) = self.locker.as_ref().filter(|_| self.open) {
+            locker.draw(canvas, settings, mouse);
             return;
         }
         if settings.menu_preset == MenuPreset::Bob {

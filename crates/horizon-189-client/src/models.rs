@@ -1279,6 +1279,21 @@ pub fn inventory_model_matrix(at: (f32, f32), look_y: f32, screen: (f32, f32)) -
         * Mat4::from_rotation_x((-(look_y / 40.0).atan() * 20.0).to_radians())
 }
 
+/// The cosmetics locker's stage: `drawEntityOnScreen`'s transform with
+/// `block` interface pixels to a block and no pitch toward the mouse.
+pub fn stage_model_matrix(feet: (f32, f32), block: f32, screen: (f32, f32)) -> Mat4 {
+    let to_clip = Mat4::from_translation(Vec3::new(-1.0, 1.0, 0.5))
+        * Mat4::from_scale(Vec3::new(
+            2.0 / screen.0.max(1.0),
+            -2.0 / screen.1.max(1.0),
+            1.0 / 2000.0,
+        ));
+    to_clip
+        * Mat4::from_translation(Vec3::new(feet.0, feet.1, 200.0))
+        * Mat4::from_scale(Vec3::new(-block, block, block))
+        * Mat4::from_rotation_z(std::f32::consts::PI)
+}
+
 pub fn entities(
     out: &mut Vec<Vertex>,
     entities: &[(i32, Entity)],

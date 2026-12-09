@@ -42,6 +42,7 @@ mod item_data;
 mod items;
 mod keyboard;
 mod launcher;
+mod locker;
 mod menu;
 mod mesh_priority;
 mod models;
@@ -336,6 +337,8 @@ struct App {
     gg_said: Option<Instant>,
     /// Quickplay's wheel while its key is held: where the mouse aims.
     quickplay_wheel: Option<[f64; 2]>,
+    /// The open wheel's page (the scroll wheel turns it).
+    wheel_page: usize,
     /// 1.7 Animations: when the attack button was pressed while using an
     /// item (vanilla 1.8 ignores it, so nothing is sent); the hand swings.
     using_swing: Option<Instant>,
@@ -909,6 +912,7 @@ impl App {
                 }
                 if binds.is(Bind::Quickplay, key) && self.settings.mods.on(mods::Mod::Quickplay) {
                     self.quickplay_wheel = Some([0.0; 2]);
+                    self.wheel_page = 0;
                 }
                 if self.settings.mods.on(mods::Mod::AutoText)
                     && let Some(slot) = (0..mods::AUTO_TEXTS as u8)
@@ -928,6 +932,7 @@ impl App {
             }
             if binds.is(Bind::Emote, key) && !screen && self.captured {
                 self.emote_wheel = Some([0.0; 2]);
+                self.wheel_page = 0;
             }
             // Moving, jumping or sneaking ends an emote.
             if [
@@ -950,14 +955,14 @@ impl App {
         if !pressed
             && binds.is(Bind::Quickplay, key)
             && let Some(aim) = self.quickplay_wheel.take()
-            && let Some(i) = radial::pick(aim, radial::QUICKPLAY.len())
+            && let Some(i) = radial::pick_paged(aim, radial::QUICKPLAY.len(), self.wheel_page)
         {
             self.say(format!("/play {}", radial::QUICKPLAY[i].1));
         }
         if !pressed
             && binds.is(Bind::Emote, key)
             && let Some(aim) = self.emote_wheel.take()
-            && let Some(id) = cosmetics::wheel_pick(aim)
+            && let Some(id) = cosmetics::wheel_pick(aim, self.wheel_page)
         {
             cosmetics::play(Some(id));
             // Swing round to face yourself while you dance.
@@ -2200,6 +2205,12 @@ impl ApplicationHandler for App {
                     let mouse = self.mouse_gui();
                     self.menu.moved(layout, mouse, &mut self.settings);
                 }
+                if self.menu.locker.is_some()
+                    && let Some(layout) = self.renderer.as_ref().map(|r| r.layout)
+                {
+                    let mouse = self.mouse_gui();
+                    self.menu.locker_moved(layout, mouse);
+                }
                 if let (Some(network), Some(renderer)) = (&self.network, &self.renderer)
                     && let Ok(state) = network.shared.lock()
                     && state.inventory.open
@@ -2211,6 +2222,20 @@ impl ApplicationHandler for App {
                 }
             }
             WindowEvent::MouseWheel { .. } if self.connection.active() => {}
+            // An open emote or Quickplay wheel turns its page.
+            WindowEvent::MouseWheel { delta, phase, .. }
+                if self.emote_wheel.is_some() || self.quickplay_wheel.is_some() =>
+            {
+                let notches = self.notches(delta, phase);
+                let n = if self.emote_wheel.is_some() {
+                    cosmetics::in_slot(cosmetics::Slot::Emote).count()
+                } else {
+                    radial::QUICKPLAY.len()
+                };
+                let pages = radial::pages(n) as i64;
+                let next = self.wheel_page as i64 - i64::from(notches.signum());
+                self.wheel_page = next.rem_euclid(pages) as usize;
+            }
             WindowEvent::MouseWheel { delta, phase, .. } if self.pause.active() => {
                 let notches = self.notches(delta, phase);
                 if notches != 0
@@ -3245,7 +3270,25 @@ impl ApplicationHandler for App {
                             });
                         let shown = model.as_ref().map(|(entity, _)| entity);
                         let at = model.as_ref().map_or((0.0, 0.0), |(_, at)| *at);
-                        if let Err(error) = renderer.set_inventory_model(shown, at, mouse) {
+                        // The cosmetics locker's stage instead, while it is open.
+                        let stage = self
+                            .menu
+                            .locker_stage(renderer.layout)
+                            .zip(snapshot.as_ref())
+                            .and_then(|(stage, s)| {
+                                own_model(s, self.settings.skin_parts).map(|e| (e, stage))
+                            });
+                        let placed = match &stage {
+                            Some((entity, stage)) => renderer.set_stage_model(
+                                entity,
+                                stage.feet,
+                                stage.block,
+                                stage.spin,
+                                stage.window,
+                            ),
+                            None => renderer.set_inventory_model(shown, at, mouse),
+                        };
+                        if let Err(error) = placed {
                             self.fail(event_loop, error);
                             return;
                         }
@@ -3442,6 +3485,7 @@ impl ApplicationHandler for App {
                             let lyric_view = self.lyric_view.as_ref();
                             let wheel = self.emote_wheel;
                             let quickplay = self.quickplay_wheel;
+                            let wheel_page = self.wheel_page;
                             let boss = boss_status(&entities, snapshot.current);
                             let now = Instant::now();
                             let cooldowns = self.cooldowns.lines(now);
@@ -3452,6 +3496,9 @@ impl ApplicationHandler for App {
                                 .as_ref()
                                 .filter(|(_, at)| at.elapsed() < POPUP_LIFE)
                                 .filter(|_| self.settings.mods.on(mods::Mod::RequestPopups))
+                                // Not over the menu (the locker's player draws
+                                // between the interface and the overlay).
+                                .filter(|_| !self.menu.open)
                                 .map(|(request, at)| (request.clone(), at.elapsed()));
                             let result = renderer.draw_ui(tick, |canvas, registry, skin| {
                                 let frame = hud::Frame {
@@ -3532,17 +3579,19 @@ impl ApplicationHandler for App {
                                         lyrics::draw_overlay(canvas, view);
                                     }
                                     if let Some(aim) = wheel {
-                                        cosmetics::draw_wheel(canvas, aim);
+                                        cosmetics::draw_wheel(canvas, aim, wheel_page);
                                     }
                                     if let Some(aim) = quickplay {
-                                        let names: Vec<&str> =
-                                            radial::QUICKPLAY.iter().map(|(n, _)| *n).collect();
+                                        let choices: Vec<radial::Choice<'_>> = radial::QUICKPLAY
+                                            .iter()
+                                            .map(|(name, _)| radial::Choice { name, icon: None })
+                                            .collect();
                                         radial::draw(
                                             canvas,
                                             aim,
-                                            &names,
+                                            &choices,
+                                            wheel_page,
                                             "Quickplay",
-                                            "Release to join",
                                         );
                                     }
                                     if let Some((request, age)) = &popup {
@@ -3966,6 +4015,13 @@ impl ApplicationHandler for App {
             if let Ok(id) = std::env::var("BOB_SMOKE_SHEET") {
                 self.menu.smoke_focus_id(&id, &self.settings);
             }
+            // BOB_SMOKE_LOCKER=<tab> opens the cosmetics locker (captures).
+            if let Some(tab) = std::env::var("BOB_SMOKE_LOCKER")
+                .ok()
+                .and_then(|v| v.parse().ok())
+            {
+                self.menu.smoke_locker(tab);
+            }
         }
         if positioned && std::mem::take(&mut self.smoke_hud_editor) {
             self.menu.editing = true;
@@ -4251,11 +4307,17 @@ fn main() -> Result<(), Box<dyn Error>> {
         fight_mode: Default::default(),
         smoke_lyrics: options.smoke_lyrics.map(|_| std::time::Instant::now()),
         smoke_emote: options.smoke_emote.clone(),
-        // BOB_SMOKE_WHEEL=X,Y opens the emote wheel aimed there (captures).
+        // BOB_SMOKE_WHEEL=X,Y[,PAGE] opens the emote wheel aimed there
+        // (captures).
         emote_wheel: std::env::var("BOB_SMOKE_WHEEL").ok().and_then(|v| {
-            let (x, y) = v.split_once(',')?;
-            Some([x.parse().ok()?, y.parse().ok()?])
+            let mut parts = v.split(',');
+            Some([parts.next()?.parse().ok()?, parts.next()?.parse().ok()?])
         }),
+        wheel_page: std::env::var("BOB_SMOKE_WHEEL")
+            .or_else(|_| std::env::var("BOB_SMOKE_QUICKPLAY"))
+            .ok()
+            .and_then(|v| v.split(',').nth(2)?.parse().ok())
+            .unwrap_or(0),
         emote_camera: None,
         cosmetics_sync: cosmetics_sync::Sync::new(),
         connection: {
@@ -4542,10 +4604,11 @@ fn main() -> Result<(), Box<dyn Error>> {
             .and_then(|line| hypixel::request(&line))
             .map(|r| (r, Instant::now())),
         gg_said: None,
-        // BOB_SMOKE_QUICKPLAY=X,Y opens Quickplay aimed there (captures).
+        // BOB_SMOKE_QUICKPLAY=X,Y[,PAGE] opens Quickplay aimed there
+        // (captures).
         quickplay_wheel: std::env::var("BOB_SMOKE_QUICKPLAY").ok().and_then(|v| {
-            let (x, y) = v.split_once(',')?;
-            Some([x.parse().ok()?, y.parse().ok()?])
+            let mut parts = v.split(',');
+            Some([parts.next()?.parse().ok()?, parts.next()?.parse().ok()?])
         }),
         using_swing: None,
         fullbright: false,

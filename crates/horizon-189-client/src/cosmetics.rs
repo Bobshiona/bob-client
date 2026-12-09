@@ -880,17 +880,22 @@ fn emit_model(
     }
 }
 
-/// The emote the wheel points at, from the mouse travel since it opened.
-pub fn wheel_pick(aim: [f64; 2]) -> Option<&'static str> {
+/// The emote the wheel points at on `page`, from the mouse travel since it
+/// opened.
+pub fn wheel_pick(aim: [f64; 2], page: usize) -> Option<&'static str> {
     let emotes: Vec<&Model> = in_slot(Slot::Emote).collect();
-    crate::radial::pick(aim, emotes.len()).map(|i| emotes[i].id.as_str())
+    crate::radial::pick_paged(aim, emotes.len(), page).map(|i| emotes[i].id.as_str())
 }
 
-/// The emote wheel over the game, in the menus' liquid glass.
-pub fn draw_wheel(canvas: &mut crate::ui::Canvas<'_>, aim: [f64; 2]) {
-    let emotes: Vec<&Model> = in_slot(Slot::Emote).collect();
-    let names: Vec<&str> = emotes.iter().map(|m| m.name.as_str()).collect();
-    crate::radial::draw(canvas, aim, &names, "Emotes", "Release to play");
+/// The emote wheel over the game: eight pictograms a page.
+pub fn draw_wheel(canvas: &mut crate::ui::Canvas<'_>, aim: [f64; 2], page: usize) {
+    let choices: Vec<crate::radial::Choice<'_>> = in_slot(Slot::Emote)
+        .map(|m| crate::radial::Choice {
+            name: m.name.as_str(),
+            icon: crate::art::ui_icon(&m.id),
+        })
+        .collect();
+    crate::radial::draw(canvas, aim, &choices, page, "Emotes");
 }
 
 #[cfg(test)]
@@ -961,6 +966,16 @@ mod tests {
         // Ids this build lacks, and bad frames, wear nothing.
         let odd = remote_from_json(&serde_json::json!({"hat": "nope", "frame": 99}));
         assert_eq!(odd, Remote::default());
+    }
+
+    #[test]
+    fn every_cosmetic_and_emote_has_its_supplied_icon() {
+        for model in models() {
+            assert!(crate::art::ui_icon(&model.id).is_some(), "{}", model.id);
+        }
+        for slot in ["hat", "back", "cape", "pet", "emote", "frame", "hologram"] {
+            assert!(crate::art::ui_icon(&format!("slot_{slot}")).is_some());
+        }
     }
 
     #[test]

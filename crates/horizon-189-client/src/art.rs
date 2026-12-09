@@ -7,13 +7,15 @@
 pub(crate) mod generated;
 mod launcher;
 pub(crate) mod refinements;
+mod ui_kit;
 
 /// Side of one art layer in texels.
 pub const SIZE: u32 = 1024;
 /// Layers: 0 reference sleeve, 1 generated shared stock, 5–6 generated HUD art,
-/// 8–16 poster kit, 17–19 dynamic poster pages; 2–4 and 7 are reserved.
+/// 8–16 poster kit, 17–19 the emote wheel and cosmetics locker kit, 21–23
+/// dynamic poster pages; 7 and 20 are reserved.
 /// Every shared control, launcher symbol and HUD material uses poster art.
-pub const LAYERS: u32 = 20;
+pub const LAYERS: u32 = 24;
 /// The last layers are poster pages, composed at run time from the posters
 /// in view (`PosterBook`), so the full set never sits in the GPU.
 pub const POSTER_PAGES: u32 = 3;
@@ -274,6 +276,78 @@ pub enum Image {
     /// The poster interface's packed layers (`art/poster-*.png`, 0 cards,
     /// 1 icons, 2 chrome, 3 motion): a texel rectangle (x, y, w, h).
     Poster(u32, [u32; 4]),
+    /// A part of the emote wheel or the cosmetics locker (`art/ui/`).
+    Ui(Ui),
+    /// An emote, cosmetic or slot icon (`art/ui/icons/`), by `ui_kit::ICONS`
+    /// index.
+    UiIcon(u8),
+}
+
+/// The emote wheel's and the cosmetics locker's supplied parts.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Ui {
+    Ring,
+    Slot,
+    SlotLit,
+    Hub,
+    Tab,
+    TabLit,
+    Card,
+    CardLit,
+    CardEquipped,
+    Stage,
+}
+
+impl Ui {
+    #[cfg(test)]
+    pub const ALL: [Ui; 10] = [
+        Ui::Ring,
+        Ui::Slot,
+        Ui::SlotLit,
+        Ui::Hub,
+        Ui::Tab,
+        Ui::TabLit,
+        Ui::Card,
+        Ui::CardLit,
+        Ui::CardEquipped,
+        Ui::Stage,
+    ];
+
+    /// The part's art layer and texel rectangle.
+    fn place(self) -> (u32, [u32; 4]) {
+        match self {
+            Ui::Ring => (17, ui_kit::RING),
+            Ui::Slot => (18, ui_kit::SLOT),
+            Ui::SlotLit => (18, ui_kit::SLOT_LIT),
+            Ui::Hub => (18, ui_kit::HUB),
+            Ui::Tab => (18, ui_kit::TAB),
+            Ui::TabLit => (18, ui_kit::TAB_LIT),
+            Ui::Card => (18, ui_kit::CARD),
+            Ui::CardLit => (18, ui_kit::CARD_LIT),
+            Ui::CardEquipped => (18, ui_kit::CARD_EQUIPPED),
+            Ui::Stage => (18, ui_kit::STAGE),
+        }
+    }
+}
+
+/// The supplied icon named `name` (an emote or cosmetic id, or `slot_*`).
+pub fn ui_icon(name: &str) -> Option<Image> {
+    ui_kit::ICONS
+        .iter()
+        .position(|(n, _)| *n == name)
+        .map(|i| Image::UiIcon(i as u8))
+}
+
+/// The locker panel nine-sliced at its supplied 48 pixel corners.
+pub fn ui_panel_slice() -> Slice {
+    let [x, y, w, h] = ui_kit::PANEL;
+    let (x, y, w, h) = (x as f32, y as f32, w as f32, h as f32);
+    Slice {
+        layer: 18,
+        us: [x, x + 48.0, x + w - 48.0, x + w],
+        vs: [y, y + 48.0, y + h - 48.0, y + h],
+        edges: [48.0; 4],
+    }
 }
 
 impl Image {
@@ -324,6 +398,11 @@ impl Image {
                 },
             },
             Image::Poster(sheet, rect) => (8 + sheet.min(8), rect),
+            Image::Ui(part) => part.place(),
+            Image::UiIcon(i) => (
+                19,
+                ui_kit::ICONS[usize::from(i).min(ui_kit::ICONS.len() - 1)].1,
+            ),
             Image::Control(control) => (
                 1,
                 generated::SHELL[match control {
@@ -510,6 +589,16 @@ fn layer(index: u32) -> Result<Vec<f32>, String> {
                 include_bytes!("../art/hud-poster-plates.png")
             } else {
                 include_bytes!("../art/hud-poster-stock.png")
+            };
+            let sheet = decode(png)?;
+            let image = resample(&sheet, [0, 0, SIZE, SIZE], SIZE, SIZE);
+            blit(&mut layer, &image, 0, 0);
+        }
+        17..=19 => {
+            let png: &[u8] = match index {
+                17 => include_bytes!("../art/ui-ring.png"),
+                18 => include_bytes!("../art/ui-parts.png"),
+                _ => include_bytes!("../art/ui-icons.png"),
             };
             let sheet = decode(png)?;
             let image = resample(&sheet, [0, 0, SIZE, SIZE], SIZE, SIZE);
@@ -843,6 +932,8 @@ mod tests {
             images.push(Image::Launcher(l));
         }
         images.extend(Control::ALL.map(Image::Control));
+        images.extend(Ui::ALL.map(Image::Ui));
+        images.extend((0..ui_kit::ICONS.len() as u8).map(Image::UiIcon));
         for a in &images {
             let (la, [x, y, w, h]) = a.place();
             assert!(la < LAYERS && x + w <= SIZE && y + h <= SIZE, "{a:?}");

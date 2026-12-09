@@ -1,13 +1,21 @@
-//! A radial picker in the menus' liquid glass: every choice a frosted pill
-//! round an ellipse, the one the mouse points at filled in cream, and a
-//! glass hub naming it. The emote wheel and Quickplay share it; the mouse
-//! aims while it is open and releasing the key picks.
+//! The radial picker the emote wheel and Quickplay share: the supplied
+//! screen-print ring (`art/ui/wheel/`), eight wedges a page, the one the
+//! mouse points at printed in cream, and the hub naming it. The mouse aims
+//! while it is open, the scroll wheel turns the page and releasing the key
+//! picks.
+use crate::art::{Image, Ui};
 use crate::glass::Panel;
 use crate::sysfont::Weight;
 use crate::ui::Canvas;
 
 /// How far the mouse must move from the centre before anything is picked.
 pub const DEAD_ZONE: f64 = 24.0;
+/// Wedges on the ring, and so choices a page.
+pub const PAGE: usize = 8;
+
+const CREAM: u32 = 0xF4E9D6;
+/// Multiplying the cream ink by this prints it charcoal (`#14131A`).
+pub const ON_CREAM: u32 = 0xFF15151F;
 
 /// The choice `aim` points at, clockwise from the top, out of `n`.
 pub fn pick(aim: [f64; 2], n: usize) -> Option<usize> {
@@ -18,93 +26,212 @@ pub fn pick(aim: [f64; 2], n: usize) -> Option<usize> {
     Some((turn / std::f64::consts::TAU * n as f64).round() as usize % n)
 }
 
-/// Draws the wheel: `idle` in the hub until something is aimed at, then its
-/// name and `release`.
-pub fn draw(canvas: &mut Canvas<'_>, aim: [f64; 2], names: &[&str], idle: &str, release: &str) {
-    const CREAM: u32 = 0xF4E9D6;
-    let argb = |alpha: f32, rgb: u32| ((alpha.clamp(0.0, 1.0) * 255.0) as u32) << 24 | rgb;
-    let (w, h) = (canvas.layout.width, canvas.layout.height);
-    let (cx, cy) = (w / 2.0, h / 2.0);
-    let radius = (w.min(h) * 0.34).clamp(64.0, 132.0);
-    let stretch = 1.5;
-    canvas.overlay();
-    canvas.rect(0.0, 0.0, w, h, 0x4000_0000);
-    let picked = pick(aim, names.len());
-    let n = names.len().max(1) as f32;
+/// Pages for `n` choices.
+pub fn pages(n: usize) -> usize {
+    n.div_ceil(PAGE).max(1)
+}
 
-    // The hub.
-    let hub = radius * 0.42;
-    let mut panel = Panel::new(cx - hub, cy - hub, cx + hub, cy + hub);
-    panel.radius = hub;
-    panel.shadow = 0.4;
-    panel.tint = [0.05, 0.06, 0.08, 0.5];
-    canvas.glass(panel);
-    let name = picked.map_or(idle, |i| names[i]);
-    let size = 15.0;
-    let tw = canvas.system_width(name, size, Weight::Display);
-    canvas.system_text(
-        name,
-        cx - tw / 2.0,
-        cy - size * 0.8,
+/// The choice `aim` points at on `page` (wrapping), out of `n`.
+pub fn pick_paged(aim: [f64; 2], n: usize, page: usize) -> Option<usize> {
+    let i = page % pages(n) * PAGE + pick(aim, PAGE)?;
+    (i < n).then_some(i)
+}
+
+/// The supplied mockups' 1920 x 1200 pixels, fitted into the window and
+/// centred: where every part of the wheel and the locker goes.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Fit {
+    /// GUI pixels per mockup pixel.
+    pub u: f32,
+    pub origin: [f32; 2],
+}
+
+impl Fit {
+    pub fn new(width: f32, height: f32) -> Self {
+        let u = (width / 1920.0).min(height / 1200.0);
+        Self {
+            u,
+            origin: [(width - 1920.0 * u) / 2.0, (height - 1200.0 * u) / 2.0],
+        }
+    }
+
+    pub fn p(&self, x: f32, y: f32) -> [f32; 2] {
+        [self.origin[0] + x * self.u, self.origin[1] + y * self.u]
+    }
+
+    /// A mockup rectangle (x, y, w, h) as GUI corners (x0, y0, x1, y1).
+    pub fn r(&self, x: f32, y: f32, w: f32, h: f32) -> [f32; 4] {
+        let [x0, y0] = self.p(x, y);
+        [x0, y0, x0 + w * self.u, y0 + h * self.u]
+    }
+
+    /// Mockup pixels back from GUI pixels.
+    pub fn back(&self, at: (f32, f32)) -> [f32; 2] {
+        [
+            (at.0 - self.origin[0]) / self.u.max(1e-3),
+            (at.1 - self.origin[1]) / self.u.max(1e-3),
+        ]
+    }
+}
+
+pub fn argb(alpha: f32, rgb: u32) -> u32 {
+    ((alpha.clamp(0.0, 1.0) * 255.0) as u32) << 24 | rgb
+}
+
+/// `text` centred on mockup point (x, y) at `size` mockup pixels.
+pub fn centred(
+    canvas: &mut Canvas<'_>,
+    fit: Fit,
+    text: &str,
+    [x, y]: [f32; 2],
+    size: f32,
+    weight: Weight,
+    color: u32,
+) {
+    let size = size * fit.u;
+    let width = canvas.system_width(text, size, weight);
+    let [cx, cy] = fit.p(x, y);
+    canvas.system_text(text, cx - width / 2.0, cy - size / 2.0, size, weight, color);
+}
+
+/// The largest size up to `size` at which `text` fits `width` (mockup px).
+pub fn fitted(
+    canvas: &Canvas<'_>,
+    fit: Fit,
+    text: &str,
+    size: f32,
+    width: f32,
+    weight: Weight,
+) -> f32 {
+    let wide = canvas.system_width(text, size * fit.u, weight) / fit.u.max(1e-3);
+    if wide > width {
+        (size * width / wide).max(size * 0.4)
+    } else {
+        size
+    }
+}
+
+/// One choice on the wheel: its name and, for emotes, its pictogram.
+pub struct Choice<'a> {
+    pub name: &'a str,
+    pub icon: Option<Image>,
+}
+
+/// Draws the wheel's `page` of `choices`: `idle` in the hub until one is
+/// aimed at, then its name; page dots when there is more than one page.
+pub fn draw(
+    canvas: &mut Canvas<'_>,
+    aim: [f64; 2],
+    choices: &[Choice<'_>],
+    page: usize,
+    idle: &str,
+) {
+    let (w, h) = (canvas.layout.width, canvas.layout.height);
+    let fit = Fit::new(w, h);
+    canvas.overlay();
+    canvas.rect(0.0, 0.0, w, h, 0x8010_0F14);
+    let count = pages(choices.len());
+    let page = page % count;
+    let picked = pick_paged(aim, choices.len(), page);
+    canvas.art(Image::Ui(Ui::Ring), fit.r(480.0, 120.0, 960.0, 960.0), 1.0);
+    let (cx, cy) = (960.0f32, 600.0f32);
+    for k in 0..PAGE {
+        let i = page * PAGE + k;
+        let lit = picked == Some(i);
+        let turn = k as f32 * std::f32::consts::TAU / PAGE as f32;
+        let (sin, cos) = turn.sin_cos();
+        // The top wedge's corners turned clockwise about the centre.
+        let corners = [
+            (768.0, 120.0),
+            (1152.0, 120.0),
+            (1152.0, 460.0),
+            (768.0, 460.0),
+        ]
+        .map(|(x, y): (f32, f32)| {
+            let (dx, dy) = (x - cx, y - cy);
+            fit.p(cx + dx * cos - dy * sin, cy + dx * sin + dy * cos)
+        });
+        let part = if lit { Ui::SlotLit } else { Ui::Slot };
+        canvas.art_corners(Image::Ui(part), corners, 1.0);
+        let Some(choice) = choices.get(i) else {
+            continue;
+        };
+        let at = [cx + sin * 315.0, cy - cos * 315.0];
+        match choice.icon {
+            Some(icon) => {
+                let rect = fit.r(at[0] - 52.0, at[1] - 52.0, 104.0, 104.0);
+                if lit {
+                    canvas.art_tinted(icon, rect, ON_CREAM);
+                } else {
+                    canvas.art(icon, rect, 1.0);
+                }
+            }
+            None => {
+                // No pictogram: the name in two lines, game over mode.
+                let upper = choice.name.to_uppercase();
+                let (top, bottom) = upper.rsplit_once(' ').unwrap_or((upper.as_str(), ""));
+                let color = if lit {
+                    argb(1.0, 0x14131A)
+                } else {
+                    argb(0.95, CREAM)
+                };
+                let size = fitted(canvas, fit, top, 30.0, 170.0, Weight::Label);
+                centred(
+                    canvas,
+                    fit,
+                    top,
+                    [at[0], at[1] - 17.0],
+                    size,
+                    Weight::Label,
+                    color,
+                );
+                centred(
+                    canvas,
+                    fit,
+                    bottom,
+                    [at[0], at[1] + 17.0],
+                    30.0,
+                    Weight::Label,
+                    color,
+                );
+            }
+        }
+    }
+    canvas.art(Image::Ui(Ui::Hub), fit.r(800.0, 440.0, 320.0, 320.0), 1.0);
+    centred(
+        canvas,
+        fit,
+        "BOB CLIENT",
+        [960.0, 522.0],
+        19.0,
+        Weight::Mono,
+        argb(0.72, CREAM),
+    );
+    let title = picked.map_or(idle, |i| choices[i].name).to_uppercase();
+    let size = fitted(canvas, fit, &title, 86.0, 250.0, Weight::Display);
+    centred(
+        canvas,
+        fit,
+        &title,
+        [960.0, 614.0],
         size,
         Weight::Display,
         argb(1.0, CREAM),
     );
-    let hint = if picked.is_some() {
-        release
-    } else {
-        "Flick toward one"
-    };
-    let hw = canvas.system_width(hint, 8.0, Weight::Regular);
-    canvas.system_text(
-        hint,
-        cx - hw / 2.0,
-        cy + 5.0,
-        8.0,
-        Weight::Regular,
-        argb(0.6, CREAM),
-    );
-
-    // The pills.
-    for (i, label_text) in names.iter().enumerate() {
-        let turn = i as f32 / n * std::f32::consts::TAU;
-        let (x, y) = (cx + turn.sin() * radius * stretch, cy - turn.cos() * radius);
-        let lit = picked == Some(i);
-        let label = 9.0;
-        let half = canvas.system_width(label_text, label, Weight::Body) / 2.0 + 7.0;
-        let tall = if lit { 9.5 } else { 8.0 };
-        let mut pill = Panel::new(x - half, y - tall, x + half, y + tall);
-        pill.radius = tall;
-        pill.shadow = if lit { 0.45 } else { 0.25 };
-        pill.highlight = if lit { 0.9 } else { 0.55 };
-        pill.tint = if lit {
-            [0.96, 0.91, 0.84, 0.9]
-        } else {
-            [0.06, 0.07, 0.1, 0.45]
-        };
-        canvas.glass(pill);
-        let colour = if lit {
-            argb(1.0, 0x14131A)
-        } else {
-            argb(0.92, CREAM)
-        };
-        canvas.system_text(
-            label_text,
-            x - half + 7.0,
-            y - label / 2.0,
-            label,
-            Weight::Body,
-            colour,
-        );
-    }
-
-    // Where the mouse points: a cream bead on the hub's rim.
-    let length = aim[0].hypot(aim[1]);
-    if length > 1.0 {
-        let (ux, uy) = ((aim[0] / length) as f32, (aim[1] / length) as f32);
-        let reach = hub + 4.0;
-        let (bx, by) = (cx + ux * reach, cy + uy * reach);
-        canvas.rect(bx - 1.5, by - 1.5, bx + 1.5, by + 1.5, argb(0.95, CREAM));
+    if count > 1 {
+        for d in 0..count {
+            let x = 960.0 + (d as f32 - (count - 1) as f32 / 2.0) * 24.0;
+            let alpha = if d == page { 1.0 } else { 0.35 };
+            centred(
+                canvas,
+                fit,
+                "\u{2022}",
+                [x, 680.0],
+                40.0,
+                Weight::Mono,
+                argb(alpha, CREAM),
+            );
+        }
     }
 }
 
@@ -115,7 +242,6 @@ pub fn request_popup(
     request: &crate::hypixel::Request,
     age: std::time::Duration,
 ) {
-    const CREAM: u32 = 0xF4E9D6;
     let left = (12.0 - age.as_secs_f32()).clamp(0.0, 2.0) / 2.0;
     let rise = (age.as_secs_f32() * 6.0).min(1.0);
     let argb = |alpha: f32, rgb: u32| (((alpha * left).clamp(0.0, 1.0) * 255.0) as u32) << 24 | rgb;
@@ -180,5 +306,25 @@ mod tests {
         assert_eq!(pick([-100.0, 0.0], 4), Some(3));
         assert_eq!(pick([5.0, 5.0], 4), None);
         assert_eq!(pick([0.0, -100.0], 0), None);
+    }
+
+    #[test]
+    fn pages_hold_eight_and_wrap() {
+        assert_eq!(pages(0), 1);
+        assert_eq!(pages(8), 1);
+        assert_eq!(pages(23), 3);
+        // Page 2 of 23: wedges 0..7 hold choices 16..22, the last is empty.
+        assert_eq!(pick_paged([0.0, -100.0], 23, 2), Some(16));
+        assert_eq!(pick_paged([-70.0, -70.0], 23, 2), None);
+        assert_eq!(pick_paged([0.0, -100.0], 23, 3), Some(0));
+        assert_eq!(pick_paged([2.0, 2.0], 23, 0), None);
+    }
+
+    #[test]
+    fn the_fit_centres_the_mockup() {
+        let fit = Fit::new(960.0, 540.0);
+        assert!((fit.u - 0.45).abs() < 1e-6);
+        assert_eq!(fit.p(960.0, 600.0), [480.0, 270.0]);
+        assert_eq!(fit.back((480.0, 270.0)), [960.0, 600.0]);
     }
 }

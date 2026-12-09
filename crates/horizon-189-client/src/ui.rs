@@ -2165,7 +2165,7 @@ mod tests {
         let unique: std::collections::HashSet<_> = slots.uniform().into_iter().collect();
         assert_eq!(unique.len(), crate::art::LAYERS as usize);
         assert_eq!(slots.assign(17), 3, "growing never moves an old slot");
-        assert_eq!(slots.bytes(), 111_848_080);
+        assert_eq!(slots.bytes(), 24 * 5_592_404);
         assert_eq!(
             std::mem::size_of::<ArtLoading>(),
             std::mem::size_of::<ArtChannel>()

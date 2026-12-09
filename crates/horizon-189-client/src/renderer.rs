@@ -93,6 +93,9 @@ pub struct Renderer {
     /// Full-resolution depth for the inventory's player model when the world's
     /// depth is scaled.
     interface_depth: Option<wgpu::Texture>,
+    /// The locker stage's window in interface pixels: its player is cut
+    /// to it.
+    model_clip: Option<[f32; 4]>,
 }
 
 impl Renderer {
@@ -247,6 +250,7 @@ impl Renderer {
             motion_blur,
             motion_blur_level: 0,
             interface_depth: None,
+            model_clip: None,
         };
         renderer.resize(size);
         Ok(renderer)
@@ -261,6 +265,7 @@ impl Renderer {
         at: (f32, f32),
         mouse: (f32, f32),
     ) -> Result<(), Box<dyn Error>> {
+        self.model_clip = None;
         let Some(scene) = &mut self.scene else {
             return Ok(());
         };
@@ -297,6 +302,49 @@ impl Renderer {
                 (self.layout.width, self.layout.height),
             );
         }
+        scene.set_inventory_model(&self.device, &self.queue, &vertices, clip)
+    }
+
+    /// The cosmetics locker's stage: `entity` standing at interface point
+    /// `feet`, `block` interface pixels to a block, turned `spin` degrees
+    /// from facing the viewer. It draws where the inventory's model does.
+    pub fn set_stage_model(
+        &mut self,
+        entity: &horizon_world_189::entities::Entity,
+        feet: (f32, f32),
+        block: f32,
+        spin: f32,
+        window: [f32; 4],
+    ) -> Result<(), Box<dyn Error>> {
+        self.model_clip = Some(window);
+        let Some(scene) = &mut self.scene else {
+            return Ok(());
+        };
+        let mut posed = entity.clone();
+        posed.body_yaw = spin;
+        posed.previous_body_yaw = spin;
+        posed.yaw = spin;
+        posed.head_yaw = spin;
+        posed.previous_head_yaw = spin;
+        posed.pitch = 0.0;
+        posed.previous_pitch = 0.0;
+        let mut vertices = Vec::new();
+        let mut glint = Vec::new();
+        crate::models::entities(
+            &mut vertices,
+            &[(0, posed)],
+            1.0,
+            [0; 3],
+            self.registry.as_deref(),
+            Some(&self.skins),
+            PositionLook::default(),
+            &mut glint,
+            crate::models::millis(),
+            None,
+            &|_| true,
+        );
+        let clip =
+            crate::models::stage_model_matrix(feet, block, (self.layout.width, self.layout.height));
         scene.set_inventory_model(&self.device, &self.queue, &vertices, clip)
     }
 
@@ -1426,6 +1474,15 @@ impl Renderer {
                     }),
                     ..Default::default()
                 });
+                if let Some([x0, y0, x1, y1]) = self.model_clip {
+                    let f = self.layout.factor as f32;
+                    let (w, h) = (self.config.width, self.config.height);
+                    let x = ((x0 * f).max(0.0) as u32).min(w);
+                    let y = ((y0 * f).max(0.0) as u32).min(h);
+                    let right = ((x1 * f).max(0.0) as u32).min(w);
+                    let bottom = ((y1 * f).max(0.0) as u32).min(h);
+                    pass.set_scissor_rect(x, y, right.saturating_sub(x), bottom.saturating_sub(y));
+                }
                 scene.draw_inventory_model(&mut pass);
             }
             self.glass

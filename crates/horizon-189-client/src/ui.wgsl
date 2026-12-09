@@ -2,7 +2,7 @@
 struct Screen {
     // xy: clip units per GUI pixel; zw: atlas and entity layer counts.
     scale: vec4<f32>,
-    art_slots: array<vec4<u32>, 5>,
+    art_slots: array<vec4<u32>, 6>,
 }
 @group(0) @binding(0) var<uniform> screen: Screen;
 @group(0) @binding(1) var atlas: texture_2d_array<f32>;
@@ -27,7 +27,7 @@ fn vertex_main(@location(0) position: vec2<f32>, @location(1) uv: vec2<f32>, @lo
     out.layer = layer;
     out.color = color;
     if layer != 0xffffffffu && (layer & 0xf0000000u) == 0x10000000u {
-        let logical = min(layer & 0x0fffffffu, 19u);
+        let logical = min(layer & 0x0fffffffu, 23u);
         let physical = screen.art_slots[logical / 4u][logical % 4u];
         out.layer = 0x10000000u | select(physical, 0u, physical == 0xffffffffu);
         if physical == 0xffffffffu { out.color.a = 0.0; }

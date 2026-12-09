@@ -1826,6 +1826,11 @@ pub(super) fn click(
             menu.refocus(p.index);
             return Click::Back;
         }
+        // The Cosmetics poster opens the locker.
+        if p.entry == Entry::Cosmetics {
+            menu.locker = Some(crate::locker::Locker::new(0));
+            return Click::Back;
+        }
         if p.entry.enabled(settings).is_some() {
             flip_switch(menu, p.entry, settings);
             return Click::Changed;

@@ -6096,3 +6096,34 @@ at from `finished.rs`. Checked in the World Visuals sheet capture. The three
 new HUD cards still borrow their neighbours' plates in the generated atlas
 (`art.rs`'s `PENDING_ART`). Next from Gemini: a redesigned emote wheel and a
 cosmetics locker screen.
+
+## 186 — Gemini's emote wheel and cosmetics locker
+
+Base e3602a9b5f (185). The emote wheel and the cosmetics screen were plain
+code-drawn glass; both now use Gemini's supplied screen-print kit
+(`art/ui/`: wheel, locker, 60 icons, two mockups and `parts.md` with the
+coordinates). `tools/pack_bob_ui_kit.py` copies the parts unscaled into three
+new art layers (17 ring, 18 parts, 19 icons; `art/ui-*.png`) and writes
+`src/art/ui_kit.rs`. Art layers go from 20 to 24 (poster pages move to
+21–23; 7 and 20 stay reserved); layers are still only uploaded once drawn.
+
+- Wheel (`radial::draw`, shared with Quickplay): the ring, eight wedges a
+  page turned about the centre, the aimed wedge in the lit art with its
+  pictogram inked charcoal, the hub with the name, page dots. The scroll
+  wheel turns the page while it is open (23 emotes: 3 pages; Quickplay: 2,
+  labels instead of pictograms). `pick_paged` picks on release.
+- Locker (`locker.rs`, opened by clicking the front Cosmetics poster): the
+  nine-sliced panel, the cobalt stage with the live player (the inventory
+  model path, `Renderer::set_stage_model`, cut to the stage window by a
+  scissor; drag turns it), the seven slot tabs, a 4x3 card grid (equipped,
+  hovered and plain card art; None prints a ×), a page counter for the
+  emotes, and the Others toggle (Hide Others' Cosmetics). Emote cards play
+  on the stage. Escape or a click outside goes back to the posters.
+- Request popups no longer draw over the open menu (they would push the
+  locker into the overlay, over its player).
+
+Checked in captures at 1440x900: wheel (page 1, Dab lit), Quickplay page 2,
+locker on Hats, Back (angel wings and halo worn, clipped to the stage) and
+Emotes (page 1/2). Smoke: `BOB_SMOKE_WHEEL=X,Y[,PAGE]`,
+`BOB_SMOKE_QUICKPLAY=X,Y[,PAGE]`, `BOB_SMOKE_LOCKER=<tab>` with
+`--smoke-menu-bob`. Client tests: 365 passed, 19 ignored.
