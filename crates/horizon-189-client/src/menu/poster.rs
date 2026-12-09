@@ -304,7 +304,7 @@ pub(super) fn posters(menu: &Menu, settings: &Settings) -> Vec<Entry> {
             if e == Entry::SprintReview {
                 Entry::ToggleSprint
             } else {
-                e
+                e.mod_host().unwrap_or(e)
             }
         })
         .filter(|&e| match menu.category {
@@ -335,13 +335,15 @@ pub(super) fn posters(menu: &Menu, settings: &Settings) -> Vec<Entry> {
 
 /// More settings a mod's sheet carries.
 fn related(entry: Entry) -> Vec<Entry> {
-    match entry {
+    let mut list = match entry {
         Entry::Hud(HudKind::Armor) => vec![Entry::ArmorDurability],
         Entry::Hud(HudKind::Bridge) | Entry::BridgeTrainer => vec![Entry::BridgePace],
         Entry::Zoom => vec![Entry::SmoothZoom],
         Entry::ToggleSprint => vec![Entry::SprintReview],
         _ => Vec::new(),
-    }
+    };
+    list.extend(crate::mods::beside(entry.id()).map(Entry::Mod));
+    list
 }
 
 /// A setting's control on the sheet.
@@ -770,6 +772,12 @@ fn sheet(entry: Entry, m: Mock, rise: f32, tab: SheetTab, settings: &Settings) -
                     rows.push(row(e, [left, left + half, y], true, settings, &at, &pt, m));
                 }
             }
+        }
+        // A group poster: its mods, one row each.
+        Entry::ModGroup(g) => {
+            let mods: Vec<Entry> = crate::mods::in_group(g).map(Entry::Mod).collect();
+            let step = if mods.len() > 7 { 34.0 } else { 44.0 };
+            (rows, dividers) = rows_at(mods, 336.0, step);
         }
         // Cosmetics: every slot's choice on one sheet.
         Entry::Cosmetics => {
@@ -1885,13 +1893,13 @@ mod tests {
         let settings = Settings::default();
         let mut menu = Menu::default();
         let all = posters(&menu, &settings);
-        assert_eq!(all.len(), 48);
+        assert_eq!(all.len(), 54);
         assert!(all.iter().all(|e| finished(*e).is_some()));
         let ids: std::collections::HashSet<_> = all.iter().map(|e| e.id()).collect();
-        assert_eq!(ids.len(), 48);
+        assert_eq!(ids.len(), 54);
         menu.category = Category::Hud;
         let hud = posters(&menu, &settings);
-        assert_eq!(hud.len(), 24);
+        assert_eq!(hud.len(), 29);
         assert_eq!(
             &hud[1..7],
             &[
@@ -1919,12 +1927,12 @@ mod tests {
         settings.favorite_mods = removed.iter().map(|e| e.id().to_owned()).collect();
         let mut menu = Menu::default();
         let all = posters(&menu, &settings);
-        assert_eq!(all.len(), 48);
+        assert_eq!(all.len(), 54);
         menu.category = Category::Hud;
         let hud = posters(&menu, &settings);
         menu.category = Category::Gameplay;
         let gameplay = posters(&menu, &settings);
-        assert_eq!((hud.len(), gameplay.len()), (24, 24));
+        assert_eq!((hud.len(), gameplay.len()), (29, 25));
         assert!(hud.iter().all(|e| !gameplay.contains(e)));
         assert!(all.iter().all(|e| hud.contains(e) || gameplay.contains(e)));
         for kept in [

@@ -53,6 +53,12 @@ pub struct ModFrame<'a> {
     pub bridge: Option<(&'a crate::bridge::Trainer, f32)>,
     /// This frame's lyric, when a song with lyrics is playing.
     pub lyrics: Option<&'a crate::lyrics::View>,
+    /// Cooldowns: what is cooling down and the seconds left.
+    pub cooldowns: &'a [(&'static str, f32)],
+    /// Stopwatch: seconds so far and whether it runs; `None` before a start.
+    pub stopwatch: Option<(f32, bool)>,
+    /// Seconds since the game opened.
+    pub playtime: u64,
 }
 
 /// What a counter row counts: an item id and, for potions, which kind.
@@ -333,6 +339,17 @@ fn text_lines(kind: HudKind, frame: &ModFrame<'_>) -> Vec<String> {
             1 => "1 Hit".to_owned(),
             n => format!("{n} Combo"),
         }],
+        HudKind::Cooldowns if frame.cooldowns.is_empty() => vec!["Pearl 15.0s".to_owned()],
+        HudKind::Cooldowns => frame
+            .cooldowns
+            .iter()
+            .map(|(what, left)| format!("{what} {left:.1}s"))
+            .collect(),
+        HudKind::Stopwatch => vec![match frame.stopwatch {
+            None => "Stopwatch 0:00.00".to_owned(),
+            Some((seconds, _)) => stopwatch(seconds),
+        }],
+        HudKind::Playtime => vec![playtime(frame.playtime)],
         HudKind::Coordinates => {
             let [x, y, z] = frame.position;
             vec![
@@ -343,6 +360,27 @@ fn text_lines(kind: HudKind, frame: &ModFrame<'_>) -> Vec<String> {
             ]
         }
         _ => Vec::new(),
+    }
+}
+
+/// `1:02.35`: minutes, seconds and hundredths.
+fn stopwatch(seconds: f32) -> String {
+    let hundredths = (seconds.max(0.0) * 100.0) as u64;
+    format!(
+        "{}:{:02}.{:02}",
+        hundredths / 6000,
+        hundredths / 100 % 60,
+        hundredths % 100
+    )
+}
+
+/// `Played 1h 05m`, or minutes alone under an hour.
+fn playtime(seconds: u64) -> String {
+    let (h, m) = (seconds / 3600, seconds / 60 % 60);
+    if h == 0 {
+        format!("Played {m}m")
+    } else {
+        format!("Played {h}h {m:02}m")
     }
 }
 
@@ -942,6 +980,9 @@ pub fn draw(
         if kind == HudKind::Combo && frame.combo == 0 && !editing {
             continue;
         }
+        if kind == HudKind::Cooldowns && frame.cooldowns.is_empty() && !editing {
+            continue;
+        }
         let (w, h) = content(kind, frame, canvas, editing);
         let keys = kind == HudKind::Keystrokes;
         let illustration = if !keys
@@ -1422,6 +1463,14 @@ mod tests {
     }
 
     #[test]
+    fn stopwatch_and_playtime_read_naturally() {
+        assert_eq!(stopwatch(0.0), "0:00.00");
+        assert_eq!(stopwatch(62.355), "1:02.35");
+        assert_eq!(playtime(59), "Played 0m");
+        assert_eq!(playtime(3_900), "Played 1h 05m");
+    }
+
+    #[test]
     fn default_cards_do_not_overlap_in_the_editor() {
         // Bounds of the default empty editor previews, including the enlarged
         // Lyrics card and inventory headers. Bridge has no default graph/frame.
@@ -1444,6 +1493,9 @@ mod tests {
             HudKind::Memory => (87.0, 16.0),
             HudKind::Day => (50.0, 16.0),
             HudKind::Combo => (60.0, 16.0),
+            HudKind::Cooldowns => (70.0, 16.0),
+            HudKind::Stopwatch => (90.0, 16.0),
+            HudKind::Playtime => (72.0, 16.0),
             HudKind::Lyrics => (200.0, 70.0),
             HudKind::Bridge => unreachable!("not a default frame"),
         };

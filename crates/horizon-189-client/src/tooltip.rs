@@ -475,6 +475,77 @@ pub fn lines(item: &Item, res: &Resources, advanced: bool) -> Vec<String> {
         .collect()
 }
 
+/// Item Info: "Sharp III  Unb II", vanilla's order.
+pub fn short_enchantments(item: &Item) -> String {
+    const ROMAN: [&str; 10] = ["I", "II", "III", "IV", "V", "VI", "VII", "VIII", "IX", "X"];
+    let short = |id: i32| {
+        Some(match id {
+            0 => "Prot",
+            1 => "Fire Prot",
+            2 => "Feather",
+            3 => "Blast",
+            4 => "Proj",
+            5 => "Resp",
+            6 => "Aqua",
+            7 => "Thorns",
+            8 => "Depth",
+            16 => "Sharp",
+            17 => "Smite",
+            18 => "Bane",
+            19 => "KB",
+            20 => "Fire",
+            21 => "Loot",
+            32 => "Eff",
+            33 => "Silk",
+            34 => "Unb",
+            35 => "Fort",
+            48 => "Power",
+            49 => "Punch",
+            50 => "Flame",
+            51 => "Inf",
+            61 => "Luck",
+            62 => "Lure",
+            _ => return None,
+        })
+    };
+    enchantments(item, "ench")
+        .iter()
+        .filter_map(|entry| {
+            let id = entry.get("id").and_then(Tag::as_int)?;
+            let level = entry.get("lvl").and_then(Tag::as_int)?;
+            let name = short(id)?;
+            Some(
+                match usize::try_from(level - 1).ok().and_then(|i| ROMAN.get(i)) {
+                    Some(numeral) => format!("{name} {numeral}"),
+                    None => format!("{name} {level}"),
+                },
+            )
+        })
+        .collect::<Vec<_>>()
+        .join("  ")
+}
+
+/// Scrollable Tooltips: wheel notches over the hovered slot, reset when the
+/// mouse moves to another slot.
+static SCROLL: std::sync::Mutex<(Option<i16>, i32)> = std::sync::Mutex::new((None, 0));
+
+pub fn scroll(notches: i32) {
+    if let Ok(mut s) = SCROLL.lock() {
+        s.1 = (s.1 + notches).clamp(-40, 40);
+    }
+}
+
+/// How far the tooltip over `hovered` moves, in GUI pixels.
+pub fn scrolled(hovered: Option<i16>) -> f32 {
+    let Ok(mut s) = SCROLL.lock() else {
+        return 0.0;
+    };
+    if s.0 != hovered {
+        *s = (hovered, 0);
+    }
+    s.1 as f32 * 12.0
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

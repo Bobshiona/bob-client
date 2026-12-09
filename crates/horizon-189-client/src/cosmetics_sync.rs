@@ -1,6 +1,7 @@
 //! Bob cosmetics sync: publishes what the local player wears and fetches
 //! what other Bob players around them wear, from the cosmetics service
-//! (`services/cosmetics`), on a thread of its own.
+//! (`services/cosmetics`), on a thread of its own. The same thread shares
+//! Markers with Bob teammates and fetches Levelhead stats and tier tags.
 //!
 //! Publishing proves the account the way an online-mode server does: the
 //! client calls Mojang's session `join` with a random server id, and the
@@ -9,7 +10,7 @@
 use horizon_auth::Session;
 use std::collections::HashMap;
 use std::hash::{BuildHasher, Hasher};
-use std::sync::{Arc, mpsc};
+use std::sync::{Arc, Mutex, mpsc};
 use std::time::{Duration, Instant};
 
 const SERVICE: &str = "https://bob-cosmetics.bobclientmc.workers.dev/v1/cosmetics";
@@ -22,13 +23,71 @@ const FETCH_EVERY: Duration = Duration::from_secs(5);
 /// The service takes this many players per request.
 const BATCH: usize = 100;
 
+/// Teammates' markers are asked for this often while any are around (the
+/// service's free plan allows 100,000 requests a day in all).
+const MARKERS_EVERY: Duration = Duration::from_secs(3);
+/// Stats and tiers per player, asked again after this long.
+const STATS_STALE: Duration = Duration::from_secs(1800);
+
 fn service() -> String {
     std::env::var("BOB_COSMETICS_URL").unwrap_or_else(|_| SERVICE.to_owned())
+}
+
+/// The service's other routes, beside `/v1/cosmetics`.
+fn route(name: &str) -> String {
+    let base = service();
+    let root = base.strip_suffix("/cosmetics").unwrap_or(&base);
+    format!("{root}/{name}")
 }
 
 enum Job {
     Publish(Arc<Session>, serde_json::Value),
     Fetch(Vec<u128>),
+    Marker(String, [i32; 3]),
+    Markers(String, Vec<u128>),
+    Stats(Vec<u128>),
+    Tiers(Vec<u128>),
+}
+
+/// What the service has said about other players, read by the renderer.
+#[derive(Default)]
+pub struct Known {
+    /// Hypixel network level and Bed Wars stars.
+    pub stats: HashMap<u128, (f32, u32)>,
+    /// Best tier list rank, such as `HT2`.
+    pub tiers: HashMap<u128, String>,
+    /// Teammates' markers: where and how old (ms) when heard.
+    pub markers: HashMap<u128, ([i32; 3], Instant)>,
+}
+
+static KNOWN: Mutex<Option<Known>> = Mutex::new(None);
+/// The latest ticket from the service: proof of this account for markers.
+static TICKET: Mutex<Option<String>> = Mutex::new(None);
+
+/// Read what is known; `f` runs with the lock held.
+pub fn known<T>(f: impl FnOnce(&Known) -> T) -> T {
+    let mut guard = KNOWN
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner);
+    f(guard.get_or_insert_with(Known::default))
+}
+
+fn learn(f: impl FnOnce(&mut Known)) {
+    let mut guard = KNOWN
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner);
+    f(guard.get_or_insert_with(Known::default));
+}
+
+/// Teammates and others to ask about this frame.
+pub struct Around<'a> {
+    /// The joined address.
+    pub server: &'a str,
+    /// Players in the same scoreboard team: their markers are fetched.
+    pub teammates: Vec<u128>,
+    /// Whether Levelhead or Tier Tagger is on.
+    pub stats: bool,
+    pub tiers: bool,
 }
 
 pub struct Sync {
@@ -38,6 +97,11 @@ pub struct Sync {
     pending: Option<(serde_json::Value, Instant)>,
     asked: HashMap<u128, Instant>,
     last_fetch: Option<Instant>,
+    marker_poll: Option<Instant>,
+    stats_asked: HashMap<u128, Instant>,
+    tiers_asked: HashMap<u128, Instant>,
+    /// The joined address, for markers this player places.
+    server: String,
 }
 
 impl Sync {
@@ -60,6 +124,26 @@ impl Sync {
                                 eprintln!("COSMETICS_FETCH_FAILED {error}");
                             }
                         }
+                        Job::Marker(server, at) => {
+                            if let Err(error) = share_marker(&agent, &server, at) {
+                                eprintln!("MARKER_SHARE_FAILED {error}");
+                            }
+                        }
+                        Job::Markers(server, ids) => {
+                            if let Err(error) = fetch_markers(&agent, &server, &ids) {
+                                eprintln!("MARKER_FETCH_FAILED {error}");
+                            }
+                        }
+                        Job::Stats(ids) => {
+                            if let Err(error) = fetch_stats(&agent, &ids) {
+                                eprintln!("STATS_FETCH_FAILED {error}");
+                            }
+                        }
+                        Job::Tiers(ids) => {
+                            if let Err(error) = fetch_tiers(&agent, &ids) {
+                                eprintln!("TIERS_FETCH_FAILED {error}");
+                            }
+                        }
                     }
                 }
             });
@@ -69,6 +153,61 @@ impl Sync {
             pending: None,
             asked: HashMap::new(),
             last_fetch: None,
+            marker_poll: None,
+            stats_asked: HashMap::new(),
+            tiers_asked: HashMap::new(),
+            server: String::new(),
+        }
+    }
+
+    /// Shares a marker with Bob teammates, once a ticket is in hand.
+    pub fn share_marker(&self, at: [i32; 3]) {
+        if !self.server.is_empty() {
+            let _ = self.jobs.send(Job::Marker(self.server.clone(), at));
+        }
+    }
+
+    /// Markers, stats and tiers for the players around, at their own pace.
+    pub fn tick_social(&mut self, now: Instant, around: Around<'_>, players: &[u128]) {
+        self.server = crate::waypoints::server_key(around.server);
+        if TICKET.lock().map(|t| t.is_some()).unwrap_or(false)
+            && !around.teammates.is_empty()
+            && self
+                .marker_poll
+                .is_none_or(|at| now.duration_since(at) >= MARKERS_EVERY)
+        {
+            self.marker_poll = Some(now);
+            let ids = around.teammates.into_iter().take(BATCH).collect();
+            let _ = self.jobs.send(Job::Markers(self.server.clone(), ids));
+        }
+        let due = |asked: &mut HashMap<u128, Instant>| -> Vec<u128> {
+            let ids: Vec<u128> = players
+                .iter()
+                .copied()
+                .filter(|&id| id != 0)
+                .filter(|id| {
+                    asked
+                        .get(id)
+                        .is_none_or(|at| now.duration_since(*at) >= STATS_STALE)
+                })
+                .take(BATCH)
+                .collect();
+            for &id in &ids {
+                asked.insert(id, now);
+            }
+            ids
+        };
+        if around.stats {
+            let ids = due(&mut self.stats_asked);
+            if !ids.is_empty() {
+                let _ = self.jobs.send(Job::Stats(ids));
+            }
+        }
+        if around.tiers {
+            let ids = due(&mut self.tiers_asked);
+            if !ids.is_empty() {
+                let _ = self.jobs.send(Job::Tiers(ids));
+            }
         }
     }
 
@@ -133,17 +272,129 @@ fn publish(agent: &ureq::Agent, session: &Session, wear: &serde_json::Value) -> 
         hasher.finish()
     });
     session.join(&server_id).map_err(|e| e.to_string())?;
-    agent
+    let answer: serde_json::Value = agent
         .post(&service())
         .send_json(serde_json::json!({
             "name": session.profile.username,
             "serverId": server_id,
             "wear": wear,
         }))
-        .map_err(|e| match e {
-            ureq::Error::Status(code, _) => format!("HTTP {code}"),
-            other => other.kind().to_string(),
-        })?;
+        .map_err(http_error)?
+        .into_json()
+        .map_err(|e| e.to_string())?;
+    if let Some(ticket) = answer.get("ticket").and_then(serde_json::Value::as_str)
+        && let Ok(mut slot) = TICKET.lock()
+    {
+        *slot = Some(ticket.to_owned());
+    }
+    Ok(())
+}
+
+fn http_error(e: ureq::Error) -> String {
+    match e {
+        ureq::Error::Status(code, _) => format!("HTTP {code}"),
+        other => other.kind().to_string(),
+    }
+}
+
+fn share_marker(agent: &ureq::Agent, server: &str, at: [i32; 3]) -> Result<(), String> {
+    let ticket = TICKET
+        .lock()
+        .ok()
+        .and_then(|t| t.clone())
+        .ok_or("no ticket yet")?;
+    agent
+        .post(&route("markers"))
+        .send_json(serde_json::json!({"ticket": ticket, "server": server, "at": at}))
+        .map_err(http_error)?;
+    Ok(())
+}
+
+fn uuid_list(ids: &[u128]) -> String {
+    ids.iter()
+        .map(|id| format!("{id:032x}"))
+        .collect::<Vec<_>>()
+        .join(",")
+}
+
+fn get_map(
+    agent: &ureq::Agent,
+    url: &str,
+    query: &[(&str, &str)],
+) -> Result<HashMap<String, serde_json::Value>, String> {
+    let mut request = agent.get(url);
+    for (k, v) in query {
+        request = request.query(k, v);
+    }
+    request
+        .call()
+        .map_err(http_error)?
+        .into_json()
+        .map_err(|e| e.to_string())
+}
+
+fn fetch_markers(agent: &ureq::Agent, server: &str, ids: &[u128]) -> Result<(), String> {
+    let found = get_map(
+        agent,
+        &route("markers"),
+        &[("s", server), ("u", &uuid_list(ids))],
+    )?;
+    let now = Instant::now();
+    learn(|known| {
+        for (key, value) in &found {
+            let Ok(id) = u128::from_str_radix(key, 16) else {
+                continue;
+            };
+            let at = value.get("at").and_then(serde_json::Value::as_array);
+            let age = value.get("age").and_then(serde_json::Value::as_u64);
+            if let (Some(at), Some(age)) = (at, age)
+                && let [Some(x), Some(y), Some(z)] =
+                    [0, 1, 2].map(|i| at.get(i).and_then(serde_json::Value::as_i64))
+            {
+                let placed = now.checked_sub(Duration::from_millis(age.min(60_000)));
+                known
+                    .markers
+                    .insert(id, ([x, y, z].map(|v| v as i32), placed.unwrap_or(now)));
+            }
+        }
+    });
+    Ok(())
+}
+
+fn fetch_stats(agent: &ureq::Agent, ids: &[u128]) -> Result<(), String> {
+    let found = get_map(agent, &route("stats"), &[("u", &uuid_list(ids))])?;
+    learn(|known| {
+        for (key, value) in &found {
+            let Ok(id) = u128::from_str_radix(key, 16) else {
+                continue;
+            };
+            let level = value.get("level").and_then(serde_json::Value::as_f64);
+            let bw = value
+                .get("bw")
+                .and_then(serde_json::Value::as_u64)
+                .unwrap_or(0);
+            if let Some(level) = level.filter(|l| l.is_finite() && *l >= 0.0) {
+                known
+                    .stats
+                    .insert(id, (level as f32, bw.min(10_000) as u32));
+            }
+        }
+    });
+    Ok(())
+}
+
+fn fetch_tiers(agent: &ureq::Agent, ids: &[u128]) -> Result<(), String> {
+    let found = get_map(agent, &route("tiers"), &[("u", &uuid_list(ids))])?;
+    learn(|known| {
+        for (key, value) in &found {
+            if let (Ok(id), Some(tier)) = (u128::from_str_radix(key, 16), value.as_str())
+                && tier.len() == 3
+                && tier.chars().all(|c| c.is_ascii_alphanumeric())
+            {
+                known.tiers.insert(id, tier.to_owned());
+            }
+        }
+    });
     Ok(())
 }
 

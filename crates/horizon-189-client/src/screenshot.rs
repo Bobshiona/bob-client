@@ -123,9 +123,69 @@ pub fn message(result: &Result<String, String>) -> String {
     }
 }
 
+/// Screenshot manager: the actions under a saved screenshot's chat line,
+/// each a click that runs `/bobshot <action> <name>` here in the client.
+pub fn actions(name: &str) -> horizon_protocol_47::text::Formatted {
+    use horizon_protocol_47::text::{Click, Events, Formatted};
+    let mut out = Formatted::default();
+    let buttons = [
+        ("Copy", "copy", 'b'),
+        ("Open", "open", 'b'),
+        ("Folder", "folder", 'b'),
+        ("Delete", "delete", 'c'),
+    ];
+    for (i, (label, action, colour)) in buttons.into_iter().enumerate() {
+        if i > 0 {
+            out.text.push(' ');
+            out.unformatted.push(' ');
+            out.tags.push(0);
+        }
+        out.events.push(Events {
+            click: Some(Click::RunCommand(format!("/bobshot {action} {name}"))),
+            hover: Some(format!("{label} {name}")),
+        });
+        let tag = out.events.len() as u16;
+        let shown = format!("\u{a7}7[\u{a7}{colour}{label}\u{a7}7]");
+        out.tags
+            .extend(std::iter::repeat_n(tag, shown.chars().count()));
+        out.text.push_str(&shown);
+        out.unformatted.push_str(&format!("[{label}]"));
+    }
+    out
+}
+
+/// A screenshot file name this client made: `2026-12-09_05.12.33.png`
+/// style, nothing that could leave the folder.
+pub fn own_name(name: &str) -> bool {
+    name.ends_with(".png")
+        && name.len() <= 64
+        && name
+            .chars()
+            .all(|c| c.is_ascii_alphanumeric() || matches!(c, '-' | '_' | '.'))
+        && !name.contains("..")
+}
+
+/// The pixels of a saved screenshot, for the clipboard.
+pub fn read_rgba(path: &Path) -> Result<(usize, usize, Vec<u8>), String> {
+    let image = image::open(path).map_err(|e| e.to_string())?.to_rgba8();
+    let (w, h) = image.dimensions();
+    Ok((w as usize, h as usize, image.into_raw()))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn manager_actions_and_names() {
+        let line = actions("2026-12-09_05.12.33.png");
+        assert_eq!(line.events.len(), 4);
+        assert_eq!(line.tags.len(), line.text.chars().count());
+        assert!(own_name("2026-12-09_05.12.33_2.png"));
+        assert!(!own_name("../secret.png"));
+        assert!(!own_name("a/b.png"));
+        assert!(!own_name("notes.txt"));
+    }
 
     #[test]
     fn screenshot_names_follow_screen_shot_helper() {

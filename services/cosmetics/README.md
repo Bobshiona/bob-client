@@ -1,4 +1,4 @@
-# Bob cosmetics service
+# Bob Client service
 
 A Cloudflare Worker with a D1 table that stores which cosmetics each Bob player
 wears, so Bob players see each other's. It runs within Cloudflare's free plan.
@@ -25,3 +25,18 @@ npx wrangler d1 create bob-cosmetics   # once; put its id in wrangler.toml
 npx wrangler d1 execute bob-cosmetics --remote --file schema.sql
 npx wrangler deploy
 ```
+
+## More routes (HANDOFF 184)
+
+- `POST /v1/cosmetics` also returns a ticket, proof of the account for 12
+  hours, signed with the `TICKET_SECRET` secret.
+- `POST /v1/markers` (ticket, server, block) and `GET /v1/markers?s=&u=`:
+  pings kept 15 seconds, asked for by teammates only.
+- `GET /v1/stats?u=`: Hypixel network level and Bed Wars stars, cached 6
+  hours. Set a key with `npx wrangler secret put HYPIXEL_KEY`; without one
+  the answer is empty.
+- `GET /v1/tiers?u=`: the best tier on mcpvp.com's public tier list, which
+  the scheduled handler (`[triggers]` in `wrangler.toml`) refreshes every 6
+  hours.
+
+After changing `schema.sql`, run it again with `d1 execute ... --remote`.

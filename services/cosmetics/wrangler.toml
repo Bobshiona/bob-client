@@ -7,3 +7,7 @@ workers_dev = true
 binding = "DB"
 database_name = "bob-cosmetics"
 database_id = "37986dbd-7c60-47da-a39e-115b5ff5aece"
+
+# The tier list refresh.
+[triggers]
+crons = ["17 */6 * * *"]

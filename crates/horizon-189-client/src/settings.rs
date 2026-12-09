@@ -28,6 +28,12 @@ pub enum HudKind {
     Memory,
     Day,
     Combo,
+    /// Ender pearl and golden apple timers.
+    Cooldowns,
+    /// A stopwatch on its own key.
+    Stopwatch,
+    /// Time played this session.
+    Playtime,
     /// Bridge Trainer's graph; shown by its mode, not its own switch.
     Bridge,
     /// The Lyrics card; shown by the Lyrics style.
@@ -35,7 +41,7 @@ pub enum HudKind {
 }
 
 impl HudKind {
-    pub const ALL: [HudKind; 20] = [
+    pub const ALL: [HudKind; 23] = [
         HudKind::Keystrokes,
         HudKind::Cps,
         HudKind::Fps,
@@ -54,6 +60,9 @@ impl HudKind {
         HudKind::Memory,
         HudKind::Day,
         HudKind::Combo,
+        HudKind::Cooldowns,
+        HudKind::Stopwatch,
+        HudKind::Playtime,
         HudKind::Bridge,
         HudKind::Lyrics,
     ];
@@ -78,6 +87,9 @@ impl HudKind {
             HudKind::Memory => "memory",
             HudKind::Day => "day",
             HudKind::Combo => "combo",
+            HudKind::Cooldowns => "cooldowns",
+            HudKind::Stopwatch => "stopwatch",
+            HudKind::Playtime => "playtime",
             HudKind::Bridge => "bridge",
             HudKind::Lyrics => "lyrics",
         }
@@ -103,6 +115,9 @@ impl HudKind {
             HudKind::Memory => "Memory",
             HudKind::Day => "Day Counter",
             HudKind::Combo => "Combo Counter",
+            HudKind::Cooldowns => "Cooldowns",
+            HudKind::Stopwatch => "Stopwatch",
+            HudKind::Playtime => "Playtime",
             HudKind::Bridge => "Bridge Trainer",
             HudKind::Lyrics => "Lyrics",
         }
@@ -133,6 +148,9 @@ impl HudKind {
             HudKind::Memory => (false, 1.0, 0.53),
             HudKind::Day => (false, 1.0, 0.275),
             HudKind::Combo => (false, 0.539, 0.525),
+            HudKind::Cooldowns => (false, 0.005, 0.74),
+            HudKind::Stopwatch => (false, 1.0, 0.87),
+            HudKind::Playtime => (false, 0.005, 0.66),
             HudKind::Bridge => (false, 0.54, 0.20),
             HudKind::Lyrics => (false, 0.187, 0.0075),
         };
@@ -646,6 +664,10 @@ pub struct Settings {
     pub lyrics: crate::lyrics::Options,
     /// Bob cosmetics worn by the local player.
     pub cosmetics: crate::cosmetics::Choices,
+    /// Bob's newer mods (`mods::OPTIONS`) and AutoText's messages.
+    pub mods: crate::mods::Choices,
+    /// Saved waypoints, per server address.
+    pub waypoints: Vec<crate::waypoints::Waypoint>,
     path: Option<PathBuf>,
 }
 
@@ -674,6 +696,8 @@ impl Default for Settings {
             chat: ChatOptions::default(),
             lyrics: crate::lyrics::Options::default(),
             cosmetics: crate::cosmetics::Choices::default(),
+            mods: crate::mods::Choices::default(),
+            waypoints: Vec::new(),
             video: Video::default(),
             path: None,
         }
@@ -796,6 +820,8 @@ impl Settings {
         }
         settings.lyrics = crate::lyrics::Options::parse(root.get("lyrics"));
         settings.cosmetics = crate::cosmetics::Choices::parse(root.get("cosmetics"));
+        settings.mods = crate::mods::Choices::parse(root.get("mods"));
+        settings.waypoints = crate::waypoints::parse(root.get("waypoints"));
         if let Some(Value::Object(chat)) = root.get("chat") {
             let d = ChatOptions::default();
             let flag = |key: &str, default: bool| {
@@ -1092,6 +1118,11 @@ impl Settings {
         if let Some(object) = root.as_object_mut() {
             object.insert("lyrics".into(), self.lyrics.to_json());
             object.insert("cosmetics".into(), self.cosmetics.to_json());
+            object.insert("mods".into(), self.mods.to_json());
+            object.insert(
+                "waypoints".into(),
+                crate::waypoints::to_json(&self.waypoints),
+            );
         }
         if let Some(toggles) = root.get_mut("toggles").and_then(Value::as_object_mut) {
             toggles.insert("sprint_review".into(), t.sprint_review.into());
@@ -1354,13 +1385,16 @@ mod tests {
     }
 
     #[test]
-    fn toggle_sneak_is_gone_and_old_files_still_load() {
-        // Toggle Sneak is on the never-build list: a file from an older
-        // build that had it on loads, keeps its other toggles, and the key
-        // is never written back.
+    fn old_toggle_sneak_key_loads_and_the_mod_starts_off() {
+        // HANDOFF 67's Toggle Sneak lived in `toggles` and was removed; it is
+        // back as a mod (off unless switched on in the menu). An old file's
+        // `toggles.toggle_sneak` loads, keeps its other toggles, is not
+        // written back there, and does not switch the new mod on.
         let old = Settings::parse(r#"{"toggles":{"toggle_sneak":true,"toggle_sprint":true}}"#);
         assert!(old.toggles.toggle_sprint);
-        assert!(!old.to_json().contains("toggle_sneak"));
+        assert!(!old.mods.on(crate::mods::Mod::ToggleSneak));
+        let json: Value = serde_json::from_str(&old.to_json()).unwrap();
+        assert!(json["toggles"].get("toggle_sneak").is_none());
     }
 
     #[test]

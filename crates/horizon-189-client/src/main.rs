@@ -35,6 +35,8 @@ mod hardness;
 mod head_items;
 mod hud;
 mod hud_mods;
+mod hypixel;
+mod importer;
 mod inventory;
 mod item_data;
 mod items;
@@ -43,6 +45,8 @@ mod launcher;
 mod menu;
 mod mesh_priority;
 mod models;
+mod mods;
+mod motion_blur;
 mod network;
 mod nick;
 mod options;
@@ -53,6 +57,7 @@ mod packs_screen;
 mod particles;
 mod pause;
 mod pvp_metrics;
+mod radial;
 mod render_regions;
 mod renderer;
 mod scene;
@@ -63,6 +68,7 @@ mod scoreboard;
 mod screenshot;
 mod settings;
 mod shadows;
+mod skin3d;
 mod skins;
 mod sky;
 mod stats;
@@ -71,6 +77,7 @@ mod style;
 mod sysfont;
 mod terrain;
 mod terrain_bindings;
+mod timers;
 mod tooltip;
 mod trace_bench;
 mod ui;
@@ -79,6 +86,7 @@ mod upscale;
 mod view;
 mod view_walk;
 mod watchdog;
+mod waypoints;
 mod weather;
 mod wheel;
 mod workshop_art;
@@ -107,6 +115,54 @@ use winit::{
     keyboard::{KeyCode, ModifiersState, PhysicalKey},
     window::{CursorGrabMode, Window, WindowId},
 };
+
+/// `BossStatus.setBossStatus`, set as `RenderWither` and `RenderDragon`
+/// draw: the nearest wither or ender dragon within 64 blocks, its name
+/// (the custom name, or the mob's) and health over its maximum.
+fn boss_status(
+    entities: &[(i32, horizon_world_189::entities::Entity)],
+    feet: [f64; 3],
+) -> Option<(String, f32)> {
+    use horizon_world_189::entities::Kind;
+    entities
+        .iter()
+        .filter_map(|(_, e)| {
+            let (name, max) = match e.kind {
+                Kind::Mob(64) => ("Wither", 300.0),
+                Kind::Mob(63) => ("Ender Dragon", 200.0),
+                _ => return None,
+            };
+            let d2: f64 = (0..3).map(|a| (e.position[a] - feet[a]).powi(2)).sum();
+            (d2 < 64.0 * 64.0).then(|| {
+                let name = e.custom_name.clone().unwrap_or_else(|| name.to_owned());
+                (d2, name, e.health / max)
+            })
+        })
+        .min_by(|a, b| a.0.total_cmp(&b.0))
+        .map(|(_, name, health)| (name, health))
+}
+
+/// `host`, or `host:port` off the default port.
+fn address_of(server: Option<&network::Config>) -> String {
+    server.map_or_else(String::new, |s| {
+        if s.port == 25565 {
+            s.host.clone()
+        } else {
+            format!("{}:{}", s.host, s.port)
+        }
+    })
+}
+
+/// Freelook's own camera look, and the perspective it came from.
+#[derive(Clone, Copy, Debug)]
+struct Freelook {
+    yaw: f32,
+    pitch: f32,
+    restore: u8,
+}
+
+/// How long a request popup stays up.
+const POPUP_LIFE: Duration = Duration::from_secs(12);
 
 struct App {
     renderer: Option<Renderer>,
@@ -266,11 +322,27 @@ struct App {
     zoom_at: Instant,
     /// Toggle Sprint / Toggle Sneak latches.
     sprint_latched: bool,
+    sneak_latched: bool,
+    /// Freelook while its key is held: the camera's own look and the
+    /// perspective to go back to.
+    freelook: Option<Freelook>,
+    stopwatch: timers::Stopwatch,
+    cooldowns: timers::Cooldowns,
+    /// Markers placed by this player and Bob teammates.
+    markers: Vec<waypoints::Marker>,
+    /// Request Popups: the latest request and when it came.
+    popup: Option<(hypixel::Request, Instant)>,
+    /// AutoGG: when it last spoke, so a game's end lines say it once.
+    gg_said: Option<Instant>,
+    /// Quickplay's wheel while its key is held: where the mouse aims.
+    quickplay_wheel: Option<[f64; 2]>,
     /// 1.7 Animations: when the attack button was pressed while using an
     /// item (vanilla 1.8 ignores it, so nothing is sent); the hand swings.
     using_swing: Option<Instant>,
     /// The fullbright state the terrain was last meshed with.
     fullbright: bool,
+    /// The Clear Glass mode the resources were last loaded with.
+    clear_glass: u8,
     menu: menu::Menu,
     /// The Escape game menu and settings.
     pause: pause::Pause,
@@ -814,6 +886,43 @@ impl App {
             if toggles.toggle_sprint && sprint {
                 self.sprint_latched = !self.sprint_latched;
             }
+            let mods = &self.settings.mods;
+            if mods.on(mods::Mod::ToggleSneak) && binds.is(Bind::Sneak, key) && !screen {
+                self.sneak_latched = !self.sneak_latched;
+            }
+            if binds.is(Bind::Freelook, key) && !screen && self.captured && self.freelook_allowed()
+            {
+                self.start_freelook();
+            }
+            if binds.is(Bind::Stopwatch, key)
+                && !screen
+                && self.settings.hud(settings::HudKind::Stopwatch).enabled
+            {
+                self.stopwatch.press(Instant::now());
+            }
+            if !screen && self.captured {
+                if binds.is(Bind::Waypoint, key) {
+                    self.waypoint_key();
+                }
+                if binds.is(Bind::Marker, key) && self.settings.mods.on(mods::Mod::Markers) {
+                    self.place_marker();
+                }
+                if binds.is(Bind::Quickplay, key) && self.settings.mods.on(mods::Mod::Quickplay) {
+                    self.quickplay_wheel = Some([0.0; 2]);
+                }
+                if self.settings.mods.on(mods::Mod::AutoText)
+                    && let Some(slot) = (0..mods::AUTO_TEXTS as u8)
+                        .find(|&slot| binds.is(Bind::AutoText(slot), key))
+                {
+                    let text = self.settings.mods.texts[usize::from(slot)].clone();
+                    if !text.is_empty() {
+                        self.say(text);
+                    }
+                }
+                if key == KeyCode::KeyY && self.answer_popup(!self.modifiers.shift_key()) {
+                    return;
+                }
+            }
             if binds.is(Bind::Lyrics, key) && !screen && self.settings.lyrics.style != 0 {
                 self.lyrics_hidden = !self.lyrics_hidden;
             }
@@ -834,6 +943,16 @@ impl App {
             {
                 cosmetics::play(None);
             }
+        }
+        if !pressed && binds.is(Bind::Freelook, key) {
+            self.end_freelook();
+        }
+        if !pressed
+            && binds.is(Bind::Quickplay, key)
+            && let Some(aim) = self.quickplay_wheel.take()
+            && let Some(i) = radial::pick(aim, radial::QUICKPLAY.len())
+        {
+            self.say(format!("/play {}", radial::QUICKPLAY[i].1));
         }
         if !pressed
             && binds.is(Bind::Emote, key)
@@ -1084,6 +1203,16 @@ impl App {
                 && let Some(registry) = self.renderer.as_ref().and_then(|r| r.registry.clone())
             {
                 let height = self.renderer.as_ref().map_or(0.0, |r| r.layout.height);
+                // Command-click copies the whole message.
+                if self.modifiers.super_key()
+                    && let Some(message) = self.chat.message_at(height, mouse)
+                {
+                    if let Some(clipboard) = self.clipboard() {
+                        let _ = clipboard.set_text(message);
+                    }
+                    self.chat_notice("Message copied.");
+                    return;
+                }
                 let request = self.chat.click(&registry.gui, height, mouse);
                 self.chat_request(request);
             }
@@ -1330,6 +1459,334 @@ impl App {
     }
 
     /// `Minecraft.updateCounter` as a continuous tick count.
+    /// A grey line in chat only this player sees.
+    fn chat_notice(&mut self, text: &str) {
+        if let Some(registry) = self.renderer.as_ref().and_then(|r| r.registry.clone()) {
+            let tick = self.tick();
+            self.chat
+                .notice(&registry.gui, &format!("\u{a7}7{text}"), tick);
+        }
+    }
+
+    /// Sends a chat line or command as if typed.
+    fn say(&mut self, text: String) {
+        if let Some(network) = &self.network
+            && let Ok(mut state) = network.shared.lock()
+            && state.chat_outbox.len() < 64
+        {
+            state.chat_outbox.push(network::Outgoing::Message(text));
+        }
+    }
+
+    /// The joined address, `host` or `host:port`.
+    fn server_address(&self) -> String {
+        address_of(self.server.as_ref())
+    }
+
+    fn on_hypixel(&self) -> bool {
+        mods::is_hypixel(&self.server_address())
+    }
+
+    /// Freelook's setting: 1 everywhere but Hypixel, 2 everywhere.
+    fn freelook_allowed(&self) -> bool {
+        match self.settings.mods.get(mods::Mod::Freelook) {
+            1 => !self.on_hypixel(),
+            2 => true,
+            _ => false,
+        }
+    }
+
+    fn start_freelook(&mut self) {
+        if self.freelook.is_some() {
+            return;
+        }
+        let (yaw, pitch) = self
+            .network
+            .as_ref()
+            .and_then(|n| n.shared.lock().ok().map(|s| (s.yaw, s.pitch)))
+            .unwrap_or_default();
+        self.freelook = Some(Freelook {
+            yaw,
+            pitch,
+            restore: self.view.perspective,
+        });
+        if self.view.perspective == 0 {
+            self.view.perspective = 1;
+        }
+    }
+
+    fn end_freelook(&mut self) {
+        if let Some(look) = self.freelook.take() {
+            self.view.perspective = look.restore;
+        }
+    }
+
+    /// The feet position and the block under the crosshair, if any.
+    fn aimed_block(&self, reach: f64) -> Option<[i32; 3]> {
+        let network = self.network.as_ref()?;
+        let (eye, yaw, pitch) = {
+            let s = network.shared.lock().ok()?;
+            let mut eye = s.current;
+            eye[1] += f64::from(EYE_HEIGHT);
+            (eye, s.yaw, s.pitch)
+        };
+        let world = network.world.try_read().ok()?;
+        let rad = |d: f32| f64::from(d).to_radians();
+        let dir = [
+            -rad(yaw).sin() * rad(pitch).cos(),
+            -rad(pitch).sin(),
+            rad(yaw).cos() * rad(pitch).cos(),
+        ];
+        let end = std::array::from_fn(|a| eye[a] + dir[a] * reach);
+        let mut rays = horizon_physics_189::raycast::Raycaster::default();
+        let hit = rays.trace_blocks(&world, eye, end)?;
+        // A touch past the hit point lands inside the block.
+        Some(std::array::from_fn(|a| {
+            (hit[a] + dir[a] * 0.01).floor() as i32
+        }))
+    }
+
+    /// Waypoints' key: add one here, or with Shift remove the nearest.
+    fn waypoint_key(&mut self) {
+        if !self.settings.mods.on(mods::Mod::Waypoints) {
+            return;
+        }
+        if self.on_hypixel() {
+            self.chat_notice("Waypoints are off on Hypixel.");
+            return;
+        }
+        let Some(feet) = self
+            .network
+            .as_ref()
+            .and_then(|n| n.shared.lock().ok().map(|s| s.current))
+        else {
+            return;
+        };
+        let server = self.server_address();
+        let text = if self.modifiers.shift_key() {
+            match waypoints::remove_nearest(&mut self.settings.waypoints, &server, feet) {
+                Some(name) => format!("Removed {name}."),
+                None => "No waypoints here.".to_owned(),
+            }
+        } else {
+            let at = feet.map(|v| v.floor() as i32);
+            let name = waypoints::add(&mut self.settings.waypoints, &server, at);
+            format!(
+                "Added {name} at {} {} {}. Shift+N removes the nearest.",
+                at[0], at[1], at[2]
+            )
+        };
+        self.save_settings();
+        self.chat_notice(&text);
+    }
+
+    /// Markers' key: ping the block under the crosshair.
+    fn place_marker(&mut self) {
+        let Some(at) = self.aimed_block(128.0) else {
+            return;
+        };
+        let by = self
+            .network
+            .as_ref()
+            .and_then(|n| n.shared.lock().ok().map(|s| s.username.clone()))
+            .unwrap_or_default();
+        self.markers.retain(|m| m.by != by);
+        self.markers.push(waypoints::Marker {
+            at,
+            by,
+            placed: Instant::now(),
+        });
+        self.cosmetics_sync.share_marker(at);
+        self.audio.play("random.orb", None, 0.6, 1.6);
+    }
+
+    /// Y accepts the latest request, Shift+Y turns it down.
+    fn answer_popup(&mut self, accept: bool) -> bool {
+        if !self.settings.mods.on(mods::Mod::RequestPopups) {
+            return false;
+        }
+        let Some((request, at)) = self.popup.take() else {
+            return false;
+        };
+        if at.elapsed() > POPUP_LIFE {
+            return false;
+        }
+        match (accept, request.deny) {
+            (true, _) => self.say(request.accept),
+            (false, Some(deny)) => self.say(deny),
+            (false, None) => {}
+        }
+        true
+    }
+
+    /// A chat line from the server, for AutoGG, popups, kill sounds and
+    /// cooldowns.
+    fn heard(&mut self, line: &str, me: &str) {
+        let now = Instant::now();
+        self.cooldowns.hear(line, now);
+        let mods = &self.settings.mods;
+        let gg = mods.get(mods::Mod::AutoGg);
+        if gg != 0
+            && hypixel::game_ended(line)
+            && self
+                .gg_said
+                .is_none_or(|at| at.elapsed() > Duration::from_secs(10))
+        {
+            self.gg_said = Some(now);
+            let text = mods::spec(mods::Mod::AutoGg).choices[usize::from(gg)].to_owned();
+            self.say(text);
+        }
+        if self.settings.mods.on(mods::Mod::RequestPopups)
+            && let Some(request) = hypixel::request(line)
+        {
+            self.popup = Some((request, now));
+            self.audio.play("random.pop", None, 0.5, 1.2);
+        }
+        let sound = self.settings.mods.get(mods::Mod::KillSound);
+        if sound != 0 && hypixel::killed_by_me(line, me) {
+            let (name, pitch) = match sound {
+                1 => ("note.pling", 1.6),
+                2 => ("random.levelup", 1.2),
+                3 => ("random.anvil_land", 1.4),
+                _ => ("random.pop", 0.8),
+            };
+            self.audio.play(name, None, 0.8, pitch);
+        }
+    }
+
+    /// Switch from another client: `/bobimport` lists what is on this Mac,
+    /// `/bobimport <source>` carries its settings over.
+    fn import_command(&mut self, which: &str) -> String {
+        let Some(home) = std::env::var_os("HOME").map(std::path::PathBuf::from) else {
+            return "No home folder.".to_owned();
+        };
+        let found = importer::sources(&home);
+        if found.is_empty() {
+            return "No Lunar, OneClient or Dawn settings found on this Mac.".to_owned();
+        }
+        if which.is_empty() {
+            let list: Vec<String> = found
+                .iter()
+                .map(|s| format!("{} (/bobimport {})", s.label(), s.key()))
+                .collect();
+            return format!("Import from: {}", list.join(", "));
+        }
+        let which = which.to_lowercase();
+        let Some(source) = found.iter().find(|s| {
+            s.key() == which || (which == "lunar" && matches!(s, importer::Source::Lunar(..)))
+        }) else {
+            return format!("No {which} settings here. /bobimport lists them.");
+        };
+        let changed = importer::import(source, &mut self.settings);
+        self.save_settings();
+        if changed.is_empty() {
+            return format!("{}: nothing to bring over.", source.label());
+        }
+        let shown: Vec<&str> = changed.iter().take(8).map(String::as_str).collect();
+        let more = changed.len().saturating_sub(shown.len());
+        format!(
+            "Imported {} settings from {}: {}{}",
+            changed.len(),
+            source.label(),
+            shown.join(", "),
+            if more > 0 {
+                format!(" and {more} more")
+            } else {
+                String::new()
+            }
+        )
+    }
+
+    /// The screenshot manager's chat buttons: `/bobshot <action> <name>`.
+    fn screenshot_command(&mut self, rest: &str) -> String {
+        let (action, name) = rest.trim().split_once(' ').unwrap_or((rest.trim(), ""));
+        let Some(dir) = screenshot::directory() else {
+            return "No screenshots folder.".to_owned();
+        };
+        if action == "folder" {
+            let _ = std::process::Command::new("open").arg(&dir).spawn();
+            return "Opened the screenshots folder.".to_owned();
+        }
+        if !screenshot::own_name(name) {
+            return "That isn't a screenshot.".to_owned();
+        }
+        let path = dir.join(name);
+        if !path.is_file() {
+            return format!("{name} is gone.");
+        }
+        match action {
+            "open" => {
+                let _ = std::process::Command::new("open").arg(&path).spawn();
+                format!("Opened {name}.")
+            }
+            "copy" => match screenshot::read_rgba(&path) {
+                Ok((width, height, rgba)) => {
+                    let copied = self.clipboard().is_some_and(|clipboard| {
+                        clipboard
+                            .set_image(arboard::ImageData {
+                                width,
+                                height,
+                                bytes: rgba.into(),
+                            })
+                            .is_ok()
+                    });
+                    if copied {
+                        format!("Copied {name}.")
+                    } else {
+                        "Couldn't reach the clipboard.".to_owned()
+                    }
+                }
+                Err(error) => format!("Couldn't read {name}: {error}"),
+            },
+            "delete" => match std::fs::remove_file(&path) {
+                Ok(()) => format!("Deleted {name}."),
+                Err(error) => format!("Couldn't delete {name}: {error}"),
+            },
+            _ => "Use the buttons under a screenshot.".to_owned(),
+        }
+    }
+
+    /// `/bobtext 1 <message>` sets an AutoText hotkey; `/bobtext` lists them.
+    fn client_command(&mut self, text: &str) -> Option<String> {
+        if let Some(rest) = text.strip_prefix("/bobshot ") {
+            return Some(self.screenshot_command(rest));
+        }
+        if let Some(rest) = text.strip_prefix("/bobimport") {
+            return Some(self.import_command(rest.trim()));
+        }
+        let rest = text.strip_prefix("/bobtext")?;
+        if !(rest.is_empty() || rest.starts_with(' ')) {
+            return None;
+        }
+        let rest = rest.trim();
+        let binds = self.settings.bindings;
+        let key = |slot: u8| bindings::name(binds.key(Bind::AutoText(slot))).unwrap_or("NONE");
+        if rest.is_empty() {
+            let list: Vec<String> = (0..mods::AUTO_TEXTS as u8)
+                .map(|i| {
+                    format!(
+                        "{} [{}]: {}",
+                        i + 1,
+                        key(i),
+                        self.settings.mods.texts[usize::from(i)]
+                    )
+                })
+                .collect();
+            return Some(format!("AutoText: {}", list.join(" | ")));
+        }
+        let (slot, message) = rest.split_once(' ').unwrap_or((rest, ""));
+        let Some(slot) = slot
+            .parse::<usize>()
+            .ok()
+            .filter(|s| (1..=mods::AUTO_TEXTS).contains(s))
+        else {
+            return Some(format!("Use /bobtext 1-{} <message>", mods::AUTO_TEXTS));
+        };
+        self.settings.mods.texts[slot - 1] = mods::clean_text(message);
+        self.save_settings();
+        Some(format!("AutoText {slot} set."))
+    }
+
     fn tick(&self) -> f64 {
         self.started.elapsed().as_secs_f64() * 20.0
     }
@@ -1359,6 +1816,12 @@ impl App {
     }
 
     fn chat_request(&mut self, request: chat::Request) {
+        if let chat::Request::Send { text, .. } = &request
+            && let Some(reply) = self.client_command(text)
+        {
+            self.chat_notice(&reply);
+            return;
+        }
         let outgoing = match request {
             chat::Request::Send { text, .. } => Some(network::Outgoing::Message(text)),
             chat::Request::Complete(text) => Some(network::Outgoing::Complete(text)),
@@ -1392,6 +1855,10 @@ impl App {
         let m = self.modifiers;
         if m.super_key() && !m.alt_key() && !m.control_key() {
             match key {
+                KeyCode::KeyF => {
+                    self.chat.toggle_search();
+                    return;
+                }
                 KeyCode::KeyA => self.chat.select_all(),
                 KeyCode::KeyC | KeyCode::KeyX => {
                     let selected = self.chat.selected_text();
@@ -1434,6 +1901,9 @@ impl App {
             if toggles.toggle_sprint {
                 keys.sprint = self.sprint_latched;
             }
+            if self.settings.mods.on(mods::Mod::ToggleSneak) {
+                keys.sneak = self.sneak_latched;
+            }
             keys
         } else {
             Keys::default()
@@ -1465,8 +1935,8 @@ impl App {
         if std::mem::take(&mut self.skip_motion) || !self.captured {
             return;
         }
-        // The emote wheel takes the mouse while it is open.
-        if let Some(aim) = &mut self.emote_wheel {
+        // The emote and Quickplay wheels take the mouse while open.
+        if let Some(aim) = self.emote_wheel.as_mut().or(self.quickplay_wheel.as_mut()) {
             aim[0] += dx;
             aim[1] += dy;
             let length = aim[0].hypot(aim[1]);
@@ -1493,6 +1963,12 @@ impl App {
             || !yaw_delta.is_finite()
             || !pitch_delta.is_finite()
         {
+            return;
+        }
+        // Freelook turns the camera alone; the player keeps facing ahead.
+        if let Some(look) = &mut self.freelook {
+            look.yaw += yaw_delta * 0.15;
+            look.pitch = (look.pitch - pitch_delta * 0.15).clamp(-90.0, 90.0);
             return;
         }
         if let Ok(mut shared) = network.shared.lock() {
@@ -1767,6 +2243,20 @@ impl ApplicationHandler for App {
                     self.menu.wheel(layout, notches, &self.settings);
                 }
             }
+            // Scrollable Tooltips: the wheel moves a hovered tooltip while a
+            // container is open (nothing is sent).
+            WindowEvent::MouseWheel { delta, phase, .. }
+                if !self.captured
+                    && self.settings.mods.on(mods::Mod::ScrollTooltips)
+                    && self
+                        .network
+                        .as_ref()
+                        .and_then(|n| n.shared.lock().ok().map(|s| s.inventory.open))
+                        .unwrap_or(false) =>
+            {
+                let notches = self.notches(delta, phase);
+                tooltip::scroll(notches);
+            }
             WindowEvent::MouseWheel { delta, phase, .. } if self.captured => {
                 // The hotbar: one slot per event, none from trackpad momentum.
                 let amount = f64::from(self.wheel.notches(delta, phase, Instant::now(), true));
@@ -1922,6 +2412,27 @@ impl ApplicationHandler for App {
                 let registry = self.renderer.as_ref().and_then(|r| r.registry.clone());
                 if let (Some(snapshot), Some(registry)) = (&snapshot, &registry) {
                     self.chat.options = self.settings.chat;
+                    self.chat.heads = self.settings.mods.on(mods::Mod::ChatHeads).then(|| {
+                        let renderer = self.renderer.as_ref();
+                        snapshot
+                            .tab
+                            .sorted(&snapshot.scoreboard)
+                            .into_iter()
+                            .map(|(uuid, entry)| {
+                                let layer = renderer.and_then(|r| r.skin_of(uuid)).map_or_else(
+                                    || {
+                                        if horizon_world_189::entities::slim_skin(uuid) {
+                                            models::Texture::Alex.into()
+                                        } else {
+                                            models::Texture::Steve.into()
+                                        }
+                                    },
+                                    |(layer, _)| layer,
+                                );
+                                (entry.name.clone(), layer)
+                            })
+                            .collect()
+                    });
                     for event in &snapshot.inbox {
                         match event {
                             network::ChatEvent::Message(message) => {
@@ -1936,6 +2447,7 @@ impl ApplicationHandler for App {
                                     .nick_hider
                                     .then(|| snapshot.username.clone());
                                 self.chat.receive(&registry.gui, message, tick);
+                                self.heard(&message.unformatted, &snapshot.username);
                             }
                             network::ChatEvent::ActionBar(text) => {
                                 self.hud.set_action_bar(text.clone(), tick);
@@ -2110,6 +2622,10 @@ impl ApplicationHandler for App {
                     {
                         let tick = self.tick();
                         self.chat.notice(&registry.gui, &text, tick);
+                        if let Ok(name) = &result {
+                            self.chat
+                                .receive(&registry.gui, &screenshot::actions(name), tick);
+                        }
                     }
                 }
                 if let Some(renderer) = &mut self.renderer {
@@ -2194,16 +2710,19 @@ impl ApplicationHandler for App {
                         // F5: `orientCamera` moves the view; the player's own
                         // eye still picks blocks and casts the fishing line.
                         let world = self.network.as_ref().and_then(|n| n.world.try_read().ok());
+                        let (look_yaw, look_pitch) = self
+                            .freelook
+                            .map_or((pose.yaw, pose.pitch), |f| (f.yaw, f.pitch));
                         let (position, yaw, pitch) = match &world {
                             Some(world) => view::camera(
                                 world,
                                 &mut self.camera_rays,
                                 pose.position,
-                                pose.yaw,
-                                pose.pitch,
+                                look_yaw,
+                                look_pitch,
                                 self.view.perspective,
                             ),
-                            None => (pose.position, pose.yaw, pose.pitch),
+                            None => (pose.position, look_yaw, look_pitch),
                         };
                         let camera = PositionLook {
                             position,
@@ -2464,6 +2983,10 @@ impl ApplicationHandler for App {
                                     old_animations: self.settings.toggles.old_animations,
                                     look: [pose.pitch, pose.yaw],
                                     millis: models::millis(),
+                                    item_scale: [1.0, 0.9, 0.8, 0.7, 0.6, 0.5][usize::from(
+                                        self.settings.mods.get(mods::Mod::HeldItemScale),
+                                    )
+                                    .min(5)],
                                     cast: entities.iter().any(|(_, entity)| {
                                         entity.kind == horizon_world_189::entities::Kind::Object(90)
                                             && entity.data == s.entity_id
@@ -2547,6 +3070,132 @@ impl ApplicationHandler for App {
                                     .then_some(e.uuid)
                             }),
                         );
+                        // Markers, Levelhead and Tier Tagger: what the
+                        // service knows about the players around.
+                        let players: Vec<(u128, &str)> = entities
+                            .iter()
+                            .filter_map(|(_, e)| Some((e.uuid, e.profile.as_ref()?.name.as_str())))
+                            .collect();
+                        let own_team = board.team_of(own_name).map(|(team, _)| team.to_owned());
+                        let teammates: Vec<u128> =
+                            own_team.as_deref().map_or_else(Vec::new, |team| {
+                                players
+                                    .iter()
+                                    .filter(|(_, name)| {
+                                        board.team_of(name).is_some_and(|(t, _)| t == team)
+                                    })
+                                    .map(|(id, _)| *id)
+                                    .collect()
+                            });
+                        let address = address_of(self.server.as_ref());
+                        let hypixel = mods::is_hypixel(&address);
+                        let m = &self.settings.mods;
+                        let uuids: Vec<u128> = players.iter().map(|(id, _)| *id).collect();
+                        self.cosmetics_sync.tick_social(
+                            Instant::now(),
+                            cosmetics_sync::Around {
+                                server: &address,
+                                teammates: if m.on(mods::Mod::Markers) {
+                                    teammates.clone()
+                                } else {
+                                    Vec::new()
+                                },
+                                stats: m.on(mods::Mod::Levelhead) && hypixel,
+                                tiers: m.on(mods::Mod::TierTagger),
+                            },
+                            &uuids,
+                        );
+                        let now = Instant::now();
+                        let mut beacons = Vec::new();
+                        if m.on(mods::Mod::Waypoints) && !hypixel {
+                            beacons.extend(waypoints::beacons(
+                                &self.settings.waypoints,
+                                &address,
+                                pose.position,
+                            ));
+                        }
+                        if m.on(mods::Mod::Markers) {
+                            cosmetics_sync::known(|known| {
+                                for (id, name) in &players {
+                                    if let Some((at, placed)) = known.markers.get(id)
+                                        && teammates.contains(id)
+                                        && let Some(beacon) = waypoints::marker_beacon(
+                                            &waypoints::Marker {
+                                                at: *at,
+                                                by: (*name).to_owned(),
+                                                placed: *placed,
+                                            },
+                                            pose.position,
+                                            now,
+                                        )
+                                    {
+                                        beacons.push(beacon);
+                                    }
+                                }
+                            });
+                            self.markers.retain(|marker| {
+                                now.duration_since(marker.placed).as_secs_f32()
+                                    < waypoints::MARKER_LIFE
+                            });
+                            beacons.extend(
+                                self.markers.iter().filter_map(|m| {
+                                    waypoints::marker_beacon(m, pose.position, now)
+                                }),
+                            );
+                        }
+                        renderer.beacons = beacons;
+                        renderer.tags = models::Tags::default();
+                        let level_mode = m.get(mods::Mod::Levelhead);
+                        let tier_tags = m.on(mods::Mod::TierTagger);
+                        if (level_mode != 0 && hypixel) || tier_tags {
+                            cosmetics_sync::known(|known| {
+                                for (id, _) in &players {
+                                    let mut parts = Vec::new();
+                                    if hypixel && let Some(&(level, bw)) = known.stats.get(id) {
+                                        parts.push(match level_mode {
+                                            2 => format!("\u{a7}6{bw}\u{2730}"),
+                                            _ => format!("\u{a7}bLevel \u{a7}e{}", level.floor()),
+                                        });
+                                    }
+                                    if tier_tags && let Some(tier) = known.tiers.get(id) {
+                                        parts.push(format!("\u{a7}d{tier}"));
+                                    }
+                                    if !parts.is_empty() {
+                                        renderer.tags.above.insert(*id, parts.join(" \u{a7}7| "));
+                                    }
+                                }
+                            });
+                        }
+                        renderer.tags.team = (m.on(mods::Mod::TeamView) && hypixel)
+                            .then(|| teammates.iter().copied().collect());
+                        // BOB_SMOKE_TAGS: Levelhead, a tier and Team View on
+                        // the local player's own model (captures).
+                        if std::env::var_os("BOB_SMOKE_TAGS").is_some()
+                            && let Some((id, _)) = own
+                        {
+                            renderer.tags.above.insert(
+                                *id,
+                                "\u{a7}bLevel \u{a7}e142 \u{a7}7| \u{a7}dHT2".to_owned(),
+                            );
+                            renderer.tags.team = Some([*id].into_iter().collect());
+                        }
+                        renderer.tags.look = m.get(mods::Mod::NametagLook);
+                        renderer.chunk_borders =
+                            self.view.chunk_borders && m.on(mods::Mod::ChunkBorders);
+                        renderer.motion_blur_level = m.get(mods::Mod::MotionBlur);
+                        models::set_world_mods(models::WorldMods {
+                            shiny_pots: m.on(mods::Mod::ShinyPots),
+                            drops: if m.on(mods::Mod::ItemPhysics) {
+                                1
+                            } else if m.on(mods::Mod::Items2d) {
+                                2
+                            } else {
+                                0
+                            },
+                            view_yaw: camera.yaw,
+                            skin_3d: m.on(mods::Mod::Skin3d),
+                            eye: camera.position,
+                        });
                         if let Err(error) = renderer.set_entities(
                             &entities,
                             partial,
@@ -2792,6 +3441,18 @@ impl ApplicationHandler for App {
                             let review = self.fight_mode.review_summary();
                             let lyric_view = self.lyric_view.as_ref();
                             let wheel = self.emote_wheel;
+                            let quickplay = self.quickplay_wheel;
+                            let boss = boss_status(&entities, snapshot.current);
+                            let now = Instant::now();
+                            let cooldowns = self.cooldowns.lines(now);
+                            let stopwatch = self.stopwatch.read(now);
+                            let playtime = self.started.elapsed().as_secs();
+                            let popup = self
+                                .popup
+                                .as_ref()
+                                .filter(|(_, at)| at.elapsed() < POPUP_LIFE)
+                                .filter(|_| self.settings.mods.on(mods::Mod::RequestPopups))
+                                .map(|(request, at)| (request.clone(), at.elapsed()));
                             let result = renderer.draw_ui(tick, |canvas, registry, skin| {
                                 let frame = hud::Frame {
                                     view: &snapshot.view,
@@ -2810,6 +3471,12 @@ impl ApplicationHandler for App {
                                     skin,
                                     sidebar_numbers: settings.toggles.scoreboard_numbers,
                                     crosshair: settings.toggles.crosshair,
+                                    boss: boss.clone(),
+                                    boss_bar: settings.mods.get(mods::Mod::BossBar),
+                                    title_size: settings.mods.get(mods::Mod::TitleScale),
+                                    scoreboard_look: settings.mods.get(mods::Mod::ScoreboardLook),
+                                    tab_ping_numbers: settings.mods.on(mods::Mod::TabPing),
+                                    item_info: settings.mods.on(mods::Mod::ItemInfo),
                                 };
                                 if overlay {
                                     hud.draw(canvas, registry, &frame);
@@ -2850,6 +3517,9 @@ impl ApplicationHandler for App {
                                         combo: snapshot.combo,
                                         bridge: bridge_card,
                                         lyrics: lyric_view,
+                                        cooldowns: &cooldowns,
+                                        stopwatch,
+                                        playtime,
                                     };
                                     *rects = hud_mods::draw(
                                         canvas,
@@ -2863,6 +3533,20 @@ impl ApplicationHandler for App {
                                     }
                                     if let Some(aim) = wheel {
                                         cosmetics::draw_wheel(canvas, aim);
+                                    }
+                                    if let Some(aim) = quickplay {
+                                        let names: Vec<&str> =
+                                            radial::QUICKPLAY.iter().map(|(n, _)| *n).collect();
+                                        radial::draw(
+                                            canvas,
+                                            aim,
+                                            &names,
+                                            "Quickplay",
+                                            "Release to join",
+                                        );
+                                    }
+                                    if let Some((request, age)) = &popup {
+                                        radial::request_popup(canvas, request, *age);
                                     }
                                 }
                                 if overlay {
@@ -3253,6 +3937,17 @@ impl ApplicationHandler for App {
                 .collect();
             self.reload_packs();
         }
+        // Clear Glass changes the glass textures: reload resources.
+        let glass = self.settings.mods.get(mods::Mod::ClearGlass);
+        if glass != self.clear_glass {
+            // The first frame with the default needs no reload.
+            let reload = !(self.clear_glass == u8::MAX && glass == 0);
+            self.clear_glass = glass;
+            terrain::CLEAR_GLASS.store(glass, std::sync::atomic::Ordering::Relaxed);
+            if reload {
+                self.reload_packs();
+            }
+        }
         if positioned && std::mem::take(&mut self.smoke_menu) {
             self.menu.toggle();
             if let Some(tab) = self.smoke_menu_tab {
@@ -3266,6 +3961,10 @@ impl ApplicationHandler for App {
             }
             if self.smoke_mod_settings {
                 self.menu.selected = Some(menu::Entry::Hud(settings::HudKind::Fps));
+            }
+            // BOB_SMOKE_SHEET=<mod id> opens that poster's sheet (captures).
+            if let Ok(id) = std::env::var("BOB_SMOKE_SHEET") {
+                self.menu.smoke_focus_id(&id, &self.settings);
             }
         }
         if positioned && std::mem::take(&mut self.smoke_hud_editor) {
@@ -3619,6 +4318,7 @@ fn main() -> Result<(), Box<dyn Error>> {
             debug: options.smoke_debug,
             lagometer: options.smoke_lagometer,
             hitboxes: options.smoke_hitboxes,
+            chunk_borders: options.smoke_chunk_borders,
         },
         pack_override: options.resource_packs.clone(),
         pack_reload: None,
@@ -3737,6 +4437,38 @@ fn main() -> Result<(), Box<dyn Error>> {
             if options.low_fire {
                 settings.toggles.low_fire = true;
             }
+            // Captures: BOB_SMOKE_MODS=id=value,... sets mods by their ids,
+            // BOB_SMOKE_HUDS=key,... switches HUD cards on.
+            if let Ok(list) = std::env::var("BOB_SMOKE_MODS") {
+                for pair in list.split(',') {
+                    if let Some((id, value)) = pair.split_once('=')
+                        && let Some(i) = mods::OPTIONS.iter().position(|o| o.id == id)
+                        && let Ok(value) = value.parse::<u8>()
+                    {
+                        let n = mods::OPTIONS[i].choices.len() as u8;
+                        settings.mods.values[i] = value.min(n - 1);
+                    }
+                }
+            }
+            // BOB_SMOKE_WAYPOINT=SERVER@X,Y,Z adds a waypoint there.
+            if let Ok(spec) = std::env::var("BOB_SMOKE_WAYPOINT")
+                && let Some((server, at)) = spec.split_once('@')
+            {
+                let at: Vec<i32> = at
+                    .split(',')
+                    .filter_map(|n| n.trim().parse().ok())
+                    .collect();
+                if let [x, y, z] = at[..] {
+                    waypoints::add(&mut settings.waypoints, server, [x, y, z]);
+                }
+            }
+            if let Ok(list) = std::env::var("BOB_SMOKE_HUDS") {
+                for key in list.split(',') {
+                    if let Some(&kind) = settings::HudKind::ALL.iter().find(|k| k.key() == key) {
+                        settings.hud_mut(kind).enabled = true;
+                    }
+                }
+            }
             if options.max_fps {
                 settings.video.max_fps = true;
             }
@@ -3772,8 +4504,53 @@ fn main() -> Result<(), Box<dyn Error>> {
         zoom: 1.0,
         zoom_at: Instant::now(),
         sprint_latched: false,
+        sneak_latched: false,
+        freelook: None,
+        stopwatch: {
+            let mut watch = timers::Stopwatch::default();
+            if std::env::var_os("BOB_SMOKE_HUDS").is_some() {
+                watch.press(Instant::now());
+            }
+            watch
+        },
+        cooldowns: {
+            let mut cooldowns = timers::Cooldowns::default();
+            if std::env::var_os("BOB_SMOKE_HUDS").is_some() {
+                cooldowns.hear(
+                    "You must wait 9 seconds before throwing another pearl",
+                    Instant::now(),
+                );
+            }
+            cooldowns
+        },
+        // BOB_SMOKE_MARKER=X,Y,Z pings a block from the start (captures).
+        markers: std::env::var("BOB_SMOKE_MARKER")
+            .ok()
+            .and_then(|v| {
+                let mut it = v.split(',').map(|n| n.trim().parse::<i32>());
+                let at = [it.next()?.ok()?, it.next()?.ok()?, it.next()?.ok()?];
+                Some(vec![waypoints::Marker {
+                    at,
+                    by: "NativeModels".into(),
+                    placed: Instant::now() + Duration::from_secs(30),
+                }])
+            })
+            .unwrap_or_default(),
+        // BOB_SMOKE_POPUP=<chat line> shows its request popup (captures).
+        popup: std::env::var("BOB_SMOKE_POPUP")
+            .ok()
+            .and_then(|line| hypixel::request(&line))
+            .map(|r| (r, Instant::now())),
+        gg_said: None,
+        // BOB_SMOKE_QUICKPLAY=X,Y opens Quickplay aimed there (captures).
+        quickplay_wheel: std::env::var("BOB_SMOKE_QUICKPLAY").ok().and_then(|v| {
+            let (x, y) = v.split_once(',')?;
+            Some([x.parse().ok()?, y.parse().ok()?])
+        }),
         using_swing: None,
         fullbright: false,
+        // Synced on the first frame.
+        clear_glass: u8::MAX,
     };
     if launcher_mode || from_launcher {
         // The app's own settings, not command-line defaults.

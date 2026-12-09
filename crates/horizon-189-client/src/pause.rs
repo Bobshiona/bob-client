@@ -688,6 +688,11 @@ impl Pause {
     /// A key while the menu is up: Controls takes it when waiting for one.
     /// True when used (then it is not Escape's to close with).
     pub fn key(&mut self, key: winit::keyboard::KeyCode, settings: &mut Settings) -> bool {
+        if self.page == Page::Packs
+            && let Some(screen) = self.packs.as_mut()
+        {
+            return screen.key(key);
+        }
         self.controls
             .as_mut()
             .filter(|_| self.page == Page::Controls)

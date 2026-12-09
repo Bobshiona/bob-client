@@ -1262,7 +1262,8 @@ impl Registry {
                 return layer;
             }
             let layer = match assets.texture(sprite).ok().as_ref().and_then(first_frame) {
-                Some(rgba) => {
+                Some(mut rgba) => {
+                    clear_glass(sprite, &mut rgba);
                     textures.push(Texture {
                         width: 16,
                         height: 16,
@@ -3436,5 +3437,49 @@ mod tests {
         assert!(lightmap(0.3, 1.0) > lightmap(0.3, 0.5) && lightmap(0.3, 0.5) > lightmap(0.3, 0.0));
         assert_eq!(lightmap(1.0, 0.0), lightmap(1.0, 1.0));
         assert_eq!(lightmap(0.0, 0.0), lightmap(0.0, 1.0));
+    }
+}
+
+/// Clear Glass: 0 off, 1 only the frame, 2 invisible. Read when resources
+/// load; the window reloads them when it changes.
+pub static CLEAR_GLASS: std::sync::atomic::AtomicU8 = std::sync::atomic::AtomicU8::new(0);
+
+/// Clear Glass on a glass sprite (glass, stained glass and pane tops, any
+/// colour): the frame keeps its outer pixels; invisible clears it all.
+fn clear_glass(sprite: &str, rgba: &mut [u8]) {
+    let mode = CLEAR_GLASS.load(std::sync::atomic::Ordering::Relaxed);
+    let name = sprite.rsplit(':').next().unwrap_or(sprite);
+    if mode == 0 || !name.starts_with("blocks/glass") || rgba.len() != 16 * 16 * 4 {
+        return;
+    }
+    for (index, pixel) in rgba.as_chunks_mut::<4>().0.iter_mut().enumerate() {
+        let (x, y) = (index % 16, index / 16);
+        let edge = x == 0 || y == 0 || x == 15 || y == 15;
+        if mode == 2 || !edge {
+            pixel[3] = 0;
+        }
+    }
+}
+
+#[cfg(test)]
+mod clear_glass_tests {
+    use super::*;
+
+    #[test]
+    fn clear_glass_keeps_the_frame_or_nothing() {
+        let solid = || vec![255u8; 16 * 16 * 4];
+        let alpha = |rgba: &[u8], x: usize, y: usize| rgba[(y * 16 + x) * 4 + 3];
+        CLEAR_GLASS.store(1, std::sync::atomic::Ordering::Relaxed);
+        let mut glass = solid();
+        clear_glass("minecraft:blocks/glass_red", &mut glass);
+        assert_eq!((alpha(&glass, 0, 5), alpha(&glass, 5, 5)), (255, 0));
+        let mut stone = solid();
+        clear_glass("minecraft:blocks/stone", &mut stone);
+        assert_eq!(alpha(&stone, 5, 5), 255);
+        CLEAR_GLASS.store(2, std::sync::atomic::Ordering::Relaxed);
+        let mut pane = solid();
+        clear_glass("blocks/glass_pane_top", &mut pane);
+        assert_eq!(alpha(&pane, 0, 0), 0);
+        CLEAR_GLASS.store(0, std::sync::atomic::Ordering::Relaxed);
     }
 }

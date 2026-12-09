@@ -698,6 +698,8 @@ pub struct Frame<'a> {
     pub cast: bool,
     /// Milliseconds of the system clock, for the enchantment glint.
     pub millis: u64,
+    /// Held Item Size: 1 is vanilla.
+    pub item_scale: f32,
 }
 
 /// The first-person hand and held item in view space.
@@ -725,14 +727,17 @@ pub fn draw(
     };
     match &state.item {
         Some(item) => {
-            m = item_pose(m, equip, frame.swing, using_swing, used, use_action(item));
+            m = item_pose(m, equip, frame.swing, using_swing, used, use_action(item))
+                * Mat4::from_scale(Vec3::splat(frame.item_scale));
             let start = out.len();
             held_item(out, m, item, registry, used, frame.cast);
             if let Some(layer) = registry
                 .sprite("enchanted_item_glint")
                 .filter(|_| item.id != 397 && crate::models::has_glint(item))
             {
-                crate::models::item_glint(glint, &out[start..], layer, frame.millis);
+                for _ in 0..crate::models::glint_passes(item) {
+                    crate::models::item_glint(glint, &out[start..], layer, frame.millis);
+                }
             }
         }
         None if !frame.invisible => {

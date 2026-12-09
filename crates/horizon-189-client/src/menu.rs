@@ -57,6 +57,10 @@ pub enum Entry {
     Cosmetics,
     /// A Bob cosmetic choice (`cosmetics::OPTIONS`).
     Cosmetic(u8),
+    /// One of Bob's newer mods (`mods::OPTIONS`), on its home poster's sheet.
+    Mod(u8),
+    /// A group poster (`mods::GROUPS`) whose sheet holds its `Mod` rows.
+    ModGroup(u8),
     LyricsSize,
     LyricsColor,
     LyricsOpacity,
@@ -139,6 +143,8 @@ fn entries() -> Vec<Entry> {
         Entry::HudTheme,
     ]);
     list.extend((0..crate::lyrics::EXTRA_OPTIONS.len() as u8).map(Entry::LyricsExtra));
+    list.extend((0..crate::mods::GROUPS.len() as u8).map(Entry::ModGroup));
+    list.extend((0..crate::mods::OPTIONS.len() as u8).map(Entry::Mod));
     list.push(Entry::Cosmetics);
     list.extend((0..crate::cosmetics::OPTIONS.len() as u8).map(Entry::Cosmetic));
     list.extend(GameMode::ALL.map(Entry::Mode));
@@ -221,6 +227,9 @@ impl Entry {
                 HudKind::Memory => "hud_memory",
                 HudKind::Day => "hud_day",
                 HudKind::Combo => "hud_combo",
+                HudKind::Cooldowns => "hud_cooldowns",
+                HudKind::Stopwatch => "hud_stopwatch",
+                HudKind::Playtime => "hud_playtime",
                 HudKind::Bridge => "hud_bridge",
                 HudKind::Lyrics => "hud_lyrics",
             },
@@ -261,6 +270,8 @@ impl Entry {
             Self::LyricsExtra(i) => crate::lyrics::EXTRA_OPTIONS[usize::from(i)].0,
             Self::Cosmetics => "cosmetics",
             Self::Cosmetic(i) => crate::cosmetics::OPTIONS[usize::from(i)].0,
+            Self::Mod(i) => crate::mods::OPTIONS[usize::from(i)].id,
+            Self::ModGroup(g) => crate::mods::GROUPS[usize::from(g)].0,
             Self::LyricsSize => "lyrics_size",
             Self::LyricsColor => "lyrics_color",
             Self::LyricsOpacity => "lyrics_opacity",
@@ -318,6 +329,8 @@ impl Entry {
             Entry::LyricsExtra(i) => crate::lyrics::EXTRA_OPTIONS[usize::from(i)].1,
             Entry::Cosmetics => "Cosmetics",
             Entry::Cosmetic(i) => crate::cosmetics::OPTIONS[usize::from(i)].1,
+            Entry::Mod(i) => crate::mods::OPTIONS[usize::from(i)].title,
+            Entry::ModGroup(g) => crate::mods::GROUPS[usize::from(g)].1,
             Entry::LyricsSize => "Lyrics Size",
             Entry::LyricsColor => "Lyrics Color",
             Entry::LyricsOpacity => "Lyrics Opacity",
@@ -352,7 +365,15 @@ impl Entry {
     }
 
     pub fn category(self) -> Category {
+        if let Some(host) = self.mod_host() {
+            return host.category();
+        }
         match self {
+            Entry::ModGroup(g) => match g {
+                crate::mods::WORLD => Category::Visual,
+                _ => Category::Hud,
+            },
+            Entry::Mod(_) => Category::Hud,
             Entry::Zoom
             | Entry::SmoothZoom
             | Entry::ToggleSprint
@@ -407,6 +428,17 @@ impl Entry {
         }
     }
 
+    /// The poster a `Mod` row lives on.
+    pub fn mod_host(self) -> Option<Entry> {
+        let Entry::Mod(i) = self else {
+            return None;
+        };
+        Some(match crate::mods::OPTIONS[usize::from(i)].home {
+            crate::mods::Home::Group(g) => Entry::ModGroup(g),
+            crate::mods::Home::Beside(id) => entries().into_iter().find(|e| e.id() == id)?,
+        })
+    }
+
     /// The Lyrics row's own settings, shown when it is expanded.
     pub fn lyric_child(self) -> bool {
         self.category() == Category::Music && self != Entry::Lyrics
@@ -415,6 +447,9 @@ impl Entry {
     /// Shown under the title: what the card is part of.
     fn note(self) -> &'static str {
         match self {
+            Entry::Hud(HudKind::Cooldowns) => "Waits the server announces",
+            Entry::Hud(HudKind::Stopwatch) => "Start and stop with H",
+            Entry::Hud(HudKind::Playtime) => "This session's time",
             Entry::Hud(_) => "HUD · drag in Edit HUD",
             Entry::FpsLimit => "Frames per second",
             Entry::RawInput => "No mouse acceleration",
@@ -453,6 +488,8 @@ impl Entry {
             Entry::LyricsLobbies => "Hidden once a game starts",
             Entry::MaxFps => "Unlimited frames, CPU and GPU overlap",
             Entry::NoHurtCam => "No camera shake on damage",
+            Entry::Mod(i) => crate::mods::OPTIONS[usize::from(i)].note,
+            Entry::ModGroup(g) => crate::mods::GROUPS[usize::from(g)].2,
             _ => self.category().title(),
         }
     }
@@ -464,6 +501,11 @@ impl Entry {
             let i = usize::from(i);
             return (crate::cosmetics::choices(i).len() == 2)
                 .then(|| settings.cosmetics.values[i] != 0);
+        }
+        if let Entry::Mod(i) = self {
+            let i = usize::from(i);
+            return (crate::mods::OPTIONS[i].choices.len() == 2)
+                .then(|| settings.mods.values[i] != 0);
         }
         if let Entry::LyricsExtra(i) = self
             && crate::lyrics::EXTRA_OPTIONS[usize::from(i)].2.len() == 2
@@ -523,6 +565,8 @@ impl Entry {
             | Entry::Mipmaps
             | Entry::Clouds
             | Entry::Cosmetics
+            | Entry::Mod(_)
+            | Entry::ModGroup(_)
             | Entry::Cosmetic(_) => {
                 return None;
             }
@@ -602,6 +646,15 @@ impl Entry {
                 1 => "1 on".to_owned(),
                 n => format!("{n} on"),
             };
+        }
+        if let Entry::Mod(i) = self {
+            return settings.mods.label(usize::from(i)).to_owned();
+        }
+        if let Entry::ModGroup(g) = self {
+            let on = crate::mods::in_group(g)
+                .filter(|&i| settings.mods.values[usize::from(i)] != 0)
+                .count();
+            return format!("{on} on");
         }
         if let Entry::Cosmetic(i) = self {
             let names = crate::cosmetics::choices(usize::from(i));
@@ -708,7 +761,8 @@ impl Entry {
                 t.hud_theme = (t.hud_theme + 1) % crate::settings::HUD_THEMES.len() as u8;
             }
             Entry::Cosmetic(i) => settings.cosmetics.cycle(usize::from(i)),
-            Entry::Cosmetics => {}
+            Entry::Mod(i) => settings.mods.cycle(usize::from(i)),
+            Entry::Cosmetics | Entry::ModGroup(_) => {}
             Entry::Lyrics
             | Entry::LyricsExtra(_)
             | Entry::LyricsSize
@@ -1066,6 +1120,18 @@ fn module_art(entry: Entry, settings: &Settings) -> crate::art::Image {
         Entry::MaxFps => Module::FrameLimit,
         Entry::GlintColor => Module::GlintColor,
         Entry::Cosmetics | Entry::Cosmetic(_) => Module::OwnNametag,
+        Entry::Hud(HudKind::Cooldowns) => Module::Effects,
+        Entry::Hud(HudKind::Stopwatch) => Module::Clock,
+        Entry::Hud(HudKind::Playtime) => Module::DayCounter,
+        Entry::ModGroup(crate::mods::HYPIXEL) => Module::ScoreboardNumbers,
+        Entry::ModGroup(crate::mods::WORLD) => Module::Particles,
+        Entry::ModGroup(_) => Module::ChatTimestamps,
+        Entry::Mod(i) => {
+            return match Entry::Mod(i).mod_host() {
+                Some(host) => module_art(host, settings),
+                None => Image::Mark,
+            };
+        }
         Entry::Mode(mode) => return Image::Mode(mode.badge()),
         Entry::HudTheme => {
             return settings.toggles.theme().map_or(Image::Mark, |theme| {
@@ -1412,6 +1478,16 @@ impl Menu {
         }
         self.focus = index;
         self.focus_f = index as f32;
+    }
+
+    /// Captures: focus the poster with this id.
+    pub fn smoke_focus_id(&mut self, id: &str, settings: &Settings) {
+        if let Some(index) = poster::posters(self, settings)
+            .iter()
+            .position(|e| e.id() == id)
+        {
+            self.smoke_focus(index);
+        }
     }
 
     fn refocus(&mut self, index: usize) {

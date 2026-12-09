@@ -24,10 +24,17 @@ pub enum Bind {
     Zoom,
     Lyrics,
     Emote,
+    Freelook,
+    Waypoint,
+    Marker,
+    Quickplay,
+    Stopwatch,
+    /// AutoText's hotkeys, 0 to `mods::AUTO_TEXTS - 1`.
+    AutoText(u8),
 }
 
 /// Every binding in the Controls list's order.
-pub const ALL: [Bind; 26] = [
+pub const ALL: [Bind; 35] = [
     Bind::Forward,
     Bind::Left,
     Bind::Back,
@@ -54,6 +61,15 @@ pub const ALL: [Bind; 26] = [
     Bind::Zoom,
     Bind::Lyrics,
     Bind::Emote,
+    Bind::Freelook,
+    Bind::Waypoint,
+    Bind::Marker,
+    Bind::Quickplay,
+    Bind::Stopwatch,
+    Bind::AutoText(0),
+    Bind::AutoText(1),
+    Bind::AutoText(2),
+    Bind::AutoText(3),
 ];
 
 pub fn listed() -> &'static [Bind] {
@@ -81,6 +97,12 @@ impl Bind {
             Bind::Zoom => 23,
             Bind::Lyrics => 24,
             Bind::Emote => 25,
+            Bind::Freelook => 26,
+            Bind::Waypoint => 27,
+            Bind::Marker => 28,
+            Bind::Quickplay => 29,
+            Bind::Stopwatch => 30,
+            Bind::AutoText(slot) => 31 + usize::from(slot.min(3)),
         }
     }
 
@@ -105,6 +127,12 @@ impl Bind {
             Bind::Zoom => "Zoom".into(),
             Bind::Lyrics => "Hide Lyrics".into(),
             Bind::Emote => "Emote Wheel".into(),
+            Bind::Freelook => "Freelook".into(),
+            Bind::Waypoint => "Add Waypoint".into(),
+            Bind::Marker => "Place Marker".into(),
+            Bind::Quickplay => "Quickplay".into(),
+            Bind::Stopwatch => "Stopwatch".into(),
+            Bind::AutoText(slot) => format!("AutoText {}", slot + 1),
         }
     }
 
@@ -121,7 +149,15 @@ impl Bind {
             Bind::Drop | Bind::Inventory | Bind::Hotbar(_) => "key.categories.inventory",
             Bind::Chat | Bind::PlayerList | Bind::Command => "key.categories.multiplayer",
             Bind::Screenshot | Bind::Perspective => "key.categories.misc",
-            Bind::Zoom | Bind::Lyrics | Bind::Emote => "Bob Client",
+            Bind::Zoom
+            | Bind::Lyrics
+            | Bind::Emote
+            | Bind::Freelook
+            | Bind::Waypoint
+            | Bind::Marker
+            | Bind::Quickplay
+            | Bind::Stopwatch
+            | Bind::AutoText(_) => "Bob Client",
         }
     }
 
@@ -146,6 +182,14 @@ impl Bind {
             Bind::Zoom => KeyCode::KeyC,
             Bind::Lyrics => KeyCode::KeyL,
             Bind::Emote => KeyCode::KeyB,
+            Bind::Freelook => KeyCode::KeyV,
+            Bind::Waypoint => KeyCode::KeyN,
+            Bind::Marker => KeyCode::KeyZ,
+            Bind::Quickplay => KeyCode::KeyM,
+            Bind::Stopwatch => KeyCode::KeyH,
+            Bind::AutoText(slot) => {
+                [KeyCode::F6, KeyCode::F7, KeyCode::F9, KeyCode::F10][usize::from(slot.min(3))]
+            }
         }
     }
 }
@@ -263,7 +307,7 @@ pub fn parse(name: &str) -> Option<KeyCode> {
 
 /// The bound keys, by `Bind::index`.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub struct Bindings([KeyCode; 26]);
+pub struct Bindings([KeyCode; ALL.len()]);
 
 impl Default for Bindings {
     fn default() -> Self {

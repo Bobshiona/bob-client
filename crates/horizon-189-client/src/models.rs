@@ -260,6 +260,11 @@ fn part(base: Mat4, point: [f32; 3], rotation: [f32; 3]) -> Mat4 {
         * Mat4::from_scale(Vec3::splat(1.0 / 16.0))
 }
 
+/// A face's light by its direction, as model boxes shade.
+pub fn face_light(normal: Vec3) -> f32 {
+    shade(normal)
+}
+
 fn shade(normal: Vec3) -> f32 {
     if normal.y > 0.5 {
         1.0
@@ -590,6 +595,21 @@ fn player(
         |b| b.skin,
     );
     let white = [1.0; 3];
+    // 3D Skins: the second layer as voxels on players near the camera.
+    let mods = world_mods();
+    let near = mods.skin_3d && {
+        let d2: f64 = (0..3)
+            .map(|a| (entity.position[a] - mods.eye[a]).powi(2))
+            .sum();
+        d2 < crate::skin3d::RANGE * crate::skin3d::RANGE
+    };
+    let voxels = near.then(|| crate::skin3d::get(entity.uuid)).flatten();
+    let layer2 = |out: &mut Vec<Vertex>, matrix: Mat4, cube: Cuboid, piece: crate::skin3d::Part| {
+        match &voxels {
+            Some(v) => crate::skin3d::emit(out, matrix, v.part(piece), skin, white),
+            None => add(out, matrix, cube, skin, white),
+        }
+    };
     let head_matrix = part(base, [0.0, head_y, 0.0], head);
     add(
         out,
@@ -599,12 +619,11 @@ fn player(
         white,
     );
     if entity.skin_parts & 64 != 0 {
-        add(
+        layer2(
             out,
             head_matrix,
             cuboid(32.0, 0.0, [-4.0, -8.0, -4.0], [8, 8, 8]).inflated(0.5),
-            skin,
-            white,
+            crate::skin3d::Part::Hat,
         );
     }
     let body_matrix = part(base, [0.0; 3], body);
@@ -616,12 +635,11 @@ fn player(
         white,
     );
     if entity.skin_parts & 2 != 0 {
-        add(
+        layer2(
             out,
             body_matrix,
             cuboid(16.0, 32.0, [-4.0, 0.0, -2.0], [8, 12, 4]).inflated(0.25),
-            skin,
-            white,
+            crate::skin3d::Part::Jacket,
         );
     }
     let arm = [arm_width as u8, 12, 4];
@@ -636,12 +654,11 @@ fn player(
         white,
     );
     if entity.skin_parts & 8 != 0 {
-        add(
+        layer2(
             out,
             right,
             cuboid(40.0, 32.0, [right_x, -2.0, -2.0], arm).inflated(0.25),
-            skin,
-            white,
+            crate::skin3d::Part::RightSleeve,
         );
     }
     add(
@@ -652,12 +669,11 @@ fn player(
         white,
     );
     if entity.skin_parts & 4 != 0 {
-        add(
+        layer2(
             out,
             left,
             cuboid(48.0, 48.0, [-1.0, -2.0, -2.0], arm).inflated(0.25),
-            skin,
-            white,
+            crate::skin3d::Part::LeftSleeve,
         );
     }
     let right = part(base, [-1.9, leg_y, leg_z], right_leg);
@@ -670,12 +686,11 @@ fn player(
         white,
     );
     if entity.skin_parts & 32 != 0 {
-        add(
+        layer2(
             out,
             right,
             cuboid(0.0, 32.0, [-2.0, 0.0, -2.0], [4, 12, 4]).inflated(0.25),
-            skin,
-            white,
+            crate::skin3d::Part::RightTrousers,
         );
     }
     add(
@@ -686,12 +701,11 @@ fn player(
         white,
     );
     if entity.skin_parts & 16 != 0 {
-        add(
+        layer2(
             out,
             left,
             cuboid(0.0, 48.0, [-2.0, 0.0, -2.0], [4, 12, 4]).inflated(0.25),
-            skin,
-            white,
+            crate::skin3d::Part::LeftTrousers,
         );
     }
     for (slot, item) in entity.equipment.iter().enumerate().skip(1) {
@@ -1439,8 +1453,17 @@ fn dropped_item(
     };
     let age = entity.age as f32 + partial;
     let hover = noise(id as u64) * PI * 2.0;
-    let bob = (age / 10.0 + hover).sin() * 0.1 + 0.1;
+    let style = world_mods();
     let cube = is_block_item(item) || item.id == 397;
+    // Item Physics: no bob, flat items lie on the ground, blocks sit on it.
+    // 2D Items: no bob or spin, turned to face the camera.
+    let bob = match style.drops {
+        0 => (age / 10.0 + hover).sin() * 0.1 + 0.1,
+        // The block's base, or the flat item, a hair over the ground.
+        1 if cube => -0.125,
+        1 => -0.105,
+        _ => 0.05,
+    };
     let (lift, scale) = if item.id == 397 {
         (0.0, 1.0)
     } else if cube {
@@ -1457,9 +1480,16 @@ fn dropped_item(
     };
     // `RenderEntityItem` reseeds its `Random` with 187 for every item.
     let mut random = JavaRandom::new(187);
+    let turn = match style.drops {
+        0 => Mat4::from_rotation_y(age / 20.0 + hover),
+        1 if cube => Mat4::from_rotation_y(hover),
+        // Flat on the ground, face up, at its own angle.
+        1 => Mat4::from_rotation_y(hover) * Mat4::from_rotation_x(-PI / 2.0),
+        _ => Mat4::from_rotation_y((-style.view_yaw).to_radians()),
+    };
     let mut m = Mat4::from_translation(
         position(entity, partial, origin) + Vec3::new(0.0, bob + 0.25 * scale, 0.0),
-    ) * Mat4::from_rotation_y(age / 20.0 + hover);
+    ) * turn;
     if !cube {
         m *= Mat4::from_translation(Vec3::new(0.0, 0.0, -0.046875 * (copies - 1) as f32 * 0.5));
     }
@@ -1756,10 +1786,12 @@ pub fn nametags(
     own_alias: Option<&str>,
     tnt_fuse: Option<u32>,
     in_view: &dyn Fn(&Entity) -> bool,
+    tags: &Tags,
 ) {
     // `RendererLivingEntity.canRenderName` with team name-tag visibility.
     let own_team = board.team_of(own_name).map(|(name, _)| name);
     let below = board.slot(2);
+    let look = tags.look;
     let label = |through: &mut Vec<Vertex>,
                  tested: &mut Vec<Vertex>,
                  at: Vec3,
@@ -1777,7 +1809,10 @@ pub fn nametags(
         };
         // RenderEntity.renderLivingLabel centres on getStringWidth / 2.
         let half = font.width(text) / 2;
-        label_backing(faint, matrix, half);
+        // Nametags: 0 vanilla, 1 no backing, 2 no backing with a shadow.
+        if look == 0 {
+            label_backing(faint, matrix, half);
+        }
         let start = faint.len();
         label_line(faint, matrix, text, -half as f32, font, [1.0; 3]);
         // 553648127: white at alpha 0x20; colour codes keep that alpha.
@@ -1785,6 +1820,21 @@ pub fn nametags(
             vertex.hurt = 32.0 / 255.0;
         }
         if !sneaking {
+            if look == 2 {
+                let start = tested.len();
+                let shadow = matrix * Mat4::from_translation(Vec3::new(1.0, 1.0, 0.01));
+                label_line(
+                    tested,
+                    shadow,
+                    &strip_codes(text),
+                    -half as f32,
+                    font,
+                    [0.25; 3],
+                );
+                for vertex in &mut tested[start..] {
+                    vertex.hurt = 1.0;
+                }
+            }
             let start = tested.len();
             label_line(tested, matrix, text, -half as f32, font, [1.0; 3]);
             for vertex in &mut tested[start..] {
@@ -1850,6 +1900,41 @@ pub fn nametags(
                     None => name,
                 };
                 label(through, tested, at, &name, sneaking);
+                let line = Vec3::new(0.0, 9.0 * 1.15 * 0.016_666_668 * 1.6, 0.0);
+                if let Some(extra) = tags.above.get(&entity.uuid) {
+                    label(through, tested, at + line, extra, sneaking);
+                }
+                // Team View: a diamond in the team's colour over teammates.
+                if let Some(team) = &tags.team
+                    && team.contains(&entity.uuid)
+                {
+                    let lift = if tags.above.contains_key(&entity.uuid) {
+                        2.0
+                    } else {
+                        1.0
+                    };
+                    let colour = board
+                        .team_of(player)
+                        .and_then(|(_, info)| first_colour(&info.prefix))
+                        .unwrap_or([0.33, 1.0, 0.33]);
+                    let f = 0.016_666_668 * 1.6;
+                    let matrix = Mat4::from_translation(at + line * lift)
+                        * Mat4::from_rotation_y((-camera.yaw).to_radians())
+                        * Mat4::from_rotation_x(camera.pitch.to_radians())
+                        * Mat4::from_scale(Vec3::new(-f, -f, f));
+                    for (out, alpha) in [(&mut *through, 0.35), (&mut *tested, 1.0)] {
+                        sky_shape(
+                            out,
+                            matrix,
+                            [
+                                ([0.0, -2.0], colour, alpha),
+                                ([4.0, 2.5], colour, alpha),
+                                ([0.0, 7.0], colour, alpha),
+                                ([-4.0, 2.5], colour, alpha),
+                            ],
+                        );
+                    }
+                }
                 if let Some((style, beat)) = crate::cosmetics::own_frame(entity.uuid) {
                     let f = 0.016_666_668 * 1.6;
                     let matrix = Mat4::from_translation(at)
@@ -1897,6 +1982,102 @@ pub fn nametags(
             _ => {}
         }
     }
+}
+
+/// Extra name-tag lines and markers the client adds (Levelhead, Tier
+/// Tagger, Team View) and the Nametags look.
+#[derive(Debug, Default)]
+pub struct Tags {
+    /// A line over a player's name.
+    pub above: std::collections::HashMap<u128, String>,
+    /// Team View: teammates to mark.
+    pub team: Option<std::collections::HashSet<u128>>,
+    /// Nametags: 0 vanilla, 1 clear, 2 text shadow.
+    pub look: u8,
+}
+
+/// The first colour code's colour in `text`.
+fn first_colour(text: &str) -> Option<[f32; 3]> {
+    let mut chars = text.chars();
+    while let Some(c) = chars.next() {
+        if c == '§'
+            && let Some(code) = chars.next().and_then(|c| c.to_digit(16))
+        {
+            return Some(crate::ui::color_code(code as usize));
+        }
+    }
+    None
+}
+
+/// `text` without its formatting codes.
+fn strip_codes(text: &str) -> String {
+    let mut out = String::with_capacity(text.len());
+    let mut chars = text.chars();
+    while let Some(c) = chars.next() {
+        if c == '§' {
+            chars.next();
+        } else {
+            out.push(c);
+        }
+    }
+    out
+}
+
+/// A waypoint or marker: a thin beam from the spot to the sky and a label
+/// that keeps its size on screen, both seen through walls.
+pub fn beacon(
+    through: &mut Vec<Vertex>,
+    beacon: &crate::waypoints::Beacon,
+    origin: [i64; 3],
+    camera: horizon_protocol_47::play::PositionLook,
+    font: &LabelFont<'_>,
+) {
+    let local = |p: [f64; 3]| {
+        Vec3::from_array(std::array::from_fn(|axis| {
+            (p[axis] - origin[axis] as f64) as f32
+        }))
+    };
+    let eye = local(camera.position);
+    let base = local(beacon.at);
+    let distance = (base - eye).length().max(0.5);
+    let alpha = beacon.alpha.clamp(0.0, 1.0);
+    // The beam turns about its own axis to face the camera.
+    let beam = Mat4::from_translation(base) * Mat4::from_rotation_y((-camera.yaw).to_radians());
+    let width = (distance * 0.004).clamp(0.05, 1.5);
+    let top = 256.0 - beacon.at[1] as f32;
+    sky_shape(
+        through,
+        beam,
+        [
+            ([-width, 0.0], beacon.colour, 0.5 * alpha),
+            ([width, 0.0], beacon.colour, 0.5 * alpha),
+            ([width, top.max(4.0)], beacon.colour, 0.0),
+            ([-width, top.max(4.0)], beacon.colour, 0.0),
+        ],
+    );
+    // The label a block over the spot, as big from far as from 8 blocks.
+    let f = 0.016_666_668 * 1.6 * (distance / 8.0).max(1.0);
+    let at = base + Vec3::new(0.0, 1.5 + distance * 0.02, 0.0);
+    let m = Mat4::from_translation(at)
+        * Mat4::from_rotation_y((-camera.yaw).to_radians())
+        * Mat4::from_rotation_x(camera.pitch.to_radians())
+        * Mat4::from_scale(Vec3::new(-f, -f, f));
+    let half = font.width(&beacon.label) as f32 / 2.0;
+    sky_rect(
+        through,
+        m,
+        [-half - 3.0, -2.0, half + 3.0, 9.0],
+        [0.05; 3],
+        0.55 * alpha,
+    );
+    sky_rect(
+        through,
+        m,
+        [-half - 3.0, 9.0, half + 3.0, 10.0],
+        beacon.colour,
+        alpha,
+    );
+    sky_text(through, m, &beacon.label, font, [1.0; 3], alpha);
 }
 
 fn hsv(h: f32, s: f32, v: f32) -> [f32; 3] {
@@ -2212,6 +2393,48 @@ const GLINT_SPAN: f32 = 64.0 / LAYER_SIZE as f32;
 /// `ItemStack.hasEffect`: enchanted stacks, enchanted books with stored
 /// enchantments, enchanted golden apples, potions with effects (damage
 /// effect bits or custom effects), bottles o' enchanting and nether stars.
+/// World Visuals and Shiny Pots, as this frame has them.
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub struct WorldMods {
+    /// Potions draw their glint twice as strong.
+    pub shiny_pots: bool,
+    /// Dropped items: 0 vanilla, 1 Item Physics, 2 2D Items.
+    pub drops: u8,
+    /// The camera's yaw, which 2D Items face.
+    pub view_yaw: f32,
+    /// 3D Skins: skin layers as voxels on nearby players.
+    pub skin_3d: bool,
+    /// The camera's position, for 3D Skins' range.
+    pub eye: [f64; 3],
+}
+
+static WORLD_MODS: std::sync::Mutex<WorldMods> = std::sync::Mutex::new(WorldMods {
+    shiny_pots: false,
+    drops: 0,
+    view_yaw: 0.0,
+    skin_3d: false,
+    eye: [0.0; 3],
+});
+
+pub fn set_world_mods(mods: WorldMods) {
+    if let Ok(mut slot) = WORLD_MODS.lock() {
+        *slot = mods;
+    }
+}
+
+pub fn world_mods() -> WorldMods {
+    WORLD_MODS.lock().map(|m| *m).unwrap_or_default()
+}
+
+/// Glint passes for an item: Shiny Pots doubles potions'.
+pub fn glint_passes(item: &horizon_protocol_47::nbt::Item) -> usize {
+    if item.id == 373 && world_mods().shiny_pots {
+        2
+    } else {
+        1
+    }
+}
+
 pub fn has_glint(item: &horizon_protocol_47::nbt::Item) -> bool {
     let list = |name: &str| {
         item.nbt

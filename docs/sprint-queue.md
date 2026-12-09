@@ -19,9 +19,10 @@ Baseline: b5a1582f95, 251 tests, Live Arena launcher.
 - Watchdog gate: an automated suite enables every PvP module at once and asserts vanilla 1.8.9
   packet parity (C03-C06 cadence, C0A before C02, no C0B while a menu or container is open, no
   packets from HUD, visual, audio or animation modules).
-- Never build: 360-degree Freelook, AutoText or command macros, automated `/locraw`, enemy
-  health/armor/reach overlays, entity or cave minimaps, SafeWalk/NoSlowDown, ToggleSneak,
-  HitDelayFix, MetalFX frame interpolation, post-process motion blur.
+- Never build: automated `/locraw`, enemy health/armor/reach overlays, entity or cave
+  minimaps, SafeWalk/NoSlowDown, HitDelayFix, MetalFX frame interpolation.
+- On the owner's call (2026-12-09), Toggle Sneak, Freelook, AutoText and Motion Blur came off
+  that list. They ship off by default; Freelook also offers "Off on Hypixel".
 
 ## Commit gate (every push)
 

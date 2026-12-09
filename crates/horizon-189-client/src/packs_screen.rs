@@ -25,6 +25,8 @@ pub struct Screen {
     pub selected: Vec<String>,
     /// First visible row of each list.
     scroll: [usize; 2],
+    /// Pack Organizer: typing filters the available packs by name.
+    pub query: String,
 }
 
 /// What a click did.
@@ -56,14 +58,50 @@ impl Screen {
             packs,
             selected,
             scroll: [0, 0],
+            query: String::new(),
         }
     }
 
     fn available(&self) -> Vec<&Pack> {
+        let query = self.query.to_lowercase();
         self.packs
             .iter()
             .filter(|pack| !self.selected.contains(&pack.name))
+            .filter(|pack| query.is_empty() || pack.name.to_lowercase().contains(&query))
             .collect()
+    }
+
+    /// Pack Organizer's search: letters, digits, space and a few marks add
+    /// to it, Backspace takes one off, Escape clears it first. Returns
+    /// whether the key was used.
+    pub fn key(&mut self, key: winit::keyboard::KeyCode) -> bool {
+        use winit::keyboard::KeyCode;
+        let typed = match key {
+            KeyCode::Backspace => {
+                self.query.pop();
+                self.scroll[0] = 0;
+                return true;
+            }
+            KeyCode::Escape if !self.query.is_empty() => {
+                self.query.clear();
+                self.scroll[0] = 0;
+                return true;
+            }
+            KeyCode::Space => ' ',
+            KeyCode::Minus => '-',
+            KeyCode::Period => '.',
+            other => match crate::bindings::name(other) {
+                Some(name) if name.len() == 1 => {
+                    name.chars().next().unwrap_or(' ').to_ascii_lowercase()
+                }
+                _ => return false,
+            },
+        };
+        if self.query.chars().count() < 32 {
+            self.query.push(typed);
+            self.scroll[0] = 0;
+        }
+        true
     }
 
     fn pack(&self, name: &str) -> Option<&Pack> {
@@ -193,6 +231,13 @@ impl Screen {
         );
         let hover = self.hit(canvas.layout, mouse);
         let available = self.available();
+        // Pack Organizer: the search, over the available list.
+        let search = if self.query.is_empty() {
+            "§8Type to search packs".to_owned()
+        } else {
+            format!("§7Search: §f{}§7 ({})", self.query, available.len())
+        };
+        canvas.text(&search, lists[0][0] + 2.0, 4.0, 0xFFFF_FFFF, true);
         let titles = [
             "resourcePack.available.title",
             "resourcePack.selected.title",
@@ -367,6 +412,22 @@ mod tests {
             format: 1,
             icon: None,
         }
+    }
+
+    #[test]
+    fn typing_filters_the_available_packs() {
+        let mut screen = Screen::open(vec![pack("Bob 16x"), pack("Faithful"), pack("bobby")], &[]);
+        for key in [
+            winit::keyboard::KeyCode::KeyB,
+            winit::keyboard::KeyCode::KeyO,
+            winit::keyboard::KeyCode::KeyB,
+        ] {
+            assert!(screen.key(key));
+        }
+        assert_eq!(screen.available().len(), 2);
+        assert!(screen.key(winit::keyboard::KeyCode::Escape));
+        assert_eq!(screen.available().len(), 3);
+        assert!(!screen.key(winit::keyboard::KeyCode::Escape));
     }
 
     #[test]

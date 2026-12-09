@@ -52,6 +52,12 @@ pub struct Renderer {
     pub entities_drawn: usize,
     /// F3+B.
     pub hitboxes: bool,
+    /// Chunk Borders (F3+G).
+    pub chunk_borders: bool,
+    /// Waypoints and markers to draw this frame.
+    pub beacons: Vec<crate::waypoints::Beacon>,
+    /// Levelhead, Tier Tagger and Team View lines, and the Nametags look.
+    pub tags: crate::models::Tags,
     /// F2: read this frame back into `shot`.
     pub screenshot: bool,
     pub shot: Option<Result<crate::screenshot::Pixels, String>>,
@@ -81,6 +87,9 @@ pub struct Renderer {
     mipmaps: u8,
     world_config: wgpu::SurfaceConfiguration,
     upscale: crate::upscale::Upscale,
+    motion_blur: crate::motion_blur::MotionBlur,
+    /// Motion Blur's strength, 0 off (`motion_blur::STRENGTHS`).
+    pub motion_blur_level: u8,
     /// Full-resolution depth for the inventory's player model when the world's
     /// depth is scaled.
     interface_depth: Option<wgpu::Texture>,
@@ -182,6 +191,7 @@ impl Renderer {
         );
         let glass = crate::glass::GlassPass::new(&device, config.format);
         let upscale = crate::upscale::Upscale::new(&device, config.format);
+        let motion_blur = crate::motion_blur::MotionBlur::new(&device, config.format);
         let mut renderer = Self {
             window,
             instance,
@@ -215,6 +225,9 @@ impl Renderer {
             own_body: None,
             entities_drawn: 0,
             hitboxes: false,
+            chunk_borders: false,
+            beacons: Vec::new(),
+            tags: crate::models::Tags::default(),
             screenshot: false,
             shot: None,
             bench: false,
@@ -231,6 +244,8 @@ impl Renderer {
             mipmaps: 4,
             world_config,
             upscale,
+            motion_blur,
+            motion_blur_level: 0,
             interface_depth: None,
         };
         renderer.resize(size);
@@ -530,6 +545,7 @@ impl Renderer {
             .retain(|uuid, _| self.skin_loader.is_active(*uuid));
         self.skin_images
             .retain(|uuid, _| self.skins.contains_key(uuid));
+        crate::skin3d::retain(|uuid| self.skin_images.contains_key(&uuid));
         for (_, entity) in entities {
             if let Some(profile) = &entity.profile {
                 self.skin_loader.request(entity.uuid, profile);
@@ -578,6 +594,13 @@ impl Renderer {
                             "SKIN_LOADED cape={} slim={}",
                             loaded.cape.is_some(),
                             loaded.slim
+                        );
+                        crate::skin3d::store(
+                            loaded.uuid,
+                            loaded.skin.width,
+                            loaded.skin.height,
+                            &loaded.skin.rgba,
+                            loaded.slim,
                         );
                         self.skin_images.insert(loaded.uuid, loaded);
                         crate::head_items::bindings_changed();
@@ -651,6 +674,12 @@ impl Renderer {
             }
             if let Some((_, below)) = board.slot(2) {
                 crate::models::label_pages(&below.display, &mut pages);
+            }
+            for line in self.tags.above.values() {
+                crate::models::label_pages(line, &mut pages);
+            }
+            for beacon in &self.beacons {
+                crate::models::label_pages(&beacon.label, &mut pages);
             }
         }
         let resident: Vec<(u8, u32)> = match &self.registry {
@@ -767,7 +796,11 @@ impl Renderer {
                 self.hide_name.then_some(crate::nick::ALIAS),
                 self.tnt_fuse,
                 &in_view,
+                &self.tags,
             );
+            for beacon in &self.beacons {
+                crate::models::beacon(&mut through, beacon, scene.origin(), self.pose, &font);
+            }
             if let Some(line) = &self.lyric {
                 crate::models::sky_lyric(&mut tested, line, self.pose, scene.origin(), &font);
             }
@@ -811,6 +844,9 @@ impl Renderer {
                     pixel,
                 );
             }
+        }
+        if self.chunk_borders {
+            crate::outline::chunk_borders(&mut tested, self.pose.position, origin, eye, pixel);
         }
         if let Some((min, max, style)) = outline {
             crate::outline::outline(&mut tested, local(min), local(max), eye, pixel, style);
@@ -1108,6 +1144,8 @@ impl Renderer {
                     // and the camera carry over to the rebuilt scene.
                     self.sync_world();
                     self.upscale = crate::upscale::Upscale::new(&self.device, self.config.format);
+                    self.motion_blur =
+                        crate::motion_blur::MotionBlur::new(&self.device, self.config.format);
                     let mut scene = Scene::from_registry(
                         &self.device,
                         &self.queue,
@@ -1178,8 +1216,11 @@ impl Renderer {
         }
         // Below 100% the world (and its labels and the hand) draws into the
         // scaled target, which is then stretched over the drawable.
-        let scaled = (self.world_config.width, self.world_config.height)
-            != (self.config.width, self.config.height);
+        // Motion Blur samples the world, so it always takes the target.
+        let blur = self.motion_blur_level > 0 && self.scene.is_some();
+        let scaled = blur
+            || (self.world_config.width, self.world_config.height)
+                != (self.config.width, self.config.height);
         let world_texture = self
             .upscale
             .target(
@@ -1306,6 +1347,17 @@ impl Renderer {
                 ..Default::default()
             });
             scene.draw_hand(&mut pass);
+        }
+        if blur {
+            self.motion_blur.apply(
+                &self.device,
+                &mut encoder,
+                world_texture,
+                (self.world_config.width, self.world_config.height),
+                self.motion_blur_level,
+            );
+        } else {
+            self.motion_blur.reset();
         }
         // The interface and glass draw on the drawable itself, at full size.
         let (view, plain) = if scaled {

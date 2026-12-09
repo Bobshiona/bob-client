@@ -20,6 +20,8 @@ pub struct View {
     pub lagometer: bool,
     /// `RenderManager.debugBoundingBox` (F3+B).
     pub hitboxes: bool,
+    /// Chunk Borders' F3+G (the mod's switch decides whether they draw).
+    pub chunk_borders: bool,
 }
 
 /// F3 combinations the window carries out.
@@ -69,6 +71,10 @@ impl View {
         match key {
             KeyCode::KeyB => {
                 self.hitboxes = !self.hitboxes;
+                None
+            }
+            KeyCode::KeyG => {
+                self.chunk_borders = !self.chunk_borders;
                 None
             }
             KeyCode::KeyD => Some(Combo::ClearChat),

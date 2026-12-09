@@ -41,6 +41,17 @@ pub struct Frame<'a> {
     pub sidebar_numbers: bool,
     /// Crosshair mod style (`settings::CROSSHAIRS`).
     pub crosshair: u8,
+    /// `BossStatus`: the nearest boss's name and health, 0 to 1.
+    pub boss: Option<(String, f32)>,
+    /// Interface mods: Boss Bar (0 vanilla, 1 text only, 2 hidden), Title
+    /// Size (100%, 75%, 50%, hidden), Scoreboard (vanilla, clear, hidden),
+    /// and Tab Ping in milliseconds.
+    pub boss_bar: u8,
+    pub title_size: u8,
+    pub scoreboard_look: u8,
+    pub tab_ping_numbers: bool,
+    /// Item Info: the held item's enchantments under its name.
+    pub item_info: bool,
 }
 
 /// Crosshair mod bars around the screen centre pixel, in GUI pixels; empty
@@ -144,11 +155,35 @@ impl Hud {
         }
     }
 
-    fn draw_titles(&self, canvas: &mut Canvas<'_>, tick: f64) {
-        let left = self.title_until - tick;
-        if left <= 0.0 {
+    /// `GuiIngame.renderBossHealth`: the bar at y 12 from `icons.png`
+    /// (74 the empty track, 79 the fill, `health * 183` wide) and the name
+    /// ten pixels above it.
+    fn boss_bar(canvas: &mut Canvas<'_>, frame: &Frame<'_>) {
+        let Some((name, health)) = &frame.boss else {
+            return;
+        };
+        if frame.boss_bar == 2 {
             return;
         }
+        let w = canvas.layout.width;
+        let left = (w / 2.0).floor() - 91.0;
+        if frame.boss_bar == 0 {
+            canvas.sprite(ICONS, left, 12.0, 0.0, 74.0, 182.0, 5.0, [1.0; 4]);
+            let filled = (health.clamp(0.0, 1.0) * 183.0).floor().min(182.0);
+            if filled > 0.0 {
+                canvas.sprite(ICONS, left, 12.0, 0.0, 79.0, filled, 5.0, [1.0; 4]);
+            }
+        }
+        let x = (w / 2.0).floor() - (canvas.res.width(name) / 2) as f32;
+        canvas.text(name, x, 2.0, 0xFFFF_FFFF, true);
+    }
+
+    fn draw_titles(&self, canvas: &mut Canvas<'_>, tick: f64, size: u8) {
+        let left = self.title_until - tick;
+        if left <= 0.0 || size >= 3 {
+            return;
+        }
+        let shrink = [1.0, 0.75, 0.5][usize::from(size)];
         let (a, b, c) = self.times();
         let (a, b, c) = (f64::from(a), f64::from(b), f64::from(c));
         let mut alpha = 255.0;
@@ -167,12 +202,14 @@ impl Hud {
             (canvas.layout.height / 2.0).floor(),
         );
         let color = 0x00FF_FFFF | alpha << 24;
-        canvas.scale = 4.0;
-        let x = cx / 4.0 - (canvas.res.width(&self.title) / 2) as f32;
-        canvas.text(&self.title, x, cy / 4.0 - 10.0, color, true);
-        canvas.scale = 2.0;
-        let x = cx / 2.0 - (canvas.res.width(&self.subtitle) / 2) as f32;
-        canvas.text(&self.subtitle, x, cy / 2.0 + 5.0, color, true);
+        let big = 4.0 * shrink;
+        canvas.scale = big;
+        let x = cx / big - (canvas.res.width(&self.title) / 2) as f32;
+        canvas.text(&self.title, x, cy / big - 10.0, color, true);
+        let small = 2.0 * shrink;
+        canvas.scale = small;
+        let x = cx / small - (canvas.res.width(&self.subtitle) / 2) as f32;
+        canvas.text(&self.subtitle, x, cy / small + 5.0, color, true);
         canvas.scale = 1.0;
     }
 
@@ -203,9 +240,15 @@ impl Hud {
         let left = w - width as f32 - 3.0;
         let right = w - 3.0 + 2.0;
         let count = lines.len();
+        // Scoreboard mod: Clear keeps the text and drops the bands.
+        let band = |canvas: &mut Canvas<'_>, r: [f32; 4], colour: u32| {
+            if frame.scoreboard_look != 1 {
+                canvas.rect(r[0], r[1], r[2], r[3], colour);
+            }
+        };
         for (index, (name, points)) in lines.iter().enumerate() {
             let y = bottom - (index + 1) as f32 * 9.0;
-            canvas.rect(left - 2.0, y, right, y + 9.0, 0x5000_0000);
+            band(canvas, [left - 2.0, y, right, y + 9.0], 0x5000_0000);
             canvas.text(name, left, y, 0xFFFF_FFFF, false);
             if numbers {
                 let value = format!("§c{points}");
@@ -213,8 +256,8 @@ impl Hud {
                 canvas.text(&value, value_x, y, 0xFFFF_FFFF, false);
             }
             if index + 1 == count {
-                canvas.rect(left - 2.0, y - 10.0, right, y - 1.0, 0x6000_0000);
-                canvas.rect(left - 2.0, y - 1.0, right, y, 0x5000_0000);
+                band(canvas, [left - 2.0, y - 10.0, right, y - 1.0], 0x6000_0000);
+                band(canvas, [left - 2.0, y - 1.0, right, y], 0x5000_0000);
                 let title_x = left + (width / 2) as f32 - (res.width(&title) / 2) as f32;
                 canvas.text(&title, title_x, y - 9.0, 0xFFFF_FFFF, false);
             }
@@ -294,9 +337,12 @@ impl Hud {
             self.stats(canvas, frame, tick);
             Self::experience(canvas, frame);
         }
+        Self::boss_bar(canvas, frame);
         self.draw_action_bar(canvas, frame.tick);
-        self.draw_titles(canvas, frame.tick);
-        Self::draw_sidebar(canvas, frame);
+        self.draw_titles(canvas, frame.tick, frame.title_size);
+        if frame.scoreboard_look != 2 {
+            Self::draw_sidebar(canvas, frame);
+        }
         if let Some(died_at) = self.died_at {
             Self::death_screen(canvas, frame, frame.tick - died_at);
         }
@@ -381,6 +427,17 @@ impl Hud {
             let y = h - 59.0 + if survival { 0.0 } else { 14.0 };
             let name = name.clone();
             canvas.text(&name, x, y, 0x00FF_FFFF | (alpha as u32) << 24, true);
+        }
+        // Item Info: the enchantments, kept while the item is held.
+        if frame.item_info {
+            let info = crate::tooltip::short_enchantments(item);
+            if !info.is_empty() {
+                let (w, h) = (canvas.layout.width, canvas.layout.height);
+                let x = ((w as i32 - canvas.res.width(&info)) / 2) as f32;
+                let y = h - 59.0 + if survival { 0.0 } else { 14.0 }
+                    - if alpha > 0 { 10.0 } else { 0.0 };
+                canvas.text(&info, x, y, 0xFFAA_AAFF, true);
+            }
         }
     }
 
@@ -754,7 +811,9 @@ pub fn item_slot(
             .filter(|_| crate::models::has_glint(item))
         {
             let mask = if item.id == 373 { over } else { under };
-            canvas.item_glint(mask, glint, x, y, crate::models::millis());
+            for _ in 0..crate::models::glint_passes(item) {
+                canvas.item_glint(mask, glint, x, y, crate::models::millis());
+            }
         }
         true
     });
@@ -769,7 +828,9 @@ pub fn item_slot(
                     .sprite("enchanted_item_glint")
                     .filter(|_| crate::models::has_glint(item))
                 {
-                    canvas.item_glint(layer, glint, x, y, crate::models::millis());
+                    for _ in 0..crate::models::glint_passes(item) {
+                        canvas.item_glint(layer, glint, x, y, crate::models::millis());
+                    }
                 }
             }
             // A missing pack sprite gets a quiet mark rather than its raw id.
@@ -935,7 +996,8 @@ pub fn inventory(
                 .and_then(Option::as_ref)
             {
                 let lines = crate::tooltip::lines(item, res, advanced_tooltips);
-                canvas.tooltip(&lines, mouse);
+                let shift = crate::tooltip::scrolled(hovered);
+                canvas.tooltip(&lines, (mouse.0, mouse.1 + shift));
             }
         }
     }
@@ -1028,8 +1090,14 @@ fn tab_list(canvas: &mut Canvas<'_>, frame: &Frame<'_>) {
         None => 0,
     };
     let head = if frame.heads { 9 } else { 0 };
-    let column =
-        (columns as i32 * (head + name_width + score_space + 13)).min(w - 50) / columns as i32;
+    // Tab Ping in milliseconds needs room for "999ms" where the bars were.
+    let ping_space = if frame.tab_ping_numbers {
+        res.width("9999ms") + 3
+    } else {
+        13
+    };
+    let column = (columns as i32 * (head + name_width + score_space + ping_space)).min(w - 50)
+        / columns as i32;
     let left = w / 2 - (column * columns as i32 + (columns as i32 - 1) * 5) / 2;
     let mut y = 10;
     let mut span = column * columns as i32 + (columns as i32 - 1) * 5;
@@ -1126,6 +1194,19 @@ fn tab_list(canvas: &mut Canvas<'_>, frame: &Frame<'_>) {
             600..1000 => 3.0,
             _ => 4.0,
         };
+        if frame.tab_ping_numbers {
+            let colour = match entry.ping {
+                ping if ping < 0 => "§7",
+                0..100 => "§a",
+                100..200 => "§e",
+                200..400 => "§6",
+                _ => "§c",
+            };
+            let value = format!("{colour}{}ms", entry.ping.max(0));
+            let value_x = x - head + column - 1 - res.width(&value);
+            canvas.text(&value, value_x as f32, top as f32, 0xFFFF_FFFF, true);
+            continue;
+        }
         let ping_x = x - head + column - 11;
         canvas.sprite(
             ICONS,

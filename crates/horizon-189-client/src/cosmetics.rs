@@ -880,114 +880,17 @@ fn emit_model(
     }
 }
 
-/// How far the mouse must travel from the wheel's centre to pick.
-const WHEEL_DEAD_ZONE: f64 = 24.0;
-
 /// The emote the wheel points at, from the mouse travel since it opened.
 pub fn wheel_pick(aim: [f64; 2]) -> Option<&'static str> {
     let emotes: Vec<&Model> = in_slot(Slot::Emote).collect();
-    if emotes.is_empty() || aim[0].hypot(aim[1]) < WHEEL_DEAD_ZONE {
-        return None;
-    }
-    // Clockwise from the top.
-    let turn = aim[0].atan2(-aim[1]).rem_euclid(std::f64::consts::TAU);
-    let n = emotes.len();
-    let i = (turn / std::f64::consts::TAU * n as f64).round() as usize % n;
-    Some(emotes[i].id.as_str())
+    crate::radial::pick(aim, emotes.len()).map(|i| emotes[i].id.as_str())
 }
 
-/// The emote wheel over the game, in the menus' liquid glass: every emote
-/// a frosted pill round an ellipse, the one the mouse points at filled in
-/// cream, and a glass hub naming it in the poster face.
+/// The emote wheel over the game, in the menus' liquid glass.
 pub fn draw_wheel(canvas: &mut crate::ui::Canvas<'_>, aim: [f64; 2]) {
-    use crate::glass::Panel;
-    use crate::sysfont::Weight;
-    const CREAM: u32 = 0xF4E9D6;
-    let argb = |alpha: f32, rgb: u32| ((alpha.clamp(0.0, 1.0) * 255.0) as u32) << 24 | rgb;
-    let (w, h) = (canvas.layout.width, canvas.layout.height);
-    let (cx, cy) = (w / 2.0, h / 2.0);
-    let radius = (w.min(h) * 0.34).clamp(64.0, 132.0);
-    let stretch = 1.5;
-    canvas.overlay();
-    canvas.rect(0.0, 0.0, w, h, 0x4000_0000);
-    let picked = wheel_pick(aim);
     let emotes: Vec<&Model> = in_slot(Slot::Emote).collect();
-    let n = emotes.len().max(1) as f32;
-
-    // The hub.
-    let hub = radius * 0.42;
-    let mut panel = Panel::new(cx - hub, cy - hub, cx + hub, cy + hub);
-    panel.radius = hub;
-    panel.shadow = 0.4;
-    panel.tint = [0.05, 0.06, 0.08, 0.5];
-    canvas.glass(panel);
-    let name = picked.and_then(by_id).map_or("Emotes", |m| m.name.as_str());
-    let size = 15.0;
-    let tw = canvas.system_width(name, size, Weight::Display);
-    canvas.system_text(
-        name,
-        cx - tw / 2.0,
-        cy - size * 0.8,
-        size,
-        Weight::Display,
-        argb(1.0, CREAM),
-    );
-    let hint = if picked.is_some() {
-        "Release to play"
-    } else {
-        "Flick toward one"
-    };
-    let hw = canvas.system_width(hint, 8.0, Weight::Regular);
-    canvas.system_text(
-        hint,
-        cx - hw / 2.0,
-        cy + 5.0,
-        8.0,
-        Weight::Regular,
-        argb(0.6, CREAM),
-    );
-
-    // The pills.
-    for (i, model) in emotes.iter().enumerate() {
-        let turn = i as f32 / n * std::f32::consts::TAU;
-        let (x, y) = (cx + turn.sin() * radius * stretch, cy - turn.cos() * radius);
-        let lit = picked == Some(model.id.as_str());
-        let label = 9.0;
-        let half = canvas.system_width(&model.name, label, Weight::Body) / 2.0 + 7.0;
-        let tall = if lit { 9.5 } else { 8.0 };
-        let mut pill = Panel::new(x - half, y - tall, x + half, y + tall);
-        pill.radius = tall;
-        pill.shadow = if lit { 0.45 } else { 0.25 };
-        pill.highlight = if lit { 0.9 } else { 0.55 };
-        pill.tint = if lit {
-            [0.96, 0.91, 0.84, 0.9]
-        } else {
-            [0.06, 0.07, 0.1, 0.45]
-        };
-        canvas.glass(pill);
-        let colour = if lit {
-            argb(1.0, 0x14131A)
-        } else {
-            argb(0.92, CREAM)
-        };
-        canvas.system_text(
-            &model.name,
-            x - half + 7.0,
-            y - label / 2.0,
-            label,
-            Weight::Body,
-            colour,
-        );
-    }
-
-    // Where the mouse points: a cream bead on the hub's rim.
-    let length = aim[0].hypot(aim[1]);
-    if length > 1.0 {
-        let (ux, uy) = ((aim[0] / length) as f32, (aim[1] / length) as f32);
-        let reach = hub + 4.0;
-        let (bx, by) = (cx + ux * reach, cy + uy * reach);
-        canvas.rect(bx - 1.5, by - 1.5, bx + 1.5, by + 1.5, argb(0.95, CREAM));
-    }
+    let names: Vec<&str> = emotes.iter().map(|m| m.name.as_str()).collect();
+    crate::radial::draw(canvas, aim, &names, "Emotes", "Release to play");
 }
 
 #[cfg(test)]

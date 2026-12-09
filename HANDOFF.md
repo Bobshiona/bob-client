@@ -6030,3 +6030,58 @@ Base 66d7913fd5 (182). From the owner: the cosmetics server, for free.
   saved sign-in is not used for testing).
 - Test: choices round-trip through the service form by id; unknown ids and
   frames wear nothing.
+
+## 184 — Thirty mods from Lunar, Badlion, Dawn and OneClient; switch-from import
+
+Base 3c61c78b07 (183). From the owner: the gap list (items 1-10, 12-20, 22),
+the newer picks (Markers, request popups, Held Item Scale, Team View, Kill
+Sounds and Tier Tagger) and an importer for other clients' settings. On the
+owner's call Toggle Sneak, Freelook, AutoText and Motion Blur came off the
+never-build list (`docs/sprint-queue.md`); all four start off.
+
+- `src/mods.rs`: one table (`OPTIONS`, 28 rows) saved under `"mods"`, like
+  the cosmetics. Rows sit beside the mod they extend (Toggle Sneak on Sprint,
+  Freelook on Zoom, Chunk Borders on Block Outline, Kill Sound on Hit Color,
+  Chat Heads on Compact Chat, Shiny Pots on Glint Color) or on three new
+  group posters: Hypixel, Interface, World Visuals. New HUD cards: Cooldowns,
+  Stopwatch (H) and Playtime. 54 posters (29 HUD, 25 Gameplay).
+- Input: Toggle Sneak latches like Toggle Sprint. Freelook (hold V; Off / Off
+  on Hypixel / Everywhere) turns a camera of its own in third person and
+  puts the view back on release. F3+G Chunk Borders (yellow chunk, red
+  neighbours, a grid every two blocks). AutoText: four hotkeys (F6, F7, F9,
+  F10), set with `/bobtext N message`. Quickplay (M) is a glass wheel of ten
+  Hypixel games sending `/play`. Waypoints (N, Shift+N removes the nearest;
+  never on Hypixel) and Markers (Z) draw beams and labels through walls.
+- Chat: AutoGG on Hypixel's game-end lines (once per 10 s), Request Popups
+  (party, friend, guild, duel; Y accepts, Shift+Y declines), Kill Sound on
+  "... by <you>" lines, Chat Heads, Command-F search, Command-click copies a
+  message, screenshot buttons (Copy, Open, Folder, Delete via `/bobshot`).
+- Interface: the boss bar now draws (vanilla had none here: nearest wither
+  or dragon within 64 blocks), Title Size, Scoreboard Clear/Hidden, Tab ping
+  in ms, Nametags Clear/Shadow, Scrollable Tooltips, Item Info (enchants over
+  the hotbar), Pack Organizer search (type in the packs screen).
+- World: Motion Blur (history blend on the world target; forces the target
+  at 100%), Held Item Size, Item Physics, 2D Items, 3D Skins (voxels from
+  the skin's second layer within 12 blocks), Clear Glass (frame or
+  invisible, reloads resources), Shiny Pots (potion glint drawn twice).
+- Service (`services/cosmetics`, redeployed): POST cosmetics now returns a
+  12 h HMAC ticket (secret `TICKET_SECRET`); `/v1/markers` (15 s pings, asked
+  every 3 s for scoreboard teammates only), `/v1/stats` (Hypixel level and
+  Bed Wars stars, cached 6 h; empty until a `HYPIXEL_KEY` secret is set),
+  `/v1/tiers` (best tier from mcpvp.com's public list, refreshed by a cron
+  every 6 h; first run filled it). Checked live: empty answers, forged
+  marker 403, junk 400, a real tier lookup.
+- `src/importer.rs` and `/bobimport`: Lunar profiles (`mods.json`: switches
+  it wrote down, HUD positions approximated on a 480x300 GUI, scales),
+  OneClient (each mod's config, `options.txt`), Dawn (`options.txt` only;
+  its modules aren't stored locally). Badlion isn't read. Dry run on this
+  Mac: Lunar Arena PvP 15 changes, OneClient 12, Dawn none.
+- Captures: chunk borders, waypoint and marker beams, popup, Stopwatch and
+  Playtime cards, Quickplay wheel, Levelhead line with Team View diamond and
+  shadowed nametag, the Hypixel and Interface sheets, Clear Glass frames,
+  Item Physics drops, Item Info, Held Item Size 70%.
+- Pending art (Gemini): posters for the three groups and the three HUD
+  cards borrow neighbours' art (Scoreboard, HUD Theme, Particles, Potions,
+  Clock, Day); `art.rs`'s bespoke-art test lists the three HUD kinds.
+- Not exercised live: markers between two Bob accounts, Levelhead (needs
+  the key), Tier Tagger in a real lobby.

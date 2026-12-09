@@ -157,6 +157,103 @@ pub fn hitbox(
     );
 }
 
+/// Chunk Borders: the chunk around the player in yellow, with lines every
+/// two blocks on its walls, and the eight neighbours' corners in red, from
+/// bedrock to the build limit.
+pub fn chunk_borders(
+    out: &mut Vec<Vertex>,
+    feet: [f64; 3],
+    origin: [i64; 3],
+    eye: Vec3,
+    pixel: f32,
+) {
+    let cx = (feet[0].floor() as i64).div_euclid(16) * 16;
+    let cz = (feet[2].floor() as i64).div_euclid(16) * 16;
+    let local = |x: i64, y: f32, z: i64| {
+        Vec3::new(
+            (x - origin[0]) as f32,
+            y - origin[1] as f32,
+            (z - origin[2]) as f32,
+        )
+    };
+    let line = |color: [f32; 3], width: f32| Style {
+        color,
+        alpha: 1.0,
+        width,
+    };
+    let red = line([1.0, 0.25, 0.25], 1.5);
+    let yellow = line([1.0, 0.9, 0.2], 2.0);
+    let faint = line([0.35, 0.7, 1.0], 1.0);
+    for dx in [-16, 0, 16, 32] {
+        for dz in [-16, 0, 16, 32] {
+            let style = if (0..=16).contains(&dx) && (0..=16).contains(&dz) {
+                yellow
+            } else {
+                red
+            };
+            segment(
+                out,
+                local(cx + dx, 0.0, cz + dz),
+                local(cx + dx, 256.0, cz + dz),
+                eye,
+                pixel,
+                style,
+            );
+        }
+    }
+    // The near walls' grid, within 32 blocks of height of the player.
+    let y0 = ((feet[1] as f32 - 32.0) / 2.0).floor().max(0.0) * 2.0;
+    let y1 = (feet[1] as f32 + 32.0).min(256.0);
+    let mut y = y0;
+    while y <= y1 {
+        let style = if (y as i32) % 8 == 0 { yellow } else { faint };
+        segment(
+            out,
+            local(cx, y, cz),
+            local(cx + 16, y, cz),
+            eye,
+            pixel,
+            style,
+        );
+        segment(
+            out,
+            local(cx + 16, y, cz),
+            local(cx + 16, y, cz + 16),
+            eye,
+            pixel,
+            style,
+        );
+        segment(
+            out,
+            local(cx + 16, y, cz + 16),
+            local(cx, y, cz + 16),
+            eye,
+            pixel,
+            style,
+        );
+        segment(
+            out,
+            local(cx, y, cz + 16),
+            local(cx, y, cz),
+            eye,
+            pixel,
+            style,
+        );
+        y += 2.0;
+    }
+    for step in (2..16).step_by(2) {
+        for (a, b) in [
+            ((cx + step, cz), (cx + step, cz + 16)),
+            ((cx, cz + step), (cx + 16, cz + step)),
+        ] {
+            // Only the vertical posts on the walls, not across the floor.
+            for (x, z) in [a, b] {
+                segment(out, local(x, y0, z), local(x, y1, z), eye, pixel, faint);
+            }
+        }
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

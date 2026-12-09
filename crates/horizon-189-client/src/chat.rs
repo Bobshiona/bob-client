@@ -17,6 +17,20 @@ struct Line {
     tags: Vec<u16>,
     events: Arc<Vec<Events>>,
     added: f64,
+    /// Chat Heads: the sender, on a message's first line.
+    sender: Option<String>,
+    /// The whole message without codes, for Chat Search and copying.
+    plain: Arc<str>,
+}
+
+/// Who sent a player message: the name before the first ": ", ranks and
+/// "From" left off ("[MVP+] Bob: hi", "From [VIP] Bob: hi").
+pub fn sender(plain: &str) -> Option<String> {
+    let (before, _) = plain.split_once(": ")?;
+    let word = before.trim().rsplit(' ').next()?;
+    let ok = (3..=16).contains(&word.len())
+        && word.chars().all(|c| c.is_ascii_alphanumeric() || c == '_');
+    ok.then(|| word.to_owned())
 }
 
 /// What the window should do after a chat key or click.
@@ -61,6 +75,10 @@ pub struct Chat {
     repeat: Option<(String, u32, usize)>,
     /// Nick Hider: your username, shown as `nick::ALIAS` in what arrives.
     pub hidden_name: Option<String>,
+    /// Chat Heads: each sender's skin layer, set every frame while on.
+    pub heads: Option<std::collections::HashMap<String, u32>>,
+    /// Chat Search (Command-F while open): the input filters the lines.
+    pub search: bool,
 }
 
 /// Prefix `text` (and its tags) with `prefix`, which has no events.
@@ -134,6 +152,8 @@ impl Chat {
             without_codes(&text, &tags)
         };
         let before = self.lines.len();
+        let plain: Arc<str> = strip(&message.text).into();
+        let mut first = sender(&plain);
         for (text, tags) in res.wrap(&text, &tags, width) {
             if self.open && self.scroll > 0 {
                 self.scrolled = true;
@@ -144,6 +164,8 @@ impl Chat {
                 tags,
                 events: events.clone(),
                 added: tick,
+                sender: first.take(),
+                plain: plain.clone(),
             });
         }
         let added = self.lines.len() - before;
@@ -179,12 +201,55 @@ impl Chat {
     /// `GuiChat.onGuiClosed`: `resetScroll`.
     pub fn close(&mut self) {
         self.open = false;
+        self.search = false;
         self.text.clear();
         self.cursor = 0;
         self.anchor = 0;
         self.offset = 0;
         self.scroll = 0;
         self.scrolled = false;
+    }
+
+    /// The lines shown, newest first: all, or those matching the search.
+    fn shown(&self) -> Vec<&Line> {
+        let query = self.text().to_lowercase();
+        self.lines
+            .iter()
+            .filter(|line| {
+                !self.search || query.is_empty() || line.plain.to_lowercase().contains(&query)
+            })
+            .collect()
+    }
+
+    /// Chat Search on or off (Command-F while chat is open).
+    pub fn toggle_search(&mut self) {
+        self.search = !self.search;
+        self.scroll = 0;
+    }
+
+    /// The whole message under the mouse, for Command-click copying.
+    pub fn message_at(&self, height: f32, mouse: (f32, f32)) -> Option<String> {
+        let line = self.line_at(height, mouse)?;
+        Some(line.plain.to_string())
+    }
+
+    fn line_at(&self, height: f32, mouse: (f32, f32)) -> Option<&Line> {
+        if !self.open {
+            return None;
+        }
+        let scale = self.options.scale.max(0.01);
+        let x = ((mouse.0 - 3.0) / scale).floor();
+        let y = ((height - mouse.1 - 27.0) / scale).floor();
+        let width = (self.options.box_width() as f32 / scale).floor();
+        if x < 0.0 || y < 0.0 || x > width {
+            return None;
+        }
+        let shown = self.shown();
+        let count = self.line_count().min(shown.len());
+        if y >= (9 * count + count) as f32 {
+            return None;
+        }
+        shown.get(y as usize / 9 + self.scroll).copied()
     }
 
     /// `getLineCount`: the focused or unfocused height in lines.
@@ -345,6 +410,8 @@ impl Chat {
                 self.close();
                 return Request::Closed;
             }
+            // Searching: Enter keeps the filter, nothing is sent.
+            KeyCode::Enter | KeyCode::NumpadEnter if self.search => {}
             KeyCode::Enter | KeyCode::NumpadEnter => {
                 let text = self.text().trim().to_owned();
                 self.close();
@@ -489,12 +556,9 @@ impl Chat {
         if x < 0.0 || y < 0.0 || x > width {
             return None;
         }
-        let shown = self.line_count().min(self.lines.len());
-        if y >= (9 * shown + shown) as f32 {
-            return None;
-        }
-        let line = self.lines.get(y as usize / 9 + self.scroll)?;
-        let mut width = 0;
+        let _ = width;
+        let line = self.line_at(height, mouse)?;
+        let mut width = if self.heads.is_some() { 9 } else { 0 };
         let mut chars = line.text.chars().zip(line.tags.iter().copied());
         while let Some((c, tag)) = chars.next() {
             if c == '§' {
@@ -558,13 +622,8 @@ impl Chat {
         canvas.scale = scale;
         let visible = self.line_count();
         let mut drawn = 0;
-        for (index, line) in self
-            .lines
-            .iter()
-            .skip(self.scroll)
-            .take(visible)
-            .enumerate()
-        {
+        let lines = self.shown();
+        for (index, line) in lines.iter().skip(self.scroll).take(visible).enumerate() {
             let age = tick - line.added;
             if age >= 200.0 && !self.open {
                 continue;
@@ -580,9 +639,26 @@ impl Chat {
             if alpha > 3 {
                 let y = bottom - index as f32 * 9.0;
                 canvas.rect(left, y - 9.0, left + width + 4.0, y, (alpha / 2) << 24);
-                canvas.text(&line.text, left, y - 8.0, 0x00FF_FFFF | alpha << 24, true);
+                // Chat Heads: every line moves over; a message's first line
+                // shows its sender's face.
+                let indent = if let Some(heads) = &self.heads {
+                    if let Some(layer) = line.sender.as_ref().and_then(|n| heads.get(n)) {
+                        canvas.skin_face(*layer, left, y - 9.0);
+                    }
+                    9.0
+                } else {
+                    0.0
+                };
+                canvas.text(
+                    &line.text,
+                    left + indent,
+                    y - 8.0,
+                    0x00FF_FFFF | alpha << 24,
+                    true,
+                );
             }
         }
+        drop(lines);
         canvas.scale = 1.0;
         if self.open {
             let total = self.lines.len();
@@ -626,6 +702,13 @@ impl Chat {
     /// `GuiChat.drawScreen` and `GuiTextField.drawTextBox` without a border.
     fn draw_input(&mut self, canvas: &mut Canvas<'_>, tick: f64, w: f32, h: f32) {
         canvas.rect(2.0, h - 14.0, w - 2.0, h - 2.0, 0x8000_0000);
+        if self.search {
+            // Searching: a blue edge and the word on the right.
+            canvas.rect(2.0, h - 14.0, w - 2.0, h - 13.0, 0xFF55_88FF);
+            let label = "§9Search";
+            let lw = canvas.res.width(label) as f32;
+            canvas.text(label, w - 4.0 - lw, h - 12.0, 0xFFFF_FFFF, true);
+        }
         let field = (w - 4.0) as i32;
         if self.cursor < self.offset {
             self.offset = self.cursor;
