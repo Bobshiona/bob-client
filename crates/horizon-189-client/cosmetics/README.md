@@ -7,7 +7,10 @@ Hats, back items, capes, pets and emotes worn by the local player. Each is a
 `build_cosmetics.py OUT_DIR` writes every model and texture in this folder
 from one Python description, laying out each box's UV and painting its pixel
 art, so geometry and texture never drift apart. Edit it and rerun, or edit
-the JSON and PNG files directly.
+the JSON and PNG files directly. Most textures were then repainted from
+artwork with `import_nanobanana.py SOURCE_DIR`, which maps each picture onto
+its model's box-UV faces; rerunning the builder alone brings back the
+builder's own painting.
 
 ## Coordinates
 

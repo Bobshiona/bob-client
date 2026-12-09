@@ -1,0 +1,117 @@
+{
+ "id": "cape_ocean",
+ "name": "Tide Cape",
+ "slot": "cape",
+ "parts": [
+  {
+   "name": "cape",
+   "pivot": [
+    0,
+    0,
+    2
+   ],
+   "rotation": [
+    0,
+    0,
+    0
+   ],
+   "cubes": [
+    {
+     "uv": [
+      0,
+      0
+     ],
+     "origin": [
+      -10,
+      0,
+      0
+     ],
+     "size": [
+      20,
+      32,
+      1
+     ]
+    }
+   ],
+   "attach": "body",
+   "scale": 0.5
+  }
+ ],
+ "clips": {
+  "idle": {
+   "length": 4.0,
+   "loop": true,
+   "tracks": {
+    "cape": {
+     "rotation": [
+      [
+       0,
+       [
+        -6.0,
+        0.0,
+        0.0
+       ]
+      ],
+      [
+       2,
+       [
+        -9.0,
+        0.0,
+        1.0
+       ]
+      ],
+      [
+       4,
+       [
+        -6.0,
+        0.0,
+        0.0
+       ]
+      ]
+     ]
+    }
+   }
+  },
+  "move": {
+   "length": 1.0,
+   "loop": true,
+   "tracks": {
+    "cape": {
+     "rotation": [
+      [
+       0,
+       [
+        -32.0,
+        0.0,
+        -2.0
+       ]
+      ],
+      [
+       0.5,
+       [
+        -42.0,
+        0.0,
+        2.0
+       ]
+      ],
+      [
+       1,
+       [
+        -32.0,
+        0.0,
+        -2.0
+       ]
+      ]
+     ]
+    }
+   }
+  }
+ },
+ "texture": "cape_ocean.png",
+ "frames": 8,
+ "frame_size": [
+  42,
+  33
+ ],
+ "fps": 8
+}

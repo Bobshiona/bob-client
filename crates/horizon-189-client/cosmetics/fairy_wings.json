@@ -1,0 +1,270 @@
+{
+ "id": "fairy_wings",
+ "name": "Fairy Wings",
+ "slot": "back",
+ "parts": [
+  {
+   "name": "wing_r",
+   "pivot": [
+    -1,
+    2.5,
+    2.5
+   ],
+   "rotation": [
+    0,
+    16,
+    12
+   ],
+   "cubes": [
+    {
+     "uv": [
+      0,
+      0
+     ],
+     "origin": [
+      -10,
+      -8,
+      0
+     ],
+     "size": [
+      10,
+      9,
+      1
+     ]
+    }
+   ],
+   "attach": "body",
+   "glow": true,
+   "scale": 1.35
+  },
+  {
+   "name": "wing_r_low",
+   "pivot": [
+    0,
+    1,
+    0
+   ],
+   "rotation": [
+    0,
+    0,
+    18
+   ],
+   "cubes": [
+    {
+     "uv": [
+      22,
+      0
+     ],
+     "origin": [
+      -6,
+      0,
+      0
+     ],
+     "size": [
+      6,
+      6,
+      1
+     ]
+    }
+   ],
+   "parent": "wing_r",
+   "glow": true
+  },
+  {
+   "name": "wing_l",
+   "pivot": [
+    1,
+    2.5,
+    2.5
+   ],
+   "rotation": [
+    0,
+    -16,
+    -12
+   ],
+   "cubes": [
+    {
+     "uv": [
+      36,
+      0
+     ],
+     "origin": [
+      0,
+      -8,
+      0
+     ],
+     "size": [
+      10,
+      9,
+      1
+     ],
+     "mirror": true
+    }
+   ],
+   "attach": "body",
+   "glow": true,
+   "scale": 1.35
+  },
+  {
+   "name": "wing_l_low",
+   "pivot": [
+    0,
+    1,
+    0
+   ],
+   "rotation": [
+    0,
+    0,
+    -18
+   ],
+   "cubes": [
+    {
+     "uv": [
+      58,
+      0
+     ],
+     "origin": [
+      0,
+      0,
+      0
+     ],
+     "size": [
+      6,
+      6,
+      1
+     ],
+     "mirror": true
+    }
+   ],
+   "parent": "wing_l",
+   "glow": true
+  }
+ ],
+ "clips": {
+  "idle": {
+   "length": 0.8,
+   "loop": true,
+   "tracks": {
+    "wing_r": {
+     "rotation": [
+      [
+       0,
+       [
+        0,
+        0,
+        0
+       ]
+      ],
+      [
+       0.4,
+       [
+        0,
+        12,
+        4
+       ]
+      ],
+      [
+       0.8,
+       [
+        0,
+        0,
+        0
+       ]
+      ]
+     ]
+    },
+    "wing_l": {
+     "rotation": [
+      [
+       0,
+       [
+        0,
+        0,
+        0
+       ]
+      ],
+      [
+       0.4,
+       [
+        0,
+        -12,
+        -4
+       ]
+      ],
+      [
+       0.8,
+       [
+        0,
+        0,
+        0
+       ]
+      ]
+     ]
+    }
+   }
+  },
+  "move": {
+   "length": 0.5,
+   "loop": true,
+   "tracks": {
+    "wing_r": {
+     "rotation": [
+      [
+       0,
+       [
+        0,
+        0,
+        0
+       ]
+      ],
+      [
+       0.25,
+       [
+        0,
+        20,
+        4
+       ]
+      ],
+      [
+       0.5,
+       [
+        0,
+        0,
+        0
+       ]
+      ]
+     ]
+    },
+    "wing_l": {
+     "rotation": [
+      [
+       0,
+       [
+        0,
+        0,
+        0
+       ]
+      ],
+      [
+       0.25,
+       [
+        0,
+        -20,
+        -4
+       ]
+      ],
+      [
+       0.5,
+       [
+        0,
+        0,
+        0
+       ]
+      ]
+     ]
+    }
+   }
+  }
+ },
+ "texture": "fairy_wings.png"
+}

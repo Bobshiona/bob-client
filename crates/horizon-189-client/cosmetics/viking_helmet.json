@@ -1,0 +1,291 @@
+{
+ "id": "viking_helmet",
+ "name": "Viking Helmet",
+ "slot": "hat",
+ "parts": [
+  {
+   "name": "helm",
+   "pivot": [
+    0,
+    -7.5,
+    0
+   ],
+   "rotation": [
+    0,
+    0,
+    0
+   ],
+   "cubes": [
+    {
+     "uv": [
+      0,
+      0
+     ],
+     "origin": [
+      -4.5,
+      -4,
+      -4.5
+     ],
+     "size": [
+      9,
+      4,
+      9
+     ]
+    },
+    {
+     "uv": [
+      36,
+      0
+     ],
+     "origin": [
+      -5,
+      -1,
+      -5
+     ],
+     "size": [
+      10,
+      2,
+      10
+     ]
+    },
+    {
+     "uv": [
+      76,
+      0
+     ],
+     "origin": [
+      -1,
+      -4.5,
+      -4.8
+     ],
+     "size": [
+      2,
+      4,
+      1
+     ]
+    },
+    {
+     "uv": [
+      82,
+      0
+     ],
+     "origin": [
+      -0.5,
+      0.5,
+      -5.2
+     ],
+     "size": [
+      1,
+      2,
+      1
+     ]
+    }
+   ],
+   "attach": "head"
+  },
+  {
+   "name": "vhorn_r",
+   "pivot": [
+    -5,
+    -2.5,
+    0
+   ],
+   "rotation": [
+    0,
+    0,
+    -62
+   ],
+   "cubes": [
+    {
+     "uv": [
+      86,
+      0
+     ],
+     "origin": [
+      -1,
+      -3,
+      -1
+     ],
+     "size": [
+      2,
+      3,
+      2
+     ]
+    }
+   ],
+   "parent": "helm"
+  },
+  {
+   "name": "vhorn_mid_r",
+   "pivot": [
+    0,
+    -3,
+    0
+   ],
+   "rotation": [
+    0,
+    0,
+    28
+   ],
+   "cubes": [
+    {
+     "uv": [
+      94,
+      0
+     ],
+     "origin": [
+      -1,
+      -3,
+      -1
+     ],
+     "size": [
+      2,
+      3,
+      2
+     ]
+    }
+   ],
+   "parent": "vhorn_r",
+   "scale": 0.82
+  },
+  {
+   "name": "vhorn_tip_r",
+   "pivot": [
+    0,
+    -3,
+    0
+   ],
+   "rotation": [
+    0,
+    0,
+    24
+   ],
+   "cubes": [
+    {
+     "uv": [
+      102,
+      0
+     ],
+     "origin": [
+      -0.5,
+      -2.5,
+      -0.5
+     ],
+     "size": [
+      1,
+      3,
+      1
+     ]
+    }
+   ],
+   "parent": "vhorn_mid_r",
+   "scale": 0.72
+  },
+  {
+   "name": "vhorn_l",
+   "pivot": [
+    5,
+    -2.5,
+    0
+   ],
+   "rotation": [
+    0,
+    0,
+    62
+   ],
+   "cubes": [
+    {
+     "uv": [
+      106,
+      0
+     ],
+     "origin": [
+      -1,
+      -3,
+      -1
+     ],
+     "size": [
+      2,
+      3,
+      2
+     ]
+    }
+   ],
+   "parent": "helm"
+  },
+  {
+   "name": "vhorn_mid_l",
+   "pivot": [
+    0,
+    -3,
+    0
+   ],
+   "rotation": [
+    0,
+    0,
+    -28
+   ],
+   "cubes": [
+    {
+     "uv": [
+      114,
+      0
+     ],
+     "origin": [
+      -1,
+      -3,
+      -1
+     ],
+     "size": [
+      2,
+      3,
+      2
+     ]
+    }
+   ],
+   "parent": "vhorn_l",
+   "scale": 0.82
+  },
+  {
+   "name": "vhorn_tip_l",
+   "pivot": [
+    0,
+    -3,
+    0
+   ],
+   "rotation": [
+    0,
+    0,
+    -24
+   ],
+   "cubes": [
+    {
+     "uv": [
+      122,
+      0
+     ],
+     "origin": [
+      -0.5,
+      -2.5,
+      -0.5
+     ],
+     "size": [
+      1,
+      3,
+      1
+     ]
+    }
+   ],
+   "parent": "vhorn_mid_l",
+   "scale": 0.72
+  }
+ ],
+ "clips": {
+  "idle": {
+   "length": 1.0,
+   "loop": true,
+   "tracks": {}
+  }
+ },
+ "texture": "viking_helmet.png"
+}

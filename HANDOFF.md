@@ -5984,3 +5984,22 @@ the local player only for now (third person and the inventory model).
 - Validation: `--smoke-cosmetics`, `--smoke-emote ID@SECONDS`,
   `BOB_SMOKE_WHEEL=X,Y`. Checked in front/back captures of every slot, six
   emotes mid-pose, the wheel, frame and hologram.
+
+## 182 — Gemini's art pass, reviewed
+
+Base a533b6833e (181). The owner had Gemini extend the cosmetics from the
+181 brief; reviewed in captures before shipping.
+
+- Kept: 22 new cosmetics (hats Viking Helmet, Wizard Hat, Flower Crown, Bunny
+  Ears, Chef's Kiss; back Katana Pair, Guitar, Fairy Wings, Rocket Boosters;
+  capes Ocean, Sakura; pets Mini Dragon, Axolotl, Drone), 8 emotes (Vibe, Two
+  Step, Moonwalk, Bounce, Star Spin, Bow, Flex, Salute), repainted textures,
+  the Dab fix, and the Cosmetics poster (`art/posters/cosmetics.png`, same
+  720x1040 deckle mask as the others).
+- Fixed: Fairy and Butterfly Wings swept back far enough to cross over the
+  spine and read as one wing (base 16/18 degrees, flaps 12-22, fairy 1.35x);
+  Flex covered the face (now a pumping raised V).
+- Reverted to 181's textures: Angel Wings (the import made noisy scribbles),
+  Slime and Ghost (the import put a face on every side of the box).
+- `cosmetics/import_nanobanana.py` maps artwork onto box-UV faces; noted in
+  `cosmetics/README.md`.
