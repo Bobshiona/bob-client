@@ -90,6 +90,10 @@ pub struct Options {
     pub smoke_lyrics_palette: Option<u8>,
     /// Validation only: `--smoke-lyrics-extra INDEX=VALUE` (repeatable).
     pub smoke_lyrics_extras: Vec<(usize, u8)>,
+    /// Validation only: `--smoke-cosmetics V,V,...`, the cosmetic cards' values.
+    pub smoke_cosmetics: Vec<u8>,
+    /// Validation only: `--smoke-emote ID@SECONDS`, held at that moment.
+    pub smoke_emote: Option<(String, f32)>,
     pub smoke_armor_hud: bool,
     /// Validation only: the launcher page to open, 0 to 4.
     pub smoke_page: usize,
@@ -367,6 +371,17 @@ impl Options {
                 }
                 "--smoke-lyrics-sky" => {
                     options.smoke_lyrics_sky = Some(value()?.parse::<u8>()?.min(18))
+                }
+                "--smoke-cosmetics" => {
+                    options.smoke_cosmetics = value()?
+                        .split(',')
+                        .map(str::parse::<u8>)
+                        .collect::<Result<_, _>>()?;
+                }
+                "--smoke-emote" => {
+                    let v = value()?;
+                    let (id, at) = v.split_once('@').unwrap_or((v.as_str(), "1"));
+                    options.smoke_emote = Some((id.to_owned(), at.parse()?));
                 }
                 "--smoke-lyrics-palette" => {
                     options.smoke_lyrics_palette = Some(value()?.parse::<u8>()?.min(6))

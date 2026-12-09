@@ -20,6 +20,7 @@ const LOW_FIRE: f32 = 0.15;
 mod connection;
 mod container_input;
 mod controls_screen;
+mod cosmetics;
 mod debug;
 mod entity_cull;
 mod fight_mode;
@@ -174,6 +175,12 @@ struct App {
     fight_mode: Box<fight_mode::State>,
     /// `--smoke-lyrics`: a sample song instead of the Mac's.
     smoke_lyrics: Option<std::time::Instant>,
+    /// `--smoke-emote`: an emote held at one moment, for captures.
+    smoke_emote: Option<(String, f32)>,
+    /// The emote wheel while its key is held: mouse travel since it opened.
+    emote_wheel: Option<[f64; 2]>,
+    /// The perspective to return to when an emote ends.
+    emote_camera: Option<u8>,
     network: Option<network::Network>,
     chat: chat::Chat,
     hud: hud::Hud,
@@ -807,6 +814,35 @@ impl App {
             if binds.is(Bind::Lyrics, key) && !screen && self.settings.lyrics.style != 0 {
                 self.lyrics_hidden = !self.lyrics_hidden;
             }
+            if binds.is(Bind::Emote, key) && !screen && self.captured {
+                self.emote_wheel = Some([0.0; 2]);
+            }
+            // Moving, jumping or sneaking ends an emote.
+            if [
+                Bind::Forward,
+                Bind::Left,
+                Bind::Back,
+                Bind::Right,
+                Bind::Jump,
+                Bind::Sneak,
+            ]
+            .into_iter()
+            .any(|bind| binds.is(bind, key))
+            {
+                cosmetics::play(None);
+            }
+        }
+        if !pressed
+            && binds.is(Bind::Emote, key)
+            && let Some(aim) = self.emote_wheel.take()
+            && let Some(id) = cosmetics::wheel_pick(aim)
+        {
+            cosmetics::play(Some(id));
+            // Swing round to face yourself while you dance.
+            if self.view.perspective == 0 {
+                self.emote_camera = Some(0);
+                self.view.perspective = 2;
+            }
         }
         if !repeat
             && !screen
@@ -1412,6 +1448,9 @@ impl App {
     /// `f = s * 0.6 + 0.2`, factor `f³ * 8`, then `Entity.setAngles`. LWJGL
     /// reports vertical motion upward-positive; AppKit downward-positive.
     fn apply_look(&mut self) {
+        if self.emote_camera.is_some() && cosmetics::playing().is_none() {
+            self.view.perspective = self.emote_camera.take().unwrap_or(0);
+        }
         let (mut dx, mut dy) = std::mem::take(&mut self.mouse);
         // Raw Input replaces AppKit's motion once GameController reports any.
         if let Some(raw) = &self.raw_mouse {
@@ -1421,6 +1460,17 @@ impl App {
             }
         }
         if std::mem::take(&mut self.skip_motion) || !self.captured {
+            return;
+        }
+        // The emote wheel takes the mouse while it is open.
+        if let Some(aim) = &mut self.emote_wheel {
+            aim[0] += dx;
+            aim[1] += dy;
+            let length = aim[0].hypot(aim[1]);
+            if length > 120.0 {
+                aim[0] *= 120.0 / length;
+                aim[1] *= 120.0 / length;
+            }
             return;
         }
         let Some(network) = &self.network else {
@@ -2294,6 +2344,35 @@ impl ApplicationHandler for App {
                             .tnt_timer
                             .then(|| snapshot.as_ref().and_then(|s| s.tnt_fuse).unwrap_or(80));
                         renderer.lyric = self.lyric_view.as_ref().and_then(|v| v.world.clone());
+                        // Bob cosmetics: what the local player wears, and the
+                        // music's beat for the parts that pulse with it.
+                        let hologram = self
+                            .lyric_view
+                            .as_ref()
+                            .filter(|v| !v.title.is_empty())
+                            .map(|v| crate::cosmetics::Hologram {
+                                title: v.title.clone(),
+                                artist: v.artist.clone(),
+                                pixels: v
+                                    .art
+                                    .as_ref()
+                                    .and_then(|a| a.variants.raw32.first().cloned())
+                                    .filter(|px| px.len() == 32 * 32 * 3)
+                                    .unwrap_or_default(),
+                                accent: [16, 8, 0].map(|s| ((v.accent >> s) & 0xFF) as f32 / 255.0),
+                            });
+                        crate::cosmetics::set_own(
+                            snapshot
+                                .as_ref()
+                                .and_then(|s| s.own.as_ref())
+                                .map_or(0, |(uuid, _)| *uuid),
+                            &self.settings.cosmetics,
+                            renderer.lyric.as_ref().map_or(0.0, |l| l.pulse),
+                            hologram,
+                        );
+                        if let Some((id, at)) = &self.smoke_emote {
+                            crate::cosmetics::freeze(id, *at);
+                        }
                         if let Some(line) = renderer.lyric.as_mut() {
                             // The time this client shows (Time Changer), as the
                             // sky itself does.
@@ -2697,6 +2776,7 @@ impl ApplicationHandler for App {
                             }
                             let review = self.fight_mode.review_summary();
                             let lyric_view = self.lyric_view.as_ref();
+                            let wheel = self.emote_wheel;
                             let result = renderer.draw_ui(tick, |canvas, registry, skin| {
                                 let frame = hud::Frame {
                                     view: &snapshot.view,
@@ -2765,6 +2845,9 @@ impl ApplicationHandler for App {
                                     );
                                     if let Some(view) = lyric_view {
                                         lyrics::draw_overlay(canvas, view);
+                                    }
+                                    if let Some(aim) = wheel {
+                                        cosmetics::draw_wheel(canvas, aim);
                                     }
                                 }
                                 if overlay {
@@ -3453,6 +3536,13 @@ fn main() -> Result<(), Box<dyn Error>> {
         fight: (None, 0, 0.0),
         fight_mode: Default::default(),
         smoke_lyrics: options.smoke_lyrics.map(|_| std::time::Instant::now()),
+        smoke_emote: options.smoke_emote.clone(),
+        // BOB_SMOKE_WHEEL=X,Y opens the emote wheel aimed there (captures).
+        emote_wheel: std::env::var("BOB_SMOKE_WHEEL").ok().and_then(|v| {
+            let (x, y) = v.split_once(',')?;
+            Some([x.parse().ok()?, y.parse().ok()?])
+        }),
+        emote_camera: None,
         connection: {
             let mut screen =
                 connection::Screen::new(server.is_some() || smoke_connection.is_some());
@@ -3613,6 +3703,14 @@ fn main() -> Result<(), Box<dyn Error>> {
             }
             if let Some(sky) = options.smoke_lyrics_sky {
                 settings.lyrics.extras[13] = sky;
+            }
+            for (slot, &value) in settings
+                .cosmetics
+                .values
+                .iter_mut()
+                .zip(&options.smoke_cosmetics)
+            {
+                *slot = value;
             }
             if let Some(palette) = options.smoke_lyrics_palette {
                 settings.lyrics.extras[2] = palette;

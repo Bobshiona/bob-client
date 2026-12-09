@@ -299,7 +299,7 @@ pub(super) fn posters(menu: &Menu, settings: &Settings) -> Vec<Entry> {
     };
     let mut list: Vec<_> = shown_with(category, &menu.query, settings, false)
         .into_iter()
-        .filter(|e| !e.lyric_child() && !matches!(e, Entry::Mode(_)))
+        .filter(|e| !e.lyric_child() && !matches!(e, Entry::Mode(_) | Entry::Cosmetic(_)))
         .map(|e| {
             if e == Entry::SprintReview {
                 Entry::ToggleSprint
@@ -770,6 +770,13 @@ fn sheet(entry: Entry, m: Mock, rise: f32, tab: SheetTab, settings: &Settings) -
                     rows.push(row(e, [left, left + half, y], true, settings, &at, &pt, m));
                 }
             }
+        }
+        // Cosmetics: every slot's choice on one sheet.
+        Entry::Cosmetics => {
+            let slots = (0..crate::cosmetics::OPTIONS.len() as u8)
+                .map(Entry::Cosmetic)
+                .collect();
+            (rows, dividers) = rows_at(slots, 340.0, 50.0);
         }
         _ => {
             let mut body = if header.is_none() {
@@ -1878,10 +1885,10 @@ mod tests {
         let settings = Settings::default();
         let mut menu = Menu::default();
         let all = posters(&menu, &settings);
-        assert_eq!(all.len(), 47);
+        assert_eq!(all.len(), 48);
         assert!(all.iter().all(|e| finished(*e).is_some()));
         let ids: std::collections::HashSet<_> = all.iter().map(|e| e.id()).collect();
-        assert_eq!(ids.len(), 47);
+        assert_eq!(ids.len(), 48);
         menu.category = Category::Hud;
         let hud = posters(&menu, &settings);
         assert_eq!(hud.len(), 24);
@@ -1912,12 +1919,12 @@ mod tests {
         settings.favorite_mods = removed.iter().map(|e| e.id().to_owned()).collect();
         let mut menu = Menu::default();
         let all = posters(&menu, &settings);
-        assert_eq!(all.len(), 47);
+        assert_eq!(all.len(), 48);
         menu.category = Category::Hud;
         let hud = posters(&menu, &settings);
         menu.category = Category::Gameplay;
         let gameplay = posters(&menu, &settings);
-        assert_eq!((hud.len(), gameplay.len()), (24, 23));
+        assert_eq!((hud.len(), gameplay.len()), (24, 24));
         assert!(hud.iter().all(|e| !gameplay.contains(e)));
         assert!(all.iter().all(|e| hud.contains(e) || gameplay.contains(e)));
         for kept in [

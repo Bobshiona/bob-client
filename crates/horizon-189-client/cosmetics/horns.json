@@ -1,0 +1,213 @@
+{
+ "id": "horns",
+ "name": "Devil Horns",
+ "slot": "hat",
+ "parts": [
+  {
+   "name": "horn_r",
+   "pivot": [
+    -3,
+    -8,
+    -1
+   ],
+   "rotation": [
+    -10,
+    0,
+    -20
+   ],
+   "cubes": [
+    {
+     "uv": [
+      0,
+      0
+     ],
+     "origin": [
+      -1,
+      -2,
+      -1
+     ],
+     "size": [
+      2,
+      2,
+      2
+     ]
+    }
+   ],
+   "attach": "head"
+  },
+  {
+   "name": "mid_r",
+   "pivot": [
+    0,
+    -2,
+    0
+   ],
+   "rotation": [
+    -20,
+    0,
+    -15
+   ],
+   "cubes": [
+    {
+     "uv": [
+      8,
+      0
+     ],
+     "origin": [
+      -1,
+      -2,
+      -1
+     ],
+     "size": [
+      2,
+      2,
+      2
+     ]
+    }
+   ],
+   "parent": "horn_r",
+   "scale": 0.8
+  },
+  {
+   "name": "tip_r",
+   "pivot": [
+    0,
+    -2,
+    0
+   ],
+   "rotation": [
+    -25,
+    0,
+    -10
+   ],
+   "cubes": [
+    {
+     "uv": [
+      16,
+      0
+     ],
+     "origin": [
+      -0.5,
+      -2,
+      -0.5
+     ],
+     "size": [
+      1,
+      2,
+      1
+     ]
+    }
+   ],
+   "parent": "mid_r",
+   "scale": 0.7,
+   "glow": true
+  },
+  {
+   "name": "horn_l",
+   "pivot": [
+    3,
+    -8,
+    -1
+   ],
+   "rotation": [
+    -10,
+    0,
+    20
+   ],
+   "cubes": [
+    {
+     "uv": [
+      20,
+      0
+     ],
+     "origin": [
+      -1,
+      -2,
+      -1
+     ],
+     "size": [
+      2,
+      2,
+      2
+     ]
+    }
+   ],
+   "attach": "head"
+  },
+  {
+   "name": "mid_l",
+   "pivot": [
+    0,
+    -2,
+    0
+   ],
+   "rotation": [
+    -20,
+    0,
+    15
+   ],
+   "cubes": [
+    {
+     "uv": [
+      28,
+      0
+     ],
+     "origin": [
+      -1,
+      -2,
+      -1
+     ],
+     "size": [
+      2,
+      2,
+      2
+     ]
+    }
+   ],
+   "parent": "horn_l",
+   "scale": 0.8
+  },
+  {
+   "name": "tip_l",
+   "pivot": [
+    0,
+    -2,
+    0
+   ],
+   "rotation": [
+    -25,
+    0,
+    10
+   ],
+   "cubes": [
+    {
+     "uv": [
+      36,
+      0
+     ],
+     "origin": [
+      -0.5,
+      -2,
+      -0.5
+     ],
+     "size": [
+      1,
+      2,
+      1
+     ]
+    }
+   ],
+   "parent": "mid_l",
+   "scale": 0.7,
+   "glow": true
+  }
+ ],
+ "clips": {
+  "idle": {
+   "length": 1.0,
+   "loop": true,
+   "tracks": {}
+  }
+ },
+ "texture": "horns.png"
+}

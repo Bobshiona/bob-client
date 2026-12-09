@@ -1,0 +1,128 @@
+{
+ "id": "headphones",
+ "name": "Headphones",
+ "slot": "hat",
+ "parts": [
+  {
+   "name": "band",
+   "pivot": [
+    0,
+    -8,
+    0
+   ],
+   "rotation": [
+    0,
+    0,
+    0
+   ],
+   "cubes": [
+    {
+     "uv": [
+      0,
+      0
+     ],
+     "origin": [
+      -5,
+      -1.5,
+      -1
+     ],
+     "size": [
+      10,
+      1,
+      2
+     ]
+    },
+    {
+     "uv": [
+      24,
+      0
+     ],
+     "origin": [
+      -5.5,
+      -1,
+      -1
+     ],
+     "size": [
+      1,
+      4,
+      2
+     ]
+    },
+    {
+     "uv": [
+      30,
+      0
+     ],
+     "origin": [
+      4.5,
+      -1,
+      -1
+     ],
+     "size": [
+      1,
+      4,
+      2
+     ]
+    }
+   ],
+   "attach": "head"
+  },
+  {
+   "name": "cups",
+   "pivot": [
+    0,
+    0,
+    0
+   ],
+   "rotation": [
+    0,
+    0,
+    0
+   ],
+   "cubes": [
+    {
+     "uv": [
+      36,
+      0
+     ],
+     "origin": [
+      -6.5,
+      2,
+      -2
+     ],
+     "size": [
+      2,
+      4,
+      4
+     ]
+    },
+    {
+     "uv": [
+      48,
+      0
+     ],
+     "origin": [
+      4.5,
+      2,
+      -2
+     ],
+     "size": [
+      2,
+      4,
+      4
+     ]
+    }
+   ],
+   "parent": "band",
+   "pulse": true
+  }
+ ],
+ "clips": {
+  "idle": {
+   "length": 1.0,
+   "loop": true,
+   "tracks": {}
+  }
+ },
+ "texture": "headphones.png"
+}

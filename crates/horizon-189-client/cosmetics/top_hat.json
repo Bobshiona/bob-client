@@ -1,0 +1,80 @@
+{
+ "id": "top_hat",
+ "name": "Top Hat",
+ "slot": "hat",
+ "parts": [
+  {
+   "name": "hat",
+   "pivot": [
+    0,
+    -8,
+    0
+   ],
+   "rotation": [
+    0,
+    0,
+    -6
+   ],
+   "cubes": [
+    {
+     "uv": [
+      0,
+      0
+     ],
+     "origin": [
+      -6,
+      -1,
+      -6
+     ],
+     "size": [
+      12,
+      1,
+      12
+     ]
+    },
+    {
+     "uv": [
+      48,
+      0
+     ],
+     "origin": [
+      -4,
+      -10,
+      -4
+     ],
+     "size": [
+      8,
+      9,
+      8
+     ]
+    },
+    {
+     "uv": [
+      80,
+      0
+     ],
+     "origin": [
+      -4,
+      -3,
+      -4
+     ],
+     "size": [
+      8,
+      2,
+      8
+     ],
+     "inflate": 0.2
+    }
+   ],
+   "attach": "head"
+  }
+ ],
+ "clips": {
+  "idle": {
+   "length": 1.0,
+   "loop": true,
+   "tracks": {}
+  }
+ },
+ "texture": "top_hat.png"
+}

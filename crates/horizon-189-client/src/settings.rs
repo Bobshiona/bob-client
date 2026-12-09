@@ -644,6 +644,8 @@ pub struct Settings {
     pub chat: ChatOptions,
     /// Now Playing lyrics: style and look.
     pub lyrics: crate::lyrics::Options,
+    /// Bob cosmetics worn by the local player.
+    pub cosmetics: crate::cosmetics::Choices,
     path: Option<PathBuf>,
 }
 
@@ -671,6 +673,7 @@ impl Default for Settings {
             bindings: crate::bindings::Bindings::default(),
             chat: ChatOptions::default(),
             lyrics: crate::lyrics::Options::default(),
+            cosmetics: crate::cosmetics::Choices::default(),
             video: Video::default(),
             path: None,
         }
@@ -792,6 +795,7 @@ impl Settings {
             }
         }
         settings.lyrics = crate::lyrics::Options::parse(root.get("lyrics"));
+        settings.cosmetics = crate::cosmetics::Choices::parse(root.get("cosmetics"));
         if let Some(Value::Object(chat)) = root.get("chat") {
             let d = ChatOptions::default();
             let flag = |key: &str, default: bool| {
@@ -1087,6 +1091,7 @@ impl Settings {
         // Past `json!`'s recursion depth, so added afterwards.
         if let Some(object) = root.as_object_mut() {
             object.insert("lyrics".into(), self.lyrics.to_json());
+            object.insert("cosmetics".into(), self.cosmetics.to_json());
         }
         if let Some(toggles) = root.get_mut("toggles").and_then(Value::as_object_mut) {
             toggles.insert("sprint_review".into(), t.sprint_review.into());

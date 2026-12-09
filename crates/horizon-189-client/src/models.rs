@@ -492,8 +492,8 @@ fn player(
     let mut body = [0.0f32; 3];
     let mut right_arm = [(swing * 0.6662 + PI).cos() * 2.0 * amount * 0.5, 0.0, 0.0];
     let mut left_arm = [(swing * 0.6662).cos() * 2.0 * amount * 0.5, 0.0, 0.0];
-    let right_leg = [(swing * 0.6662).cos() * 1.4 * amount, 0.0, 0.0];
-    let left_leg = [(swing * 0.6662 + PI).cos() * 1.4 * amount, 0.0, 0.0];
+    let mut right_leg = [(swing * 0.6662).cos() * 1.4 * amount, 0.0, 0.0];
+    let mut left_leg = [(swing * 0.6662 + PI).cos() * 1.4 * amount, 0.0, 0.0];
     if entity.equipment[0].is_some() {
         if entity.flags & 0x10 != 0
             && entity.equipment[0]
@@ -549,6 +549,36 @@ fn player(
         left_arm[0] -= (age * 0.067).sin() * 0.05;
     }
     head[0] = head[0].clamp(-PI / 2.0, PI / 2.0);
+    // Bob emotes: the local player's limbs follow the dance, blended in and
+    // out, and the whole body may move and turn about its middle.
+    let emote = crate::cosmetics::emote_for(entity.uuid);
+    let mut base = base;
+    if let Some(emote) = &emote {
+        let w = emote.weight;
+        let blend = |angles: &mut [f32; 3], name: &str| {
+            if let Some(target) = emote.bone(name) {
+                for i in 0..3 {
+                    angles[i] += (target[i] - angles[i]) * w;
+                }
+            }
+        };
+        blend(&mut head, "head");
+        blend(&mut body, "body");
+        blend(&mut right_arm, "right_arm");
+        blend(&mut left_arm, "left_arm");
+        blend(&mut right_leg, "right_leg");
+        blend(&mut left_leg, "left_leg");
+        if let Some((offset, turn)) = emote.root() {
+            let middle = Vec3::new(0.0, 12.0 / 16.0, 0.0);
+            base = base
+                * Mat4::from_translation(Vec3::from(offset) * (w / 16.0) + middle)
+                * Mat4::from_rotation_z(turn[2] * w)
+                * Mat4::from_rotation_y(turn[1] * w)
+                * Mat4::from_rotation_x(turn[0] * w)
+                * Mat4::from_translation(-middle);
+        }
+    }
+    let emoting = emote.as_ref().is_some_and(|e| e.weight > 0.5);
     let skin = binding.map_or_else(
         || {
             if slim {
@@ -707,7 +737,7 @@ fn player(
             armor_glint(glint, &out[piece..], layer, age);
         }
     }
-    if let Some(item) = &entity.equipment[0] {
+    if let Some(item) = entity.equipment[0].as_ref().filter(|_| !emoting) {
         // `LayerHeldItem`: the arm's item point, back in block units.
         let hand = part(base, right_arm_point, right_arm)
             * Mat4::from_translation(Vec3::new(-1.0, 7.0, 1.0))
@@ -729,7 +759,47 @@ fn player(
             );
         }
     }
+    // Bob cosmetics on the local player, and the props of its emote.
+    let bones = crate::cosmetics::Bones {
+        root: base * Mat4::from_scale(Vec3::splat(1.0 / 16.0)),
+        head: head_matrix,
+        body: body_matrix,
+        right_arm: part(base, right_arm_point, right_arm),
+        left_arm: part(base, left_arm_point, left_arm),
+        right_leg: part(base, [-1.9, leg_y, leg_z], right_leg),
+        left_leg: part(base, [1.9, leg_y, leg_z], left_leg),
+    };
+    let motion = crate::cosmetics::Motion {
+        seconds: millis as f32 / 1000.0,
+        walk: amount,
+        sneaking,
+    };
+    let layer = |name: &str| registry.and_then(|r| r.cosmetic_layer(name));
+    for piece in crate::cosmetics::worn(entity.uuid, &bones, &motion, &layer, emote.as_ref()) {
+        let c = piece.cube;
+        let start = out.len();
+        add(
+            out,
+            piece.matrix,
+            Cuboid {
+                u: c.uv[0],
+                v: c.uv[1],
+                origin: c.origin,
+                size: c.size,
+                inflate: c.inflate,
+                mirror: c.mirror,
+            },
+            piece.layer,
+            [1.0; 3],
+        );
+        if piece.glow {
+            for vertex in &mut out[start..] {
+                vertex.color = [1.0; 3];
+            }
+        }
+    }
     if entity.skin_parts & 1 != 0
+        && !crate::cosmetics::wears_cape(entity.uuid)
         && let Some(cape) = binding.and_then(|b| b.cape)
     {
         let sway = (swing * 6.0).sin() * amount * 32.0;
@@ -1731,11 +1801,16 @@ pub fn nametags(
             .map(|(a, b)| (a - b) * (a - b))
             .sum();
         match (&entity.kind, &entity.profile) {
-            (Kind::Player { .. }, Some(profile)) => {
+            (Kind::Player { .. }, profile)
+                if profile.is_some() || crate::cosmetics::is_own(entity.uuid) =>
+            {
+                // The local player's own model (Own Nametag) may carry no
+                // profile: it is named as we are.
+                let player = profile.as_ref().map_or(own_name, |p| p.name.as_str());
                 if entity.invisible() {
                     continue;
                 }
-                if let Some((team, info)) = board.team_of(&profile.name) {
+                if let Some((team, info)) = board.team_of(player) {
                     let same = own_team == Some(team);
                     let shown = match info.name_tags.as_str() {
                         "never" => false,
@@ -1759,7 +1834,7 @@ pub fn nametags(
                 if let Some((objective, info)) = below
                     && distance < 100.0
                 {
-                    let points = board.points(objective, &profile.name).unwrap_or(0);
+                    let points = board.points(objective, player).unwrap_or(0);
                     label(
                         through,
                         tested,
@@ -1769,12 +1844,20 @@ pub fn nametags(
                     );
                     at += Vec3::new(0.0, 9.0 * 1.15 * 0.016_666_668 * 1.6, 0.0);
                 }
-                let name = board.format(&profile.name);
+                let name = board.format(player);
                 let name = match own_alias {
                     Some(alias) => crate::nick::hide_plain(&name, own_name, alias),
                     None => name,
                 };
                 label(through, tested, at, &name, sneaking);
+                if let Some((style, beat)) = crate::cosmetics::own_frame(entity.uuid) {
+                    let f = 0.016_666_668 * 1.6;
+                    let matrix = Mat4::from_translation(at)
+                        * Mat4::from_rotation_y((-camera.yaw).to_radians())
+                        * Mat4::from_rotation_x(camera.pitch.to_radians())
+                        * Mat4::from_scale(Vec3::new(-f, -f, f));
+                    name_frame(tested, matrix, font.width(&name) / 2, style, beat);
+                }
             }
             (Kind::Object(50), _) if tnt_fuse.is_some() => {
                 let Some(fuse) = tnt_fuse else {
@@ -1813,6 +1896,220 @@ pub fn nametags(
             }
             _ => {}
         }
+    }
+}
+
+fn hsv(h: f32, s: f32, v: f32) -> [f32; 3] {
+    let h = h.rem_euclid(1.0) * 6.0;
+    let c = v * s;
+    let x = c * (1.0 - (h % 2.0 - 1.0).abs());
+    let (r, g, b) = match h as u32 {
+        0 => (c, x, 0.0),
+        1 => (x, c, 0.0),
+        2 => (0.0, c, x),
+        3 => (0.0, x, c),
+        4 => (x, 0.0, c),
+        _ => (c, 0.0, x),
+    };
+    [r + v - c, g + v - c, b + v - c]
+}
+
+/// Bob's animated nametag frame round the local player's name: a pixel
+/// border lit by `style` (`cosmetics::FRAMES`), with corner gems.
+fn name_frame(out: &mut Vec<Vertex>, m: Mat4, half: i32, style: u8, beat: f32) {
+    // Within the hour: f32 seconds since 1970 lose their fraction.
+    let t = (millis() % 3_600_000) as f32 / 1000.0;
+    let (x0, y0, x1, y1) = (-half as f32 - 3.0, -3.0, half as f32 + 3.0, 10.0);
+    let (w, h) = (x1 - x0, y1 - y0);
+    let perimeter = 2.0 * (w + h);
+    let colour = |u: f32| -> [f32; 3] {
+        match style {
+            1 => hsv(u + t * 0.25, 0.7, 1.0),
+            2 => {
+                let shine = 1.0 - (((u - t * 0.35).rem_euclid(1.0) - 0.5).abs() * 14.0).min(1.0);
+                mix3([0.95, 0.72, 0.2], [1.0, 1.0, 0.9], shine.max(0.0))
+            }
+            3 => mix3(
+                [0.35, 0.55, 1.0],
+                [0.95, 0.5, 1.0],
+                0.5 + 0.5 * (u * 12.0 - t * 2.0).sin(),
+            ),
+            4 => {
+                let glow = 0.75 + 0.25 * beat;
+                let c = if ((u * perimeter / 6.0) as u32).is_multiple_of(2) {
+                    [1.0, 0.25, 0.75]
+                } else {
+                    [0.2, 0.95, 1.0]
+                };
+                c.map(|v| v * glow)
+            }
+            _ => {
+                let flick = sky_hash((u * 40.0) as u32 + (t * 12.0) as u32 * 97);
+                mix3([0.9, 0.2, 0.05], [1.0, 0.8, 0.3], flick)
+            }
+        }
+    };
+    // The border, a pixel thick, in 2 px pieces so the colour can travel.
+    let piece = |out: &mut Vec<Vertex>, rect: [f32; 4], along: f32| {
+        sky_rect(out, m, rect, colour(along / perimeter), 1.0);
+    };
+    let mut x = x0;
+    while x < x1 {
+        let e = (x + 2.0).min(x1);
+        piece(out, [x, y0, e, y0 + 1.0], x - x0);
+        piece(out, [x, y1 - 1.0, e, y1], w + h + (x1 - e));
+        x = e;
+    }
+    let mut y = y0 + 1.0;
+    while y < y1 - 1.0 {
+        let e = (y + 2.0).min(y1 - 1.0);
+        piece(out, [x1 - 1.0, y, x1, e], w + (y - y0));
+        piece(out, [x0, y, x0 + 1.0, e], 2.0 * w + h + (y1 - e));
+        y = e;
+    }
+    // Corner gems that swell on the beat.
+    let g = 1.0 + 0.6 * beat;
+    for (cx, cy) in [(x0, y0), (x1, y0), (x0, y1), (x1, y1)] {
+        let c = mix3(colour((cx - x0 + cy - y0) / perimeter), [1.0; 3], 0.4);
+        sky_rect(out, m, [cx - g, cy - g, cx + g, cy + g], c, 1.0);
+    }
+    // Neon breathes a soft halo; Ember throws sparks.
+    if style == 4 {
+        sky_rect(
+            out,
+            m,
+            [x0 - 1.0, y0 - 1.0, x1 + 1.0, y0],
+            [1.0, 0.4, 0.85],
+            0.25,
+        );
+        sky_rect(
+            out,
+            m,
+            [x0 - 1.0, y1, x1 + 1.0, y1 + 1.0],
+            [0.3, 0.9, 1.0],
+            0.25,
+        );
+    }
+    if style == 5 {
+        for k in 0..6u32 {
+            let p = (t * 0.7 + sky_hash(k)).fract();
+            let sx = x0 + sky_hash(k + 11) * w;
+            let sy = y0 - p * 9.0;
+            sky_rect(
+                out,
+                m,
+                [sx - 0.5, sy - 0.5, sx + 0.5, sy + 0.5],
+                [1.0, 0.75, 0.3],
+                1.0 - p,
+            );
+        }
+    }
+}
+
+/// The now-playing hologram over the local player in third person: the
+/// cover, title and artist on a translucent panel with an equalizer that
+/// jumps on the beat, bobbing gently.
+pub fn hologram(
+    out: &mut Vec<Vertex>,
+    entity: &Entity,
+    partial: f32,
+    origin: [i64; 3],
+    camera: horizon_protocol_47::play::PositionLook,
+    font: &LabelFont<'_>,
+) {
+    let Some((holo, beat)) = crate::cosmetics::own_hologram(entity.uuid) else {
+        return;
+    };
+    // Within the hour: f32 seconds since 1970 lose their fraction.
+    let t = (millis() % 3_600_000) as f32 / 1000.0;
+    let lift = if entity.sneaking() { 2.4 } else { 2.68 } + (t * 1.6).sin() * 0.025;
+    let at = position(entity, partial, origin) + Vec3::new(0.0, lift, 0.0);
+    // Smaller than a name tag's text: a little card over the head.
+    let f = 0.016_666_668 * 0.9;
+    let m = Mat4::from_translation(at)
+        * Mat4::from_rotation_y((-camera.yaw).to_radians())
+        * Mat4::from_rotation_x(camera.pitch.to_radians())
+        * Mat4::from_scale(Vec3::new(-f, -f, f));
+    let fit = |text: &str| {
+        let mut s = text.to_owned();
+        if font.width(&s) <= 110 {
+            return s;
+        }
+        while !s.is_empty() && font.width(&s) > 104 {
+            s.pop();
+        }
+        s + "..."
+    };
+    let (title, artist) = (fit(&holo.title), fit(&holo.artist));
+    let tw = font.width(&title).max(font.width(&artist)) as f32;
+    let cover = 18.0;
+    let width = 4.0 + cover + 4.0 + tw + 5.0;
+    let (x0, y0, x1, y1) = (-width / 2.0, -24.0, width / 2.0, 0.0);
+    let back = m * Mat4::from_translation(Vec3::new(0.0, 0.0, 1.0));
+    let tint = mix3(holo.accent, [0.3, 0.9, 1.0], 0.5);
+    // The panel, with scanlines and an accent edge.
+    sky_rect(out, back, [x0, y0, x1, y1], [0.04, 0.06, 0.1], 0.6);
+    let mut y = y0;
+    while y < y1 {
+        sky_rect(out, back, [x0, y, x1, y + 0.5], tint, 0.07);
+        y += 2.0;
+    }
+    sky_rect(out, m, [x0, y0, x1, y0 + 0.75], tint, 0.9);
+    sky_rect(out, m, [x0, y1 - 0.75, x1, y1], tint, 0.5);
+    // The cover, 32 cells across 18 px.
+    let (cx, cy) = (x0 + 4.0, y0 + 3.0);
+    let cell = cover / 32.0;
+    if holo.pixels.len() == 32 * 32 * 3 {
+        for (i, px) in holo.pixels.as_chunks::<3>().0.iter().enumerate() {
+            let (gx, gy) = ((i % 32) as f32, (i / 32) as f32);
+            let c = [px[0], px[1], px[2]].map(|v| f32::from(v) / 255.0);
+            sky_rect(
+                out,
+                m,
+                [
+                    cx + gx * cell,
+                    cy + gy * cell,
+                    cx + (gx + 1.0) * cell,
+                    cy + (gy + 1.0) * cell,
+                ],
+                c,
+                0.95,
+            );
+        }
+    } else {
+        sky_rect(out, m, [cx, cy, cx + cover, cy + cover], holo.accent, 0.8);
+    }
+    // Title and artist.
+    let tx = cx + cover + 4.0;
+    for (text, row, colour, alpha) in [
+        (&title, y0 + 3.0, [1.0; 3], 1.0),
+        (&artist, y0 + 12.0, [0.75, 0.82, 0.9], 0.9),
+    ] {
+        let start = out.len();
+        label_line(
+            out,
+            m * Mat4::from_translation(Vec3::new(0.0, row, -0.5)),
+            text,
+            tx,
+            font,
+            colour,
+        );
+        for vertex in &mut out[start..] {
+            vertex.hurt = alpha;
+        }
+    }
+    // The equalizer under the artist, jumping on the beat.
+    for k in 0..10u32 {
+        let wave = ((t * (3.0 + sky_hash(k) * 4.0) + k as f32).sin() * 0.5 + 0.5) * 0.6;
+        let height = 0.6 + (wave + beat * (0.4 + 0.6 * sky_hash(k + 5))) * 2.6;
+        let bx = tx + k as f32 * 2.2;
+        sky_rect(
+            out,
+            m,
+            [bx, y1 - 1.5 - height, bx + 1.4, y1 - 1.5],
+            tint,
+            0.9,
+        );
     }
 }
 

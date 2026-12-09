@@ -53,6 +53,10 @@ pub enum Entry {
     BridgePace,
     Lyrics,
     LyricsExtra(u8),
+    /// Bob cosmetics: one poster whose sheet holds the `Cosmetic` rows.
+    Cosmetics,
+    /// A Bob cosmetic choice (`cosmetics::OPTIONS`).
+    Cosmetic(u8),
     LyricsSize,
     LyricsColor,
     LyricsOpacity,
@@ -135,6 +139,8 @@ fn entries() -> Vec<Entry> {
         Entry::HudTheme,
     ]);
     list.extend((0..crate::lyrics::EXTRA_OPTIONS.len() as u8).map(Entry::LyricsExtra));
+    list.push(Entry::Cosmetics);
+    list.extend((0..crate::cosmetics::OPTIONS.len() as u8).map(Entry::Cosmetic));
     list.extend(GameMode::ALL.map(Entry::Mode));
     list
 }
@@ -253,6 +259,8 @@ impl Entry {
             Self::BridgePace => "bridge_pace",
             Self::Lyrics => "lyrics",
             Self::LyricsExtra(i) => crate::lyrics::EXTRA_OPTIONS[usize::from(i)].0,
+            Self::Cosmetics => "cosmetics",
+            Self::Cosmetic(i) => crate::cosmetics::OPTIONS[usize::from(i)].0,
             Self::LyricsSize => "lyrics_size",
             Self::LyricsColor => "lyrics_color",
             Self::LyricsOpacity => "lyrics_opacity",
@@ -308,6 +316,8 @@ impl Entry {
             Entry::BridgePace => "Bridge Pace",
             Entry::Lyrics => "Lyrics",
             Entry::LyricsExtra(i) => crate::lyrics::EXTRA_OPTIONS[usize::from(i)].1,
+            Entry::Cosmetics => "Cosmetics",
+            Entry::Cosmetic(i) => crate::cosmetics::OPTIONS[usize::from(i)].1,
             Entry::LyricsSize => "Lyrics Size",
             Entry::LyricsColor => "Lyrics Color",
             Entry::LyricsOpacity => "Lyrics Opacity",
@@ -374,7 +384,9 @@ impl Entry {
             | Entry::OwnNametag
             | Entry::LowFire
             | Entry::DynamicFov
-            | Entry::Mipmaps => Category::Visual,
+            | Entry::Mipmaps
+            | Entry::Cosmetics
+            | Entry::Cosmetic(_) => Category::Visual,
             Entry::Lyrics
             | Entry::LyricsExtra(_)
             | Entry::LyricsSize
@@ -448,6 +460,11 @@ impl Entry {
     /// A switch state, or `None` for value cards (crosshair, outline, frame
     /// limit).
     pub fn enabled(self, settings: &Settings) -> Option<bool> {
+        if let Entry::Cosmetic(i) = self {
+            let i = usize::from(i);
+            return (crate::cosmetics::choices(i).len() == 2)
+                .then(|| settings.cosmetics.values[i] != 0);
+        }
         if let Entry::LyricsExtra(i) = self
             && crate::lyrics::EXTRA_OPTIONS[usize::from(i)].2.len() == 2
         {
@@ -504,7 +521,9 @@ impl Entry {
             | Entry::Particles
             | Entry::Brightness
             | Entry::Mipmaps
-            | Entry::Clouds => {
+            | Entry::Clouds
+            | Entry::Cosmetics
+            | Entry::Cosmetic(_) => {
                 return None;
             }
         })
@@ -570,6 +589,24 @@ impl Entry {
             return colors[usize::from(settings.toggles.glint_color) % colors.len()]
                 .0
                 .to_owned();
+        }
+        if self == Entry::Cosmetics {
+            let worn = settings
+                .cosmetics
+                .values
+                .iter()
+                .filter(|&&v| v != 0)
+                .count();
+            return match worn {
+                0 => "Nothing on".to_owned(),
+                1 => "1 on".to_owned(),
+                n => format!("{n} on"),
+            };
+        }
+        if let Entry::Cosmetic(i) = self {
+            let names = crate::cosmetics::choices(usize::from(i));
+            let v = usize::from(settings.cosmetics.values[usize::from(i)]);
+            return names.get(v).copied().unwrap_or("None").to_owned();
         }
         let l = settings.lyrics;
         let pick = |names: &[&str], i: u8| names[usize::from(i) % names.len()].to_owned();
@@ -670,6 +707,8 @@ impl Entry {
             Entry::HudTheme => {
                 t.hud_theme = (t.hud_theme + 1) % crate::settings::HUD_THEMES.len() as u8;
             }
+            Entry::Cosmetic(i) => settings.cosmetics.cycle(usize::from(i)),
+            Entry::Cosmetics => {}
             Entry::Lyrics
             | Entry::LyricsExtra(_)
             | Entry::LyricsSize
@@ -1026,6 +1065,7 @@ fn module_art(entry: Entry, settings: &Settings) -> crate::art::Image {
         Entry::BridgeTrainer | Entry::BridgePace | Entry::Hud(HudKind::Bridge) => Module::BridgeHud,
         Entry::MaxFps => Module::FrameLimit,
         Entry::GlintColor => Module::GlintColor,
+        Entry::Cosmetics | Entry::Cosmetic(_) => Module::OwnNametag,
         Entry::Mode(mode) => return Image::Mode(mode.badge()),
         Entry::HudTheme => {
             return settings.toggles.theme().map_or(Image::Mark, |theme| {

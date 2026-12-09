@@ -771,6 +771,16 @@ impl Renderer {
             if let Some(line) = &self.lyric {
                 crate::models::sky_lyric(&mut tested, line, self.pose, scene.origin(), &font);
             }
+            if let Some((_, body)) = &self.own_body {
+                crate::models::hologram(
+                    &mut tested,
+                    body,
+                    partial,
+                    scene.origin(),
+                    self.pose,
+                    &font,
+                );
+            }
         }
         let origin = scene.origin();
         let local = |p: [f64; 3]| {

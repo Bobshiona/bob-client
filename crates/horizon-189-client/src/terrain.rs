@@ -454,6 +454,8 @@ pub struct Registry {
     pub gui: crate::ui::Resources,
     /// Looked up for every held and dropped item each frame: `Keys`, not SipHash.
     item_layers: HashMap<i16, u32, Keys>,
+    /// Bob cosmetic textures (`cosmetics::TEXTURES`) by file name.
+    cosmetic_layers: HashMap<&'static str, u32, Keys>,
     /// Subtype sprites (`items::VARIANTS`), keyed by id and damage.
     variant_layers: HashMap<(i16, i16), u32, Keys>,
     overlays: HashMap<&'static str, u32, Keys>,
@@ -1585,6 +1587,30 @@ impl Registry {
                 });
             }
         }
+        // Bob cosmetics: each texture in a layer of its own, top-left.
+        let mut cosmetic_layers = HashMap::default();
+        for &(name, png) in crate::cosmetics::TEXTURES {
+            let Ok(image) = image::load_from_memory(png) else {
+                eprintln!("COSMETIC_TEXTURE_INVALID {name}");
+                continue;
+            };
+            let image = image.into_rgba8();
+            let (w, h) = (
+                (image.width() as usize).min(size),
+                (image.height() as usize).min(size),
+            );
+            let mut canvas = vec![0u8; size * size * 4];
+            for y in 0..h {
+                let row = &image.as_raw()[y * image.width() as usize * 4..][..w * 4];
+                canvas[y * size * 4..y * size * 4 + w * 4].copy_from_slice(row);
+            }
+            cosmetic_layers.insert(name, entity_textures.len() as u32);
+            entity_textures.push(Texture {
+                width: size as u32,
+                height: size as u32,
+                rgba: canvas,
+            });
+        }
         let mut item_meshes = Vec::new();
         for &layer in item_layers.values().chain(overlays.values()) {
             let layer = layer as usize;
@@ -1693,6 +1719,7 @@ impl Registry {
             item_meshes,
             flat_item: ItemMesh::new(&[]),
             item_layers,
+            cosmetic_layers,
             variant_layers,
             overlays,
             fire,
@@ -1757,6 +1784,11 @@ impl Registry {
     }
 
     /// A named item sprite for layered icons (see `OVERLAY_SPRITES`).
+    /// A Bob cosmetic texture's entity layer, by file name.
+    pub fn cosmetic_layer(&self, name: &str) -> Option<u32> {
+        self.cosmetic_layers.get(name).copied()
+    }
+
     pub fn sprite(&self, name: &str) -> Option<u32> {
         self.overlays.get(name).copied()
     }

@@ -5949,3 +5949,38 @@ the world, plus more Verci-style styles (a 3D text-message chain).
   the sample song for captures of brief effects.
 - Checked in captures: Messages, Moon (time 15000), rain, golden hour (12400),
   fireworks (12.55-13.0 s) and the shooting star at three moments.
+
+## 181 — Bob cosmetics, emotes, nametag frame, now-playing hologram
+
+Base 409652beda (180). From the owner: cosmetics that look good, an animated
+nametag frame, a hologram showing what is playing, and viral dances. Shown on
+the local player only for now (third person and the inventory model).
+
+- `src/cosmetics.rs`: box models in vanilla `ModelPlayer` numbers, keyframed
+  (Catmull-Rom) `idle`/`move` clips, animated textures, `glow` and beat
+  `pulse` parts, emote props. Models and textures live in `cosmetics/`
+  (format in `cosmetics/README.md`; `build_cosmetics.py` writes them), each
+  texture an entity layer (`Registry::cosmetic_layer`).
+- Hats: Crown, Halo, Headphones, Top Hat, Devil Horns, Cat Ears. Back: Angel
+  and Dragon Wings (arched edges, columns longer toward the tip), Butterfly
+  Wings, Jetpack (flickering flames). Capes: Aurora, Ember, Void, animated at
+  twice vanilla's detail; a Bob cape replaces the Mojang one. Pets: Slime,
+  Ghost, Bee at the right shoulder.
+- Emotes (original, trend-style): Swing, Dab, Strut, Whoa, Robot, Shuffle,
+  Loser, Slow Clap, Sip (tea cup prop), Point & Laugh, Sit, Wave, Shrug,
+  Hype, Headspin. They pose the player's own bones and root, fading in and
+  out; the held item hides while emoting.
+- Emote Wheel (new binding, B): hold, flick toward one, release. Liquid-glass
+  pills round an ellipse and a glass hub naming it in the poster face. The
+  camera swings to the front view while emoting; moving, jumping or sneaking
+  stops it.
+- Nametag frame (Rainbow, Gold, Cover, Neon, Ember) round the own name tag;
+  the own model without a profile is now named as we are (Own Nametag).
+- Now Playing Hologram over the head in third person: cover, title, artist
+  and an equalizer on the beat.
+- Menu: one Cosmetics poster (Visual) whose sheet holds Hat, Back, Cape, Pet,
+  Nametag Frame and Hologram; it borrows the Own Nametag poster art until
+  its own is drawn. Saved under `cosmetics` in settings.
+- Validation: `--smoke-cosmetics`, `--smoke-emote ID@SECONDS`,
+  `BOB_SMOKE_WHEEL=X,Y`. Checked in front/back captures of every slot, six
+  emotes mid-pose, the wheel, frame and hologram.
