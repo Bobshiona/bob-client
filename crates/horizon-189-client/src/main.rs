@@ -843,6 +843,18 @@ impl App {
             }
             return;
         }
+        // The Cosmetics key opens the locker alone, and closes it again.
+        if pressed && !repeat && binds.is(Bind::Cosmetics, key) && self.network.is_some() {
+            if self.menu.locker_only() {
+                self.menu.close();
+                self.save_settings();
+                return;
+            }
+            if !screen && !self.menu.active() {
+                self.menu.open_locker();
+                return;
+            }
+        }
         if self.menu.active() {
             // Typing searches the open menu; Escape clears the
             // search first, then closes.

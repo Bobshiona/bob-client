@@ -145,8 +145,7 @@ fn entries() -> Vec<Entry> {
     list.extend((0..crate::lyrics::EXTRA_OPTIONS.len() as u8).map(Entry::LyricsExtra));
     list.extend((0..crate::mods::GROUPS.len() as u8).map(Entry::ModGroup));
     list.extend((0..crate::mods::OPTIONS.len() as u8).map(Entry::Mod));
-    list.push(Entry::Cosmetics);
-    list.extend((0..crate::cosmetics::OPTIONS.len() as u8).map(Entry::Cosmetic));
+    // Cosmetics are not mods: they have their own key and locker.
     list.extend(GameMode::ALL.map(Entry::Mode));
     list
 }
@@ -1268,6 +1267,8 @@ pub struct Menu {
     sheet_tab: poster::SheetTab,
     /// The cosmetics locker, open over the posters.
     pub locker: Option<crate::locker::Locker>,
+    /// The locker was opened by its own key: closing it closes the menu.
+    locker_only: bool,
 }
 
 impl Menu {
@@ -1307,6 +1308,30 @@ impl Menu {
     /// Captures: the locker open on `tab`.
     pub fn smoke_locker(&mut self, tab: usize) {
         self.locker = Some(crate::locker::Locker::new(tab));
+    }
+
+    /// The Cosmetics key: the locker alone, over the game.
+    pub fn open_locker(&mut self) {
+        self.toggle();
+        if !self.open {
+            self.toggle();
+        }
+        self.locker = Some(crate::locker::Locker::new(0));
+        self.locker_only = true;
+    }
+
+    /// Whether the locker is open on its own (its key closes it).
+    pub fn locker_only(&self) -> bool {
+        self.locker_only && self.locker.is_some() && self.open
+    }
+
+    /// The locker closed: back to the posters, or out when it was opened
+    /// alone.
+    fn close_locker(&mut self) {
+        self.locker = None;
+        if std::mem::take(&mut self.locker_only) {
+            self.close();
+        }
     }
 
     /// Still drawn: open, editing, or animating closed.
@@ -1453,7 +1478,7 @@ impl Menu {
         }
         if self.locker.is_some() {
             if key == KeyCode::Escape {
-                self.locker = None;
+                self.close_locker();
             }
             return true;
         }
@@ -1535,6 +1560,7 @@ impl Menu {
         crate::ui_motion::refresh();
         self.profiles = false;
         self.locker = None;
+        self.locker_only = false;
         if self.editing {
             self.editing = false;
             self.open = true;
@@ -1554,6 +1580,7 @@ impl Menu {
 
     pub fn close(&mut self) {
         self.locker = None;
+        self.locker_only = false;
         self.open = false;
         self.editing = false;
         self.drag = None;
@@ -1572,8 +1599,8 @@ impl Menu {
                 crate::locker::Click::Changed => Click::Changed,
                 crate::locker::Click::Moved => Click::Back,
                 crate::locker::Click::Closed => {
-                    self.locker = None;
-                    Click::Back
+                    self.close_locker();
+                    if self.open { Click::Back } else { Click::Close }
                 }
                 crate::locker::Click::Nothing => Click::Nothing,
             };

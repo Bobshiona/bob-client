@@ -6147,3 +6147,15 @@ long session filled the atlas and new letters dropped out.
   it again after the next frame starts; early layers never reset.
 
 Checked: the Cosmetics sheet at 2380x1540 with every row's value whole.
+
+## 188 — Cosmetics get their own key
+
+Base 8c2dd961f9 (187). The owner: cosmetics aren't mods, so they shouldn't
+sit in the mod menu; they want a key like the emote wheel.
+
+- New binding **Cosmetics** (default J, Bob Client category; saved by name,
+  so existing binding files keep their keys). In game it opens the locker
+  alone over the world; J, Escape or a click outside closes it. The locker
+  still shows the live player with what is worn, and emote cards play on it.
+- The Cosmetics poster and its rows are no longer in the mod menu (53
+  posters; Gameplay tab 24).

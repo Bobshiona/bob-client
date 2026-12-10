@@ -1898,10 +1898,10 @@ mod tests {
         let settings = Settings::default();
         let mut menu = Menu::default();
         let all = posters(&menu, &settings);
-        assert_eq!(all.len(), 54);
+        assert_eq!(all.len(), 53);
         assert!(all.iter().all(|e| finished(*e).is_some()));
         let ids: std::collections::HashSet<_> = all.iter().map(|e| e.id()).collect();
-        assert_eq!(ids.len(), 54);
+        assert_eq!(ids.len(), 53);
         menu.category = Category::Hud;
         let hud = posters(&menu, &settings);
         assert_eq!(hud.len(), 29);
@@ -1932,12 +1932,12 @@ mod tests {
         settings.favorite_mods = removed.iter().map(|e| e.id().to_owned()).collect();
         let mut menu = Menu::default();
         let all = posters(&menu, &settings);
-        assert_eq!(all.len(), 54);
+        assert_eq!(all.len(), 53);
         menu.category = Category::Hud;
         let hud = posters(&menu, &settings);
         menu.category = Category::Gameplay;
         let gameplay = posters(&menu, &settings);
-        assert_eq!((hud.len(), gameplay.len()), (29, 25));
+        assert_eq!((hud.len(), gameplay.len()), (29, 24));
         assert!(hud.iter().all(|e| !gameplay.contains(e)));
         assert!(all.iter().all(|e| hud.contains(e) || gameplay.contains(e)));
         for kept in [
