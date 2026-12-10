@@ -757,6 +757,21 @@ fn player(
     let left_elbow = bend("left_arm_bend", [-1.0 + arm_width_px / 2.0, 4.0, 0.0]);
     let right_knee = bend("right_leg_bend", [0.0, 6.0, 0.0]);
     let left_knee = bend("left_leg_bend", [0.0, 6.0, 0.0]);
+    // The spine: an emote may curl the chest over the hips about the waist
+    // (`body_bend`). Head and arms ride on the chest; the lower half of the
+    // torso is bent back by the same angle so it stays with the hips.
+    let waist = Vec3::new(0.0, 7.0, 0.0);
+    let spine = bend("body_bend", waist.to_array());
+    let chest = spine.as_ref().map_or(base, |b| {
+        let axis = Vec3::new(b.axis.cos(), 0.0, b.axis.sin());
+        base * Mat4::from_translation(waist / 16.0)
+            * Mat4::from_quat(Quat::from_axis_angle(axis, b.angle))
+            * Mat4::from_translation(-waist / 16.0)
+    });
+    let hips_bend = spine.map(|b| Bend {
+        angle: -b.angle,
+        ..b
+    });
     let skin = binding.map_or_else(
         || {
             if slim {
@@ -798,7 +813,7 @@ fn player(
             (None, Some(b)) => add_bent(out, matrix, cube, skin, white, b),
         }
     };
-    let head_matrix = part(base, [0.0, head_y, 0.0], head);
+    let head_matrix = part(chest, [0.0, head_y, 0.0], head);
     add(
         out,
         head_matrix,
@@ -814,25 +829,27 @@ fn player(
             crate::skin3d::Part::Hat,
         );
     }
-    let body_matrix = part(base, [0.0; 3], body);
-    add(
+    let body_matrix = part(chest, [0.0; 3], body);
+    add_limb(
         out,
         body_matrix,
         cuboid(16.0, 16.0, [-4.0, 0.0, -2.0], [8, 12, 4]),
         skin,
         white,
+        hips_bend.as_ref(),
     );
     if entity.skin_parts & 2 != 0 {
-        layer2(
+        layer2_limb(
             out,
             body_matrix,
             cuboid(16.0, 32.0, [-4.0, 0.0, -2.0], [8, 12, 4]).inflated(0.25),
             crate::skin3d::Part::Jacket,
+            hips_bend.as_ref(),
         );
     }
     let arm = [arm_width as u8, 12, 4];
-    let right = part(base, right_arm_point, right_arm);
-    let left = part(base, left_arm_point, left_arm);
+    let right = part(chest, right_arm_point, right_arm);
+    let left = part(chest, left_arm_point, left_arm);
     let right_x = if slim { -2.0 } else { -3.0 };
     add_limb(
         out,
@@ -974,8 +991,8 @@ fn player(
         root: base * Mat4::from_scale(Vec3::splat(1.0 / 16.0)),
         head: head_matrix,
         body: body_matrix,
-        right_arm: part(base, right_arm_point, right_arm),
-        left_arm: part(base, left_arm_point, left_arm),
+        right_arm: part(chest, right_arm_point, right_arm),
+        left_arm: part(chest, left_arm_point, left_arm),
         right_leg: part(base, [-1.9, leg_y, leg_z], right_leg),
         left_leg: part(base, [1.9, leg_y, leg_z], left_leg),
     };
@@ -1651,6 +1668,46 @@ pub(crate) fn is_block_item(item: &horizon_protocol_47::nbt::Item) -> bool {
 
 /// `RenderEntityItem`: bobbing, spinning, extra copies for bigger stacks
 /// and each model's `GROUND` transform.
+/// Item Physics' tumble: dropped items spin end over end while they fly
+/// and, once they land, ease over a quarter second to the nearest resting
+/// face (flat items face up or down, blocks square). Items already lying
+/// still when first seen never move.
+fn tumble(id: i32, entity: &Entity, age: f32, cube: bool) -> f32 {
+    use std::collections::HashMap;
+    use std::sync::{LazyLock, Mutex};
+    static LANDED: LazyLock<Mutex<HashMap<i32, Option<(f32, f32)>>>> =
+        LazyLock::new(|| Mutex::new(HashMap::new()));
+    const RATE: f32 = 0.38;
+    const SETTLE: f32 = 5.0;
+    let dy = entity.position[1] - entity.previous[1];
+    let across =
+        (entity.position[0] - entity.previous[0]).hypot(entity.position[2] - entity.previous[2]);
+    let flying = dy.abs() > 1e-4 || across > 0.02;
+    let rest_step = if cube { PI / 2.0 } else { PI };
+    let Ok(mut landed) = LANDED.lock() else {
+        return 0.0;
+    };
+    if landed.len() > 2048 {
+        landed.clear();
+    }
+    let state = landed.entry(id).or_insert(if flying || entity.age < 2 {
+        None
+    } else {
+        Some((0.0, -SETTLE))
+    });
+    if flying {
+        *state = None;
+        return (age * RATE) % (2.0 * PI);
+    }
+    let (from, at) = *state.get_or_insert(((age * RATE) % (2.0 * PI), age));
+    let rest = (from / rest_step).round() * rest_step;
+    let t = ((age - at) / SETTLE).clamp(0.0, 1.0);
+    // Ease out with a small rock past the rest face.
+    let ease = 1.0 - (1.0 - t).powi(3);
+    let rock = (t * PI).sin() * (1.0 - t) * 0.15 * (rest - from).signum();
+    from + (rest - from) * ease + rock
+}
+
 fn dropped_item(
     out: &mut Vec<Vertex>,
     id: i32,
@@ -1693,9 +1750,15 @@ fn dropped_item(
     let mut random = JavaRandom::new(187);
     let turn = match style.drops {
         0 => Mat4::from_rotation_y(age / 20.0 + hover),
-        1 if cube => Mat4::from_rotation_y(hover),
+        // Tumbling end over end while it flies, then settling square.
+        1 if cube => {
+            Mat4::from_rotation_y(hover) * Mat4::from_rotation_x(tumble(id, entity, age, true))
+        }
         // Flat on the ground, face up, at its own angle.
-        1 => Mat4::from_rotation_y(hover) * Mat4::from_rotation_x(-PI / 2.0),
+        1 => {
+            Mat4::from_rotation_y(hover)
+                * Mat4::from_rotation_x(-PI / 2.0 + tumble(id, entity, age, false))
+        }
         _ => Mat4::from_rotation_y((-style.view_yaw).to_radians()),
     };
     let mut m = Mat4::from_translation(

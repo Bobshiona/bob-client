@@ -31,6 +31,7 @@ mod gameplay;
 mod glass;
 mod greedy;
 mod hand;
+mod hand_anim;
 mod hardness;
 mod head_items;
 mod hud;
@@ -346,6 +347,14 @@ struct App {
     /// 1.7 Animations: when the attack button was pressed while using an
     /// item (vanilla 1.8 ignores it, so nothing is sent); the hand swings.
     using_swing: Option<Instant>,
+    /// Item Inspect: the item id being shown off and when it started.
+    inspect: Option<(i16, Instant)>,
+    /// Throw Animation: the stack just dropped and when.
+    thrown: Option<(horizon_protocol_47::nbt::Item, Instant)>,
+    /// Kill Effects: the player last near the crosshair (feet) and when,
+    /// and an effect waiting for the next frame to place it.
+    kill_target: Option<([f64; 3], Instant)>,
+    pending_kill: Option<u8>,
     /// The fullbright state the terrain was last meshed with.
     fullbright: bool,
     /// The Clear Glass mode the resources were last loaded with.
@@ -1083,7 +1092,20 @@ impl App {
                 } else {
                     // The binding order of Minecraft.runTick: drop, hotbar,
                     // inventory.
-                    if binds.is(Bind::Drop, key) {
+                    if binds.is(Bind::Inspect, key) {
+                        if self.settings.mods.on(mods::Mod::ItemInspect)
+                            && let Some(item) = &state.hand.item
+                        {
+                            self.inspect = Some((item.id, Instant::now()));
+                        }
+                        None
+                    } else if binds.is(Bind::Drop, key) {
+                        if self.settings.mods.on(mods::Mod::ThrowAnimation)
+                            && let Some(item) = state.hand.item.clone()
+                        {
+                            self.thrown = Some((item, Instant::now()));
+                        }
+                        self.inspect = None;
                         Some(Action::Drop {
                             all: self.modifiers.control_key(),
                         })
@@ -1666,6 +1688,10 @@ impl App {
         {
             self.popup = Some((request, now));
             self.audio.play("random.pop", None, 0.5, 1.2);
+        }
+        let effect = self.settings.mods.get(mods::Mod::KillEffect);
+        if effect != 0 && hypixel::killed_by_me(line, me) {
+            self.pending_kill = Some(effect);
         }
         let sound = self.settings.mods.get(mods::Mod::KillSound);
         if sound != 0 && hypixel::killed_by_me(line, me) {
@@ -2651,7 +2677,38 @@ impl ApplicationHandler for App {
                         }
                     }
                 }
-                if let Some((_, _, entities)) = &pose {
+                if let Some((pose, _, entities)) = &pose {
+                    // Kill Effects: remember the player nearest the
+                    // crosshair; a kill line places its effect there.
+                    if let Some(at) = kill_target(pose.position, pose.yaw, pose.pitch, entities) {
+                        self.kill_target = Some((at, Instant::now()));
+                    }
+                    if let Some(kind) = self.pending_kill.take() {
+                        let at = self
+                            .kill_target
+                            .filter(|(_, when)| when.elapsed() < Duration::from_secs(3))
+                            .map_or_else(
+                                || {
+                                    let yaw = f64::from(pose.yaw).to_radians();
+                                    [
+                                        pose.position[0] - yaw.sin() * 2.5,
+                                        pose.position[1],
+                                        pose.position[2] + yaw.cos() * 2.5,
+                                    ]
+                                },
+                                |(at, _)| at,
+                            );
+                        self.particles.kill_effect(kind, at);
+                        let (sound, pitch) = match kind {
+                            1 => ("ambient.weather.thunder", 1.4),
+                            2 => ("mob.ghast.moan", 1.8),
+                            3 => ("fireworks.blast", 1.0),
+                            4 => ("mob.endermen.portal", 0.6),
+                            5 => ("dig.stone", 0.6),
+                            _ => ("random.orb", 0.8),
+                        };
+                        self.audio.play(sound, Some(at), 0.7, pitch);
+                    }
                     let now = tick.floor() as u64;
                     // Refresh shape snapshots without waiting on the network writer.
                     let world = self.network.as_ref().and_then(|n| n.world.try_read().ok());
@@ -2988,6 +3045,26 @@ impl ApplicationHandler for App {
                             .filter(|s| !first_person && s.game_mode != 3)
                             .and_then(|s| own_body(s, pose, self.settings.skin_parts));
                         let hand_shown = self.view.hand();
+                        // Item Inspect ends on a swing, an item change or its own end.
+                        if let Some((id, at)) = self.inspect
+                            && snapshot.as_ref().is_none_or(|s| {
+                                s.swing.is_some()
+                                    || s.hand.item.as_ref().map(|i| i.id) != Some(id)
+                                    || at.elapsed().as_secs_f32()
+                                        > s.hand.item.as_ref().map_or(0.0, |i| {
+                                            hand_anim::inspect_length(hand_anim::inspect_kind(i))
+                                        })
+                            })
+                        {
+                            self.inspect = None;
+                        }
+                        if self
+                            .thrown
+                            .as_ref()
+                            .is_some_and(|(_, at)| at.elapsed().as_secs_f32() > hand_anim::THROW)
+                        {
+                            self.thrown = None;
+                        }
                         let hand_frame = snapshot
                             .as_ref()
                             .filter(|s| s.game_mode != 3 && hand_shown)
@@ -3032,6 +3109,14 @@ impl ApplicationHandler for App {
                                         self.settings.mods.get(mods::Mod::HeldItemScale),
                                     )
                                     .min(5)],
+                                    inspect: self.inspect.map(|(_, at)| at.elapsed().as_secs_f32()),
+                                    swing_style: hand_anim::SwingStyle::from_choice(
+                                        self.settings.mods.get(mods::Mod::SwingStyle),
+                                    ),
+                                    thrown: self
+                                        .thrown
+                                        .as_ref()
+                                        .map(|(item, at)| (item, at.elapsed().as_secs_f32())),
                                     cast: entities.iter().any(|(_, entity)| {
                                         entity.kind == horizon_world_189::entities::Kind::Object(90)
                                             && entity.data == s.entity_id
@@ -4218,6 +4303,13 @@ fn refresh_period(window: &Window) -> Duration {
 
 fn main() -> Result<(), Box<dyn Error>> {
     lyrics::prewarm();
+    // Parse every cosmetic and emote off the main thread at launch, so the
+    // first emote or locker open does not stall a frame on 1 MB of JSON.
+    let _ = std::thread::Builder::new()
+        .name("bob-cosmetics".into())
+        .spawn(|| {
+            cosmetics::models();
+        });
     if !cfg!(all(target_os = "macos", target_arch = "aarch64")) {
         return Err("This client targets macOS Apple Silicon".into());
     }
@@ -4635,6 +4727,10 @@ fn main() -> Result<(), Box<dyn Error>> {
             Some([parts.next()?.parse().ok()?, parts.next()?.parse().ok()?])
         }),
         using_swing: None,
+        inspect: None,
+        thrown: None,
+        kill_target: None,
+        pending_kill: None,
         fullbright: false,
         // Synced on the first frame.
         clear_glass: u8::MAX,
@@ -4811,6 +4907,40 @@ fn open_menu_packs(click: menu::Click, pause: &mut pause::Pause, settings: &sett
     if click == menu::Click::ResourcePacks {
         pause.open_packs(settings);
     }
+}
+
+/// Kill Effects' target: the player nearest the crosshair within seven
+/// blocks and 30 degrees, by their feet.
+fn kill_target(
+    eye: [f64; 3],
+    yaw: f32,
+    pitch: f32,
+    entities: &[(i32, horizon_world_189::entities::Entity)],
+) -> Option<[f64; 3]> {
+    let (yaw, pitch) = (f64::from(yaw).to_radians(), f64::from(pitch).to_radians());
+    let look = [
+        -yaw.sin() * pitch.cos(),
+        -pitch.sin(),
+        yaw.cos() * pitch.cos(),
+    ];
+    entities
+        .iter()
+        .filter(|(_, e)| matches!(e.kind, horizon_world_189::entities::Kind::Player { .. }))
+        .filter_map(|(_, e)| {
+            let to = [
+                e.position[0] - eye[0],
+                e.position[1] + 1.0 - eye[1],
+                e.position[2] - eye[2],
+            ];
+            let d = to.iter().map(|v| v * v).sum::<f64>().sqrt();
+            if !(0.8..7.0).contains(&d) {
+                return None;
+            }
+            let cos = (to[0] * look[0] + to[1] * look[1] + to[2] * look[2]) / d;
+            (cos > 30f64.to_radians().cos()).then_some((cos, e.position))
+        })
+        .max_by(|a, b| a.0.total_cmp(&b.0))
+        .map(|(_, at)| at)
 }
 
 #[cfg(test)]

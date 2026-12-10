@@ -31,12 +31,14 @@ pub enum Bind {
     Stopwatch,
     /// Opens the cosmetics locker.
     Cosmetics,
+    /// Item Inspect: shows off the held item.
+    Inspect,
     /// AutoText's hotkeys, 0 to `mods::AUTO_TEXTS - 1`.
     AutoText(u8),
 }
 
 /// Every binding in the Controls list's order.
-pub const ALL: [Bind; 36] = [
+pub const ALL: [Bind; 37] = [
     Bind::Forward,
     Bind::Left,
     Bind::Back,
@@ -69,6 +71,7 @@ pub const ALL: [Bind; 36] = [
     Bind::Quickplay,
     Bind::Stopwatch,
     Bind::Cosmetics,
+    Bind::Inspect,
     Bind::AutoText(0),
     Bind::AutoText(1),
     Bind::AutoText(2),
@@ -106,7 +109,8 @@ impl Bind {
             Bind::Quickplay => 29,
             Bind::Stopwatch => 30,
             Bind::Cosmetics => 31,
-            Bind::AutoText(slot) => 32 + usize::from(slot.min(3)),
+            Bind::Inspect => 32,
+            Bind::AutoText(slot) => 33 + usize::from(slot.min(3)),
         }
     }
 
@@ -137,6 +141,7 @@ impl Bind {
             Bind::Quickplay => "Quickplay".into(),
             Bind::Stopwatch => "Stopwatch".into(),
             Bind::Cosmetics => "Cosmetics".into(),
+            Bind::Inspect => "Inspect Item".into(),
             Bind::AutoText(slot) => format!("AutoText {}", slot + 1),
         }
     }
@@ -163,6 +168,7 @@ impl Bind {
             | Bind::Quickplay
             | Bind::Stopwatch
             | Bind::Cosmetics
+            | Bind::Inspect
             | Bind::AutoText(_) => "Bob Client",
         }
     }
@@ -194,6 +200,7 @@ impl Bind {
             Bind::Quickplay => KeyCode::KeyM,
             Bind::Stopwatch => KeyCode::KeyH,
             Bind::Cosmetics => KeyCode::KeyJ,
+            Bind::Inspect => KeyCode::KeyF,
             Bind::AutoText(slot) => {
                 [KeyCode::F6, KeyCode::F7, KeyCode::F9, KeyCode::F10][usize::from(slot.min(3))]
             }

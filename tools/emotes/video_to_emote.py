@@ -32,6 +32,7 @@ import numpy as np
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from mocap_to_emote import bake, euler_zyx, unit  # noqa: E402
 from preview_emote import render  # noqa: E402
+from flow import flow  # noqa: E402
 
 NOSE, L_EAR, R_EAR = 0, 7, 8
 L_SH, R_SH, L_EL, R_EL, L_WR, R_WR = 11, 12, 13, 14, 15, 16
@@ -352,6 +353,96 @@ def find_loop(frames, fps, cycles, seen):
     return start, start + span
 
 
+def zero_phase(values, sigma):
+    """Gaussian smoothing along time with a symmetric kernel: it removes
+    tracking jitter without moving any beat earlier or later."""
+    if sigma <= 0:
+        return values
+    r = int(3 * sigma) + 1
+    k = np.exp(-0.5 * (np.arange(-r, r + 1) / sigma) ** 2)
+    k /= k.sum()
+    flat = values.reshape(len(values), -1)
+    pad = np.pad(flat, ((r, r), (0, 0)), mode='reflect')
+    out = np.stack([np.convolve(pad[:, c], k, mode='valid') for c in range(flat.shape[1])], axis=1)
+    return out.reshape(values.shape)
+
+
+def beat_times(video, audio, start, end):
+    """The music's beat times (seconds in the video), from its audio track or
+    a sibling .m4a; None when there is no audio to read."""
+    import subprocess
+    import tempfile
+    source = Path(audio) if audio else video.with_suffix('.m4a')
+    if not source.exists():
+        source = video
+    with tempfile.TemporaryDirectory() as tmp:
+        wav = Path(tmp) / 'a.wav'
+        cmd = ['ffmpeg', '-v', 'error', '-y', '-ss', f'{start:.3f}']
+        if end:
+            cmd += ['-to', f'{end:.3f}']
+        cmd += ['-i', str(source), '-vn', '-ac', '1', '-ar', '22050', str(wav)]
+        if subprocess.run(cmd).returncode != 0 or not wav.exists() or wav.stat().st_size < 20000:
+            return None, None
+        import librosa
+        y, sr = librosa.load(str(wav), sr=None)
+        tempo, beats = librosa.beat.beat_track(y=y, sr=sr, units='time')
+    tempo = float(np.atleast_1d(tempo)[0])
+    if len(beats) < 8 or tempo <= 0:
+        return None, None
+    return tempo, [start + float(t) for t in beats]
+
+
+def beat_loop(frames, fps, seen, beat_frames, counts, prefer_long, energetic=False):
+    """A loop exactly `count` beats long (for one of `counts`), starting on a
+    beat, where the dancer is seen and moving and the join is least visible.
+    Its length is `count` times the median beat period around it, not the
+    distance between two detected beats: detected beats jitter, and a loop a
+    few frames off the bar drifts further from the song every time it
+    repeats. Returns (score, start, end, count, period in frames)."""
+    s = signals(frames)
+    n = len(s)
+    speed = np.linalg.norm(np.diff(s, axis=0), axis=1)
+    speed = np.append(speed, speed[-1])
+    busy = np.median(speed[seen]) if seen.any() else 0.0
+    beats = np.asarray(beat_frames, dtype=float)
+    best = None
+    for count in counts:
+        for b in range(0, len(beats) - count):
+            local = np.diff(beats[max(0, b - 8):b + count + 9])
+            if len(local) < 2:
+                continue
+            period = float(np.median(local))
+            i = int(round(beats[b]))
+            j = i + int(round(count * period))
+            if i < 0 or j >= n - 1 or j - i < fps * 0.8:
+                continue
+            window = slice(i, j + 1)
+            # A few dropped frames inside a window are already bridged.
+            if seen[window].mean() < 0.96 or speed[window].mean() < 0.6 * busy:
+                continue
+            seam = np.linalg.norm(s[i] - s[j]) + 0.5 * np.linalg.norm((s[i + 1] - s[i]) - (s[j + 1] - s[j]))
+            score = seam - (0.15 * count if prefer_long else 0.0)
+            if energetic:
+                # The demo at full speed, not the walk-through: favour big moves.
+                score = score / max(speed[window].mean() / max(busy, 1e-6), 0.2) ** 2
+            if best is None or score < best[0]:
+                best = (score, i, j, count, period)
+    return best
+
+
+def retime(clip, length):
+    """Stretch a clip's keys so it lasts exactly `length` seconds."""
+    k = length / clip['length']
+    for kinds in clip['tracks'].values():
+        for keys in kinds.values():
+            for key in keys:
+                key[0] = round(key[0] * k, 4)
+    clip['length'] = round(length, 4)
+    if clip.get('loop_from'):
+        clip['loop_from'] = round(clip['loop_from'] * k, 4)
+    return clip
+
+
 def draw_sheet(video, images, frames_at, out):
     import cv2
     capture = cv2.VideoCapture(str(video))
@@ -395,7 +486,7 @@ def main():
     ap.add_argument('--allow-cropped', action='store_true', help='accept frames without both feet in shot')
     ap.add_argument('--cycles', type=int, default=1)
     ap.add_argument('--mirror', action='store_true')
-    ap.add_argument('--smooth', type=int, default=5)
+    ap.add_argument('--smooth', type=int, default=1, help='extra moving-average frames (jitter is already filtered)')
     ap.add_argument('--bend-gain', type=float, default=1.0)
     ap.add_argument('--bob', type=float, default=1.0)
     ap.add_argument('--lean', type=float, default=1.0)
@@ -403,6 +494,10 @@ def main():
     ap.add_argument('--speed', type=float, default=1.0)
     ap.add_argument('--max-lean', type=float, default=30.0,
                     help='cap on whole-body lean (degrees); busy or dark shots can tip the depth estimate')
+    ap.add_argument('--audio', help='audio for the beat (default: VIDEO.m4a beside it, else the video)')
+    ap.add_argument('--counts', help='loop lengths to try, in beats (default 4,8,16; 16,32 for longest)')
+    ap.add_argument('--energetic', action='store_true', help='prefer the biggest-moving beat window')
+    ap.add_argument('--no-beat', action='store_true', help='ignore the music; cut loops by motion only')
     ap.add_argument('--sheet', help='tracked skeleton over the video, to check the dancer')
     ap.add_argument('--preview', help='the emote beside the video, drawn without the game')
     ap.add_argument('--gif', help='the same as an animation')
@@ -430,13 +525,33 @@ def main():
     if np.isnan(worlds).any():
         sys.exit('the dancer was not tracked in part of the range; narrow --start/--end')
     images = np.nan_to_num(images)
+    sigma = fps / 20.0
+    worlds = zero_phase(worlds, sigma)
+    images[:, :, :2] = zero_phase(images[:, :, :2], sigma)
     frames = retarget(images, worlds, args.mirror, size)
     for fr in frames:
         r = fr['root']['rotation']
         r[0] = max(-args.max_lean, min(args.max_lean, r[0]))
         r[2] = max(-args.max_lean, min(args.max_lean, r[2]))
     i, j = (0, len(frames) - 1)
-    if args.loop == 'auto':
+    tempo, beats = (None, None) if args.no_beat or args.loop == 'none' else \
+        beat_times(video, args.audio, a / fps, b / fps if args.end else None)
+    chosen = None
+    if beats:
+        beat_frames = [(t - a / fps) * fps for t in beats]
+        counts = [int(c) for c in args.counts.split(',')] if args.counts else \
+            ([16, 32] if args.loop == 'longest' else [4, 8, 16])
+        counts = [c for c in counts if c * 60.0 / tempo <= args.max + 0.01] or [min(counts)]
+        chosen = beat_loop(frames, fps, seen, beat_frames, counts, args.loop == 'longest', args.energetic)
+    if beats and not chosen:
+        print(f'NO_BEAT_WINDOW {len(beats)} beats, seen {seen.mean():.2f}')
+    exact = None
+    if chosen:
+        _, i, j, count, period = chosen
+        exact = count * period / fps
+        print(f'BEAT {60 * fps / period:.1f} bpm, loop {count} beats {(a + i) / fps:.2f}s to {(a + j) / fps:.2f}s'
+              f' ({exact:.3f}s)')
+    elif args.loop == 'auto':
         i, j = find_loop(frames, fps, args.cycles, seen)
         print(f'LOOP {(a + i) / fps:.2f}s to {(a + j) / fps:.2f}s ({(j - i) / fps:.2f}s)')
     elif args.loop == 'longest':
@@ -445,9 +560,11 @@ def main():
     spec = {
         'smooth': args.smooth, 'bend_gain': args.bend_gain, 'bob': args.bob, 'lean': args.lean,
         'turn': args.turn, 'speed': args.speed, 'travel': 0.0, 'upright': 'level',
-        'loop_from': 0.0, 'loop_blend': 0.15,
+        'loop_from': 0.0, 'loop_blend': 0.12,
     }
-    clip = bake(frames[i:j + 1], fps, spec)
+    clip = flow(bake(frames[i:j + 1], fps, spec), 'tracked')
+    if exact:
+        clip = retime(clip, exact)
     path = Path(args.out) / f'{args.id}.json'
     emote = json.loads(path.read_text()) if path.exists() else {
         'id': args.id, 'name': args.name or args.id, 'slot': 'emote', 'parts': [], 'clips': {}}

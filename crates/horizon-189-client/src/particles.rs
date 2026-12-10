@@ -112,6 +112,22 @@ enum Style {
     Smoke,
     NormalExplosion,
     LargeExplosion,
+    /// Bob's Kill Effects: scripted motion (`Fx`).
+    Fx,
+}
+
+/// A Kill Effect particle's own motion: gravity (blocks/tick², negative
+/// rises), drag kept per tick, a pull toward a point (Black Hole), and
+/// whether it plays the firework spark's eight frames.
+#[derive(Clone, Copy)]
+struct Fx {
+    gravity: f64,
+    drag: f64,
+    pull: Option<([f64; 3], f64)>,
+    spark: bool,
+    /// Colour fades to this over its life.
+    fade: [f32; 3],
+    start: [f32; 3],
 }
 
 struct Huge {
@@ -132,6 +148,7 @@ struct Particle {
     /// `EntityDiggingFX`: the block texture layer and its 4-pixel jitter.
     block: Option<(u32, [f32; 2])>,
     on_ground: bool,
+    fx: Option<Fx>,
 }
 
 struct Emitter {
@@ -148,6 +165,8 @@ pub struct Particles {
     seed: u64,
     huge: Vec<Huge>,
     collision: CollisionCache,
+    /// Kill Effects still to fire: ticks to wait, effect, where.
+    scheduled: Vec<(u32, u8, [f64; 3])>,
 }
 
 impl Default for Particles {
@@ -159,6 +178,7 @@ impl Default for Particles {
             seed: 0x2545_F491_4F6C_DD1D,
             huge: Vec::new(),
             collision: CollisionCache::default(),
+            scheduled: Vec::new(),
         }
     }
 }
@@ -317,6 +337,7 @@ impl Particles {
             texture: 7,
             block: None,
             on_ground: false,
+            fx: None,
         });
     }
 
@@ -420,6 +441,7 @@ impl Particles {
             texture: if magic { 66 } else { 65 },
             block: None,
             on_ground: false,
+            fx: None,
         };
         // The constructor runs one onUpdate.
         if Self::update(&mut particle) {
@@ -474,6 +496,7 @@ impl Particles {
             texture: 0,
             block: Some((layer, jitter)),
             on_ground: false,
+            fx: None,
         });
     }
 
@@ -582,8 +605,21 @@ impl Particles {
                 }
             }
         }
+        let mut scheduled = std::mem::take(&mut self.scheduled);
+        scheduled.retain_mut(|(wait, kind, at)| {
+            if *wait == 0 {
+                self.kill_stage(*kind, *at);
+                false
+            } else {
+                *wait -= 1;
+                true
+            }
+        });
+        self.scheduled.extend(scheduled);
         self.particles.retain_mut(|particle| {
-            if particle.block.is_some() {
+            if particle.fx.is_some() {
+                Self::update_fx(particle)
+            } else if particle.block.is_some() {
                 Self::update_digging(particle, world, &mut self.collision)
             } else if particle.style == Style::Crit {
                 Self::update(particle)
@@ -591,6 +627,290 @@ impl Particles {
                 Self::update_visual(particle, world, &mut self.collision)
             }
         });
+    }
+
+    fn update_fx(particle: &mut Particle) -> bool {
+        particle.previous = particle.position;
+        if particle.age >= particle.max_age {
+            return false;
+        }
+        particle.age += 1;
+        let Some(fx) = particle.fx else {
+            return false;
+        };
+        if let Some((to, strength)) = fx.pull {
+            for axis in 0..3 {
+                particle.motion[axis] += (to[axis] - particle.position[axis]) * strength;
+            }
+        }
+        for axis in 0..3 {
+            particle.position[axis] += particle.motion[axis];
+            particle.motion[axis] *= fx.drag;
+        }
+        particle.motion[1] -= fx.gravity;
+        let t = particle.age as f32 / particle.max_age as f32;
+        particle.color = std::array::from_fn(|c| fx.start[c] + (fx.fade[c] - fx.start[c]) * t);
+        true
+    }
+
+    fn unit(&mut self) -> [f64; 3] {
+        loop {
+            let d = [
+                self.random() * 2.0 - 1.0,
+                self.random() * 2.0 - 1.0,
+                self.random() * 2.0 - 1.0,
+            ];
+            let l = d.iter().map(|v| v * v).sum::<f64>();
+            if l > 0.01 && l <= 1.0 {
+                let l = l.sqrt();
+                return d.map(|v| v / l);
+            }
+        }
+    }
+
+    /// Bob's Kill Effects at a body's feet (`at`): 1 Lightning, 2 Soul Rise,
+    /// 3 Confetti, 4 Black Hole, 5 Crimson Burst, 6 Gold Rain. Purely
+    /// visual and local; Minimal particles shows none.
+    pub fn kill_effect(&mut self, kind: u8, at: [f64; 3]) {
+        if self.setting == 2 {
+            return;
+        }
+        self.kill_stage(kind, at);
+        match kind {
+            // Soul Rise keeps rising for a second; Black Hole bursts once
+            // its ring has drawn in; Gold Rain keeps falling.
+            2 => (1..=4).for_each(|k| self.scheduled.push((k * 4, 20 + kind, at))),
+            4 => self.scheduled.push((16, 40, at)),
+            6 => (1..=6).for_each(|k| self.scheduled.push((k * 3, 60, at))),
+            _ => {}
+        }
+    }
+
+    fn kill_stage(&mut self, stage: u8, at: [f64; 3]) {
+        let [x, y, z] = at;
+        let mut out = Vec::new();
+        match stage {
+            // Lightning: a forked bolt from the sky to the body, a flash
+            // ring at its foot and embers.
+            1 => {
+                let (mut bx, mut bz) = (x, z);
+                for step in 0..48 {
+                    let h = y + 12.0 - f64::from(step) * 0.25;
+                    bx += (self.random() - 0.5) * 0.35;
+                    bz += (self.random() - 0.5) * 0.35;
+                    let t = f64::from(step) / 48.0;
+                    let (cx, cz) = (bx + (x - bx) * t * t, bz + (z - bz) * t * t);
+                    fx(
+                        &mut out,
+                        [cx, h, cz],
+                        [0.0; 3],
+                        6,
+                        0,
+                        [0.85, 0.92, 1.0],
+                        [0.35, 0.45, 1.0],
+                        2.2,
+                        (0.0, 0.5, false),
+                        None,
+                    );
+                    if step % 9 == 4 {
+                        // A fork.
+                        let d = self.unit();
+                        for k in 1..6 {
+                            let k = f64::from(k) * 0.22;
+                            fx(
+                                &mut out,
+                                [cx + d[0] * k, h - k * 0.6, cz + d[2] * k],
+                                [0.0; 3],
+                                5,
+                                0,
+                                [0.7, 0.8, 1.0],
+                                [0.2, 0.3, 0.9],
+                                1.4,
+                                (0.0, 0.5, false),
+                                None,
+                            );
+                        }
+                    }
+                }
+                for k in 0..40 {
+                    let a = f64::from(k) / 40.0 * std::f64::consts::TAU;
+                    fx(
+                        &mut out,
+                        [x, y + 0.1, z],
+                        [a.cos() * 0.32, 0.02, a.sin() * 0.32],
+                        12,
+                        0,
+                        [1.0, 1.0, 1.0],
+                        [0.4, 0.5, 1.0],
+                        1.6,
+                        (0.0, 0.82, false),
+                        None,
+                    );
+                }
+                for _ in 0..30 {
+                    let d = self.unit();
+                    fx(
+                        &mut out,
+                        [x, y + 0.5, z],
+                        [d[0] * 0.25, d[1].abs() * 0.35, d[2] * 0.25],
+                        22 + (self.random() * 12.0) as u32,
+                        0,
+                        [1.0, 0.95, 0.7],
+                        [1.0, 0.4, 0.1],
+                        1.1,
+                        (0.04, 0.9, true),
+                        None,
+                    );
+                }
+            }
+            // Soul Rise: pale wisps spiralling up out of the body.
+            2 | 22 => {
+                for k in 0..14 {
+                    let a = self.random() * std::f64::consts::TAU;
+                    let r = 0.25 + self.random() * 0.2;
+                    let h = y + 0.2 + self.random() * 1.6;
+                    let spin = if k % 2 == 0 { 0.06 } else { -0.06 };
+                    fx(
+                        &mut out,
+                        [x + a.cos() * r, h, z + a.sin() * r],
+                        [-a.sin() * spin, 0.06 + self.random() * 0.04, a.cos() * spin],
+                        34 + (self.random() * 16.0) as u32,
+                        (self.random() * 3.0) as u8,
+                        [0.75, 0.95, 1.0],
+                        [0.2, 0.35, 0.8],
+                        1.8,
+                        (-0.002, 0.96, false),
+                        None,
+                    );
+                }
+            }
+            // Confetti: a bright burst that flutters down.
+            3 => {
+                const COLORS: [[f32; 3]; 6] = [
+                    [1.0, 0.25, 0.35],
+                    [1.0, 0.85, 0.2],
+                    [0.3, 0.9, 0.45],
+                    [0.25, 0.6, 1.0],
+                    [0.85, 0.4, 1.0],
+                    [1.0, 0.55, 0.15],
+                ];
+                for k in 0..90 {
+                    let d = self.unit();
+                    let c = COLORS[k % COLORS.len()];
+                    fx(
+                        &mut out,
+                        [x, y + 1.2, z],
+                        [d[0] * 0.38, d[1].abs() * 0.45 + 0.15, d[2] * 0.38],
+                        40 + (self.random() * 25.0) as u32,
+                        0,
+                        c,
+                        c,
+                        1.1,
+                        (0.012, 0.88, true),
+                        None,
+                    );
+                }
+            }
+            // Black Hole: a dark ring that spirals into the body...
+            4 => {
+                let centre = [x, y + 1.0, z];
+                for k in 0..70 {
+                    let a = f64::from(k) / 70.0 * std::f64::consts::TAU;
+                    let r = 2.2 + self.random() * 0.6;
+                    let h = y + 0.2 + self.random() * 1.8;
+                    fx(
+                        &mut out,
+                        [x + a.cos() * r, h, z + a.sin() * r],
+                        [-a.sin() * 0.18, 0.0, a.cos() * 0.18],
+                        18,
+                        (self.random() * 4.0) as u8 + 4,
+                        [0.45, 0.2, 0.85],
+                        [0.05, 0.0, 0.12],
+                        2.0,
+                        (0.0, 0.86, false),
+                        Some((centre, 0.03)),
+                    );
+                }
+            }
+            // ...then bursts out of it.
+            40 => {
+                for _ in 0..60 {
+                    let d = self.unit();
+                    fx(
+                        &mut out,
+                        [x, y + 1.0, z],
+                        d.map(|v| v * 0.55),
+                        18 + (self.random() * 10.0) as u32,
+                        0,
+                        [0.95, 0.85, 1.0],
+                        [0.4, 0.1, 0.8],
+                        1.1,
+                        (0.0, 0.84, true),
+                        None,
+                    );
+                }
+            }
+            // Crimson Burst: a red flash and a ring of dust settling.
+            5 => {
+                for _ in 0..70 {
+                    let d = self.unit();
+                    fx(
+                        &mut out,
+                        [x, y + 1.0, z],
+                        [d[0] * 0.3, d[1] * 0.3 + 0.12, d[2] * 0.3],
+                        26 + (self.random() * 14.0) as u32,
+                        (self.random() * 3.0) as u8,
+                        [0.95, 0.08, 0.12],
+                        [0.3, 0.0, 0.02],
+                        1.6,
+                        (0.02, 0.86, false),
+                        None,
+                    );
+                }
+                for k in 0..36 {
+                    let a = f64::from(k) / 36.0 * std::f64::consts::TAU;
+                    fx(
+                        &mut out,
+                        [x, y + 0.05, z],
+                        [a.cos() * 0.22, 0.0, a.sin() * 0.22],
+                        20,
+                        0,
+                        [0.9, 0.1, 0.1],
+                        [0.25, 0.0, 0.0],
+                        1.2,
+                        (0.0, 0.85, false),
+                        None,
+                    );
+                }
+            }
+            // Gold Rain: coins tumble out of the air over the body.
+            6 | 60 => {
+                for _ in 0..16 {
+                    let a = self.random() * std::f64::consts::TAU;
+                    let r = self.random() * 1.2;
+                    fx(
+                        &mut out,
+                        [
+                            x + a.cos() * r,
+                            y + 3.2 + self.random() * 0.8,
+                            z + a.sin() * r,
+                        ],
+                        [0.0, -0.05, 0.0],
+                        28 + (self.random() * 10.0) as u32,
+                        0,
+                        [1.0, 0.85, 0.25],
+                        [0.9, 0.55, 0.05],
+                        1.1,
+                        (0.02, 0.95, true),
+                        None,
+                    );
+                }
+            }
+            _ => {}
+        }
+        let over = (self.particles.len() + out.len()).saturating_sub(MAX_PARTICLES);
+        self.particles.drain(..over.min(self.particles.len()));
+        self.particles.extend(out);
     }
 
     /// `EntityFX.renderParticle` quads, growing to full size as
@@ -611,7 +931,7 @@ impl Particles {
         for particle in &self.particles {
             let grow = if matches!(
                 particle.style,
-                Style::Digging | Style::LargeExplosion | Style::NormalExplosion
+                Style::Digging | Style::LargeExplosion | Style::NormalExplosion | Style::Fx
             ) {
                 1.0
             } else {
@@ -624,10 +944,16 @@ impl Particles {
                 (particle.previous[a] + (particle.position[a] - particle.previous[a]) * p
                     - origin[a] as f64) as f32
             }));
-            let (u, v) = (
-                f32::from(particle.texture % 16) * 8.0,
-                f32::from(particle.texture / 16) * 8.0,
-            );
+            let texture = match particle.fx {
+                // ParticleFirework.Spark: frames 160..167, last first.
+                Some(fx) if fx.spark => {
+                    160 + 7
+                        - ((particle.age as f32 + partial) * 8.0 / particle.max_age.max(1) as f32)
+                            .clamp(0.0, 7.0) as u8
+                }
+                _ => particle.texture,
+            };
+            let (u, v) = (f32::from(texture % 16) * 8.0, f32::from(texture / 16) * 8.0);
             let corners = [
                 at - right * size - up * size,
                 at + right * size - up * size,
@@ -677,9 +1003,79 @@ impl Particles {
     }
 }
 
+#[allow(clippy::too_many_arguments)]
+fn fx(
+    out: &mut Vec<Particle>,
+    at: [f64; 3],
+    motion: [f64; 3],
+    life: u32,
+    texture: u8,
+    color: [f32; 3],
+    fade: [f32; 3],
+    scale: f32,
+    fx: (f64, f64, bool),
+    pull: Option<([f64; 3], f64)>,
+) {
+    out.push(Particle {
+        style: Style::Fx,
+        position: at,
+        previous: at,
+        motion,
+        age: 0,
+        max_age: life.max(1),
+        color,
+        scale,
+        texture,
+        block: None,
+        on_ground: false,
+        fx: Some(Fx {
+            gravity: fx.0,
+            drag: fx.1,
+            pull,
+            spark: fx.2,
+            fade,
+            start: color,
+        }),
+    });
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn every_kill_effect_draws_and_clears_itself() {
+        for kind in 1..=6 {
+            let mut p = Particles::default();
+            p.kill_effect(kind, [0.0, 64.0, 0.0]);
+            let mut peak = p.particles.len();
+            for _ in 0..30 {
+                p.tick(&[], None);
+                peak = peak.max(p.particles.len());
+            }
+            assert!(peak >= 30, "effect {kind} spawned only {peak}");
+            let mut vertices = Vec::new();
+            p.draw(&mut vertices, 0.5, [0; 3], 0.0, 0.0);
+            assert!(
+                vertices
+                    .iter()
+                    .all(|v| v.position.iter().chain(&v.uv).all(|v| v.is_finite()))
+            );
+            for _ in 0..200 {
+                p.tick(&[], None);
+            }
+            assert!(
+                p.particles.is_empty() && p.scheduled.is_empty(),
+                "effect {kind} lingers"
+            );
+        }
+        let mut minimal = Particles {
+            setting: 2,
+            ..Particles::default()
+        };
+        minimal.kill_effect(3, [0.0; 3]);
+        assert!(minimal.particles.is_empty());
+    }
 
     #[test]
     fn huge_explosion_emits_six_children_for_eight_ticks_then_expires() {

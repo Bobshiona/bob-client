@@ -44,7 +44,7 @@ const FIXED_LAYERS: u32 = 16;
 const EMPTY_LAYER: u32 = FIXED_LAYERS - 1;
 const PAGE_LAYERS: u32 = 64;
 /// Layers for system-font glyphs (`sysfont`), after the unicode pages.
-const SYSTEM_LAYERS: u32 = 16;
+const SYSTEM_LAYERS: u32 = 32;
 /// Layers for covers and pack icons: 64 cells of 128 pixels each.
 const ICON_LAYERS: u32 = 16;
 const ICON_BASE: u32 = FIXED_LAYERS + PAGE_LAYERS + SYSTEM_LAYERS;
@@ -621,8 +621,7 @@ impl<'a> Canvas<'a> {
         let pixels = self.system_pixels(size);
         let advance: f32 = text
             .chars()
-            .filter_map(|c| font.glyph(pixels, weight, c))
-            .map(|g| g.advance)
+            .filter_map(|c| font.advance(pixels, weight, c))
             .sum();
         advance / self.system_factor()
     }

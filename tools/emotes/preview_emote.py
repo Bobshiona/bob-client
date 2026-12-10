@@ -120,15 +120,33 @@ def skeleton(clip, t):
     def place(p):
         return offset + middle + root_r @ (np.asarray(p, float) - middle)
 
+    # The spine (models.rs): the chest turns about the waist; head and arms
+    # ride on it, the hips stay.
+    waist = np.array([0.0, 7.0, 0.0])
+    spine, _ = pose(clip, 'body_bend', t)
+    if spine is not None and abs(spine[0]) > 1e-3:
+        ax = math.radians(spine[1])
+        axis = np.array([math.cos(ax), 0.0, math.sin(ax)])
+        ang = math.radians(spine[0])
+
+        def chest(p):
+            d = np.asarray(p, float) - waist
+            c, s = math.cos(ang), math.sin(ang)
+            return waist + d * c + np.cross(axis, d) * s + axis * np.dot(axis, d) * (1 - c)
+    else:
+        def chest(p):
+            return np.asarray(p, float)
+
     lines = []
-    body = [(-4, 0, 0), (4, 0, 0), (4, 12, 0), (-4, 12, 0), (-4, 0, 0)]
+    body = [chest((-4, 0, 0)), chest((4, 0, 0)), chest((4, 7, 0)), (4, 12, 0), (-4, 12, 0),
+            chest((-4, 7, 0)), chest((-4, 0, 0))]
     lines.append(('body', [place(p) for p in body]))
     head_rot, _ = pose(clip, 'head', t)
     hr = zyx(head_rot) if head_rot is not None else np.eye(3)
     cube = [(-4, -8, -4), (4, -8, -4), (4, 0, -4), (-4, 0, -4), (-4, -8, -4)]
-    lines.append(('head', [place(hr @ np.array(p, float)) for p in cube]))
+    lines.append(('head', [place(chest(hr @ np.array(p, float))) for p in cube]))
     nose = [(0, -4, -4), (0, -4, -6)]
-    lines.append(('nose', [place(hr @ np.array(p, float)) for p in nose]))
+    lines.append(('nose', [place(chest(hr @ np.array(p, float))) for p in nose]))
     for bone, (pivot, cx, joint, end) in LIMBS.items():
         rot, _ = pose(clip, bone, t)
         r = zyx(rot) if rot is not None else np.eye(3)
@@ -138,7 +156,8 @@ def skeleton(clip, t):
         if b is not None and abs(b[0]) > 1e-3:
             piv = np.array([cx, joint, 0.0])
             pts[2] = bend_point(pts[2], math.radians(b[0]), math.radians(b[1]), piv)
-        lines.append((bone, [place(np.array(pivot) + r @ p) for p in pts]))
+        on = chest if 'arm' in bone else (lambda q: np.asarray(q, float))
+        lines.append((bone, [place(on(np.array(pivot) + r @ p)) for p in pts]))
     return lines
 
 

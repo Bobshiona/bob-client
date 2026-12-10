@@ -381,7 +381,9 @@ fn held_item(
     registry: &Registry,
     used: Option<f32>,
     cast: bool,
+    spin: f32,
 ) {
+    let kind = crate::hand_anim::inspect_kind(item);
     if item.id == 397 {
         crate::head_items::mesh(
             out,
@@ -405,14 +407,17 @@ fn held_item(
             96 | 151 | 167 | 178 => Mat4::from_translation(Vec3::new(0.0, 5.0 / 16.0, 0.0)),
             _ => Mat4::IDENTITY,
         };
-        let m =
-            m * Mat4::from_scale(Vec3::splat(2.0)) * display * Mat4::from_scale(Vec3::splat(0.5));
+        let m = m
+            * Mat4::from_scale(Vec3::splat(2.0))
+            * display
+            * Mat4::from_scale(Vec3::splat(0.5))
+            * crate::hand_anim::spin(kind, spin, false);
         registry.held_block(out, item, m);
         return;
     }
     generated_item(
         out,
-        m * first_person_generated(item.id),
+        m * first_person_generated(item.id) * crate::hand_anim::spin(kind, spin, true),
         item,
         registry,
         used,
@@ -700,6 +705,12 @@ pub struct Frame<'a> {
     pub millis: u64,
     /// Held Item Size: 1 is vanilla.
     pub item_scale: f32,
+    /// Seconds into Item Inspect, while it plays.
+    pub inspect: Option<f32>,
+    /// The Swing Style mod.
+    pub swing_style: crate::hand_anim::SwingStyle,
+    /// A just-dropped stack flying out of the hand, and seconds since.
+    pub thrown: Option<(&'a Item, f32)>,
 }
 
 /// The first-person hand and held item in view space.
@@ -725,12 +736,30 @@ pub fn draw(
     } else {
         0.0
     };
+    if let Some((thrown, seconds)) = frame.thrown
+        && let Some((flight, tumble)) = crate::hand_anim::throw_pose(seconds)
+    {
+        let at = item_pose(m * flight, 0.0, 0.0, 0.0, None, None)
+            * Mat4::from_scale(Vec3::splat(frame.item_scale));
+        held_item(out, at, thrown, registry, None, false, tumble);
+    }
     match &state.item {
         Some(item) => {
-            m = item_pose(m, equip, frame.swing, using_swing, used, use_action(item))
+            let action = use_action(item);
+            let inspect = frame.inspect.filter(|_| used.is_none()).and_then(|s| {
+                crate::hand_anim::inspect_pose(crate::hand_anim::inspect_kind(item), s)
+            });
+            let (pre, swing, spin) = match inspect {
+                Some((view, spin)) => (view, 0.0, spin),
+                None if used.is_none() => {
+                    crate::hand_anim::styled_swing(frame.swing_style, frame.swing)
+                }
+                None => (Mat4::IDENTITY, frame.swing, 0.0),
+            };
+            m = item_pose(m * pre, equip, swing, using_swing, used, action)
                 * Mat4::from_scale(Vec3::splat(frame.item_scale));
             let start = out.len();
-            held_item(out, m, item, registry, used, frame.cast);
+            held_item(out, m, item, registry, used, frame.cast, spin);
             if let Some(layer) = registry
                 .sprite("enchanted_item_glint")
                 .filter(|_| item.id != 397 && crate::models::has_glint(item))

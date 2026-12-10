@@ -6317,3 +6317,46 @@ poses accurate, names recognisable without naming real people.
   ships. 92 icons now: a second icon page in art layer 20 (was reserved);
   `pack_bob_ui_kit.py` writes `ui-icons-2.png` and `ICONS_PER_PAGE`.
 - The store and pricing draft lives in the project docs (store-plan.md).
+
+## 194 — Item inspect, swing styles, throw, item physics tumble, kill effects; emotes on the beat
+
+Base 24865b4574 (193). The owner: emotes lag sometimes, a settings page drops
+letters, the dances look robotic and off the rhythm ("make them like Lunar"),
+add a sword inspect that works on any sword and texture, inspects for the bow,
+knockback stick and rod, item physics (3D or 2D) with a flowing hand drop,
+creative kill animations, and this year's most recognisable trending dances.
+
+- Missing letters: measuring and fitting text rasterised every candidate size
+  and flooded the 256 px glyph atlas. `SystemFont::advance` measures without
+  rasterising; the system text array has 32 layers (was 16).
+- Emote lag: the first emote parsed every cosmetic's JSON on the main thread.
+  A `bob-cosmetics` thread warms `cosmetics::models()` at start-up.
+- A spine: `body_bend` bends the chest about the waist (head, arms and upper
+  body follow); the hips counter-bend. Clips use it for leans and rolls.
+- Every dance is tracked from video (the hand-keyed dance loops are gone).
+  `video_to_emote.py` finds the song's beats with librosa and cuts each loop
+  on a whole number of beats, exactly `count` times the median local beat
+  period (detected beats jitter; a loop a few frames off the bar drifts from
+  the song every time it repeats), then retimes the keys to that length.
+  `flow.py` adds follow-through on the spine, elbows, knees and head only.
+  `--energetic` picks the full-speed demo over a walk-through. `sync_check.py`
+  renders a local side-by-side with the original song at original speed to
+  check the rhythm; no audio is in the repo or the app.
+- New trending dances (puns, no real names): Tutti Hootie, Hooked, Shake Down,
+  Quantum Groove, Motion Mode, Running Man; Gemini icons in the existing style
+  (98 icons). Re-sourced: Take the L, Shoot, Nae Nae, Hit the Woah.
+- Item Inspect (F, World > Item Inspect): swords and axes get a blade
+  inspect (lift, roll to the flat, tip turn, flip back), the bow a draw-line
+  sight, the knockback stick and blaze rod a twirl, the rod a cast flick,
+  anything else a toss. Built from the held item's own model, so every texture
+  pack works; it ends on any swing or item change.
+- Swing Style (Vanilla, Smooth, Slash, Spin, Push, Chop), looks only; hits
+  are unchanged. Throw Animation: a dropped stack flies out of the hand.
+- Item Physics now tumbles items end over end while they fly, then eases them
+  to the nearest resting face; items already lying still never move.
+- Kill Effect (Lightning, Soul Rise, Confetti, Black Hole, Crimson Burst,
+  Gold Rain): plays where your kill was (the player nearest the crosshair in
+  the last 3 s), only for you, on your own kill message; Minimal particles
+  shows none.
+- Tests: kill effects spawn and clear, inspects and swing styles rest at both
+  ends, measuring text packs no glyphs. Client tests: 375 pass, 19 ignored.

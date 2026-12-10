@@ -243,6 +243,13 @@ const FILES: &[(&str, &str)] = files![
     "emote_doja_groove",
     "emote_hot_to_go",
     "emote_slide_right",
+    // 2026 trends (tracked from video, cut on the beat).
+    "emote_hootie_frutti",
+    "emote_addicted",
+    "emote_shake_dat",
+    "emote_hit_the_quan",
+    "emote_motion_party",
+    "emote_running_man",
     // Meme loops and taunts.
     "emote_six_seven",
     "emote_aura_farm",

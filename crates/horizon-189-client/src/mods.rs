@@ -36,6 +36,10 @@ pub enum Mod {
     Items2d,
     Skin3d,
     ClearGlass,
+    SwingStyle,
+    ItemInspect,
+    ThrowAnimation,
+    KillEffect,
 }
 
 /// Where a mod's row lives.
@@ -77,7 +81,7 @@ pub const HYPIXEL: u8 = 0;
 pub const INTERFACE: u8 = 1;
 pub const WORLD: u8 = 2;
 
-pub const OPTIONS: [Spec; 28] = [
+pub const OPTIONS: [Spec; 32] = [
     Spec {
         id: "toggle_sneak",
         title: "Toggle Sneak",
@@ -301,6 +305,46 @@ pub const OPTIONS: [Spec; 28] = [
         choices: &["Off", "Frame", "Invisible"],
         default: 0,
         home: Home::Group(WORLD),
+    },
+    Spec {
+        id: "swing_style",
+        title: "Swing Style",
+        note: "How the held item swings (looks only)",
+        choices: &["Vanilla", "Smooth", "Slash", "Spin", "Push", "Chop"],
+        default: 0,
+        home: Home::Group(WORLD),
+    },
+    Spec {
+        id: "item_inspect",
+        title: "Item Inspect (F)",
+        note: "Show off the held item: any sword, bow, rod",
+        choices: SWITCH,
+        default: 1,
+        home: Home::Group(WORLD),
+    },
+    Spec {
+        id: "throw_animation",
+        title: "Throw Animation",
+        note: "Dropped items fly out of the hand",
+        choices: SWITCH,
+        default: 1,
+        home: Home::Group(WORLD),
+    },
+    Spec {
+        id: "kill_effect",
+        title: "Kill Effect",
+        note: "Plays where your kill falls (only you see it)",
+        choices: &[
+            "Off",
+            "Lightning",
+            "Soul Rise",
+            "Confetti",
+            "Black Hole",
+            "Crimson Burst",
+            "Gold Rain",
+        ],
+        default: 0,
+        home: Home::Beside("hit_color"),
     },
 ];
 

@@ -74,6 +74,8 @@ pub struct SystemFont {
     /// Heading, label, body and mono.
     faces: [Option<FontVec>; 4],
     glyphs: HashMap<(u32, Weight, char), Option<Glyph>>,
+    /// Advances measured without rasterising (layout and fitting only).
+    advances: HashMap<(u32, Weight, char), Option<f32>>,
     /// Shelf packer: layer, x, y and the current row height.
     shelf: (u32, u32, u32, u32),
     /// A glyph found no room: the atlas starts over next frame.
@@ -121,6 +123,7 @@ impl SystemFont {
             display: None,
             faces: [None, None, None, None],
             glyphs: HashMap::new(),
+            advances: HashMap::new(),
             shelf: (0, 0, 0, 0),
             full: false,
             pending: Vec::new(),
@@ -177,6 +180,25 @@ impl SystemFont {
             self.glyphs.insert(key, glyph);
         }
         glyph
+    }
+
+    /// How far `c` advances the pen at `pixels`, without rasterising or
+    /// packing it: measuring text (fitting a title, ellipsising a label)
+    /// must not fill the atlas with sizes that are never drawn.
+    pub fn advance(&mut self, pixels: u32, weight: Weight, c: char) -> Option<f32> {
+        let key = (pixels, weight, c);
+        if let Some(advance) = self.advances.get(&key) {
+            return *advance;
+        }
+        let advance = self.font(weight).and_then(|font| {
+            let id = font.glyph_id(c);
+            (id.0 != 0).then(|| font.as_scaled(PxScale::from(pixels as f32)).h_advance(id))
+        });
+        if self.advances.len() > 50_000 {
+            self.advances.clear();
+        }
+        self.advances.insert(key, advance);
+        advance
     }
 
     /// Before a frame's text: once the atlas filled, or is into its last
@@ -324,5 +346,25 @@ mod tests {
         // Early layers alone never trigger a reset.
         font.start_frame();
         assert_eq!(font.glyph(60, Weight::Regular, c), Some(again));
+    }
+
+    #[test]
+    fn measuring_text_packs_nothing() {
+        let mut font = SystemFont::new(10, 2, 64);
+        if !font.available() {
+            return;
+        }
+        // Fitting a title tries many sizes; none of them may take atlas room.
+        for pixels in 20..200 {
+            for c in "LYRICS Cover placement".chars() {
+                font.advance(pixels, Weight::Regular, c);
+            }
+        }
+        assert!(font.pending.is_empty() && !font.full);
+        let a = font.advance(32, Weight::Regular, 'A').unwrap();
+        assert_eq!(
+            Some(a),
+            font.glyph(32, Weight::Regular, 'A').map(|g| g.advance)
+        );
     }
 }
