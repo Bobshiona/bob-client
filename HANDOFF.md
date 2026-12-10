@@ -6159,3 +6159,38 @@ sit in the mod menu; they want a key like the emote wheel.
   still shows the live player with what is worn, and emote cards play on it.
 - The Cosmetics poster and its rows are no longer in the mod menu (53
   posters; Gameplay tab 24).
+
+## 189 — Unlimited FPS no longer waits on the display (mailbox presenter)
+
+Base e86151ead5 (188). The owner: Unlimited stutters, and OneClient's FPS
+counter reads far higher.
+
+- Measured cause (bench world, windowed 1440x900 on the built-in display,
+  `--smoke-fps-limit 4294967295`, base binary): Unlimited counted **60 FPS**
+  (frame interval p50 16.65 ms, p99 17.1 ms). A sample of the main thread put
+  95% of it in `-[CAMetalLayer nextDrawable]`: drawing straight into
+  drawables tied the game loop to the refresh, and input was sampled up to a
+  refresh early and unevenly. Automatic Max FPS also reconfigured the
+  surface every time it switched between one and two frames in flight.
+- `mailbox.rs`: whenever frames aren't vsync-paced (Unlimited, any FPS
+  cap, the unfocused/hidden throttles) the game renders into its own target
+  and a presenter thread owns the drawables (Fifo, two): it takes one as the
+  display frees it, waits until a lead before the next refresh (4 ms; +1 ms
+  per missed refresh, -0.25 ms per 240 on time, 2 ms to 3/4 period), copies
+  the newest finished frame and presents it. Queue order keeps each copy
+  whole. The presenter runs at user-interactive QoS. The game waits only on
+  its own frames in flight (one, or two with Max FPS); switching that no
+  longer reconfigures anything. Display mode (vsync) keeps the pacer.
+- The presenter holds its own reference to the surface until joined, so the
+  window is always dropped on the main thread (the first build hung on exit
+  when the presenter dropped the last one).
+- Smoke runs with `--smoke-fps-limit` now keep that limit (they followed the
+  display before), and frame stats add whole-run counts over 8 and 16 ms and
+  the run maximum; the presenter reports `PRESENT_INTERVAL_US` and `MAILBOX`.
+- Same scene, visible window, new build: game loop ~1250 FPS (frame p50
+  0.8 ms, none over 8 ms in 6000 frames while teleporting round the world),
+  presents p50 16.66 ms, p99 17.3 ms, no missed refreshes. Later runs taken
+  while the owner was using the Mac (window partly covered or on another
+  Space, `offscreen_frames` high for the base build too) showed 25–35%
+  missed refreshes for both modes and are not comparable; worth re-checking
+  live on a quiet machine, including on a 120 Hz display.

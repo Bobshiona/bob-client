@@ -12,7 +12,7 @@ use winit::{dpi::PhysicalSize, window::Window};
 pub struct Renderer {
     pub window: Arc<Window>,
     instance: wgpu::Instance,
-    surface: wgpu::Surface<'static>,
+    surface: Arc<wgpu::Surface<'static>>,
     adapter: wgpu::Adapter,
     device: wgpu::Device,
     queue: wgpu::Queue,
@@ -93,6 +93,15 @@ pub struct Renderer {
     /// Full-resolution depth for the inventory's player model when the world's
     /// depth is scaled.
     interface_depth: Option<wgpu::Texture>,
+    /// Uncapped and frame-limited presentation (`mailbox`): frames go to
+    /// the offscreen target and a presenter thread shows the newest at each
+    /// refresh. Wanted whenever frames aren't vsync-paced, where drawables
+    /// accept copies.
+    mailbox: Option<crate::mailbox::Mailbox>,
+    mailbox_wanted: bool,
+    copy_present: bool,
+    /// The display's refresh period, for the presenter.
+    pub display_period: std::time::Duration,
     /// The locker stage's window in interface pixels: its player is cut
     /// to it.
     model_clip: Option<[f32; 4]>,
@@ -161,6 +170,10 @@ impl Renderer {
         if capabilities.usages.contains(wgpu::TextureUsages::COPY_SRC) {
             config.usage |= wgpu::TextureUsages::COPY_SRC;
         }
+        let copy_present = capabilities.usages.contains(wgpu::TextureUsages::COPY_DST);
+        if copy_present {
+            config.usage |= wgpu::TextureUsages::COPY_DST;
+        }
         let immediate = capabilities
             .present_modes
             .contains(&wgpu::PresentMode::Immediate);
@@ -195,6 +208,7 @@ impl Renderer {
         let glass = crate::glass::GlassPass::new(&device, config.format);
         let upscale = crate::upscale::Upscale::new(&device, config.format);
         let motion_blur = crate::motion_blur::MotionBlur::new(&device, config.format);
+        let surface = Arc::new(surface);
         let mut renderer = Self {
             window,
             instance,
@@ -250,6 +264,10 @@ impl Renderer {
             motion_blur,
             motion_blur_level: 0,
             interface_depth: None,
+            mailbox: None,
+            mailbox_wanted: false,
+            copy_present,
+            display_period: std::time::Duration::from_micros(16_667),
             model_clip: None,
         };
         renderer.resize(size);
@@ -406,20 +424,65 @@ impl Renderer {
     /// Vsync on (FIFO), or immediate presentation for uncapped frame rates;
     /// `max_fps` lets uncapped frames overlap CPU and GPU.
     pub fn set_vsync(&mut self, vsync: bool, max_fps: bool) -> bool {
-        let mode = present_mode(vsync, self.immediate);
         self.max_fps = max_fps;
-        let latency = frame_latency(mode, max_fps);
-        if self.config.present_mode != mode || self.config.desired_maximum_frame_latency != latency
+        // Unpaced frames go through the mailbox, whose presenter waits for
+        // vsync on its own thread; Max FPS then only sets how many frames
+        // the game keeps in flight, so switching it never reconfigures.
+        let mailbox = !vsync && !self.bench && self.copy_present;
+        let (mode, latency) = if mailbox {
+            (wgpu::PresentMode::Fifo, 1)
+        } else {
+            let mode = present_mode(vsync, self.immediate);
+            (mode, frame_latency(mode, max_fps))
+        };
+        let switched = mailbox != self.mailbox_wanted;
+        self.mailbox_wanted = mailbox;
+        if switched
+            || self.config.present_mode != mode
+            || self.config.desired_maximum_frame_latency != latency
         {
             self.config.present_mode = mode;
             self.config.desired_maximum_frame_latency = latency;
-            if self.drawable {
-                self.surface.configure(&self.device, &self.config);
+            if !mailbox {
+                // Back to drawing into drawables: the presenter lets go.
+                self.mailbox = None;
             }
-            eprintln!("present_mode={mode:?} frame_latency={latency}");
+            if self.drawable {
+                self.configure_surface();
+            }
+            eprintln!("present_mode={mode:?} frame_latency={latency} mailbox={mailbox}");
             return true;
         }
         false
+    }
+
+    /// Reconfigure the surface, holding the presenter off it meanwhile.
+    fn configure_surface(&mut self) {
+        if let Some(mailbox) = &self.mailbox {
+            mailbox.pause();
+        }
+        self.surface.configure(&self.device, &self.config);
+        if let Some(mailbox) = &self.mailbox {
+            mailbox.resume();
+        }
+    }
+
+    /// Frames the game keeps in flight without drawables to throttle it.
+    fn frames_in_flight(&self) -> usize {
+        if self.bench {
+            self.config.desired_maximum_frame_latency.max(1) as usize
+        } else if self.max_fps {
+            2
+        } else {
+            1
+        }
+    }
+
+    /// Smoke runs: the presenter's intervals, when it ran.
+    pub fn report_presents(&self) {
+        if let Some(mailbox) = &self.mailbox {
+            mailbox.report();
+        }
     }
 
     /// The interface draws in gamma space through a non-sRGB view.
@@ -1046,7 +1109,7 @@ impl Renderer {
                 self.window.scale_factor(),
                 self.gui_scale,
             );
-            self.surface.configure(&self.device, &self.config);
+            self.configure_surface();
             self.sync_world();
             if let Some(scene) = &mut self.scene {
                 scene.resize(&self.device, &self.queue, &self.world_config);
@@ -1145,8 +1208,24 @@ impl Renderer {
         }
         // `--bench` renders offscreen so the compositor's pacing never
         // enters the GPU timing.
+        if self.mailbox_wanted && self.mailbox.is_none() && self.drawable {
+            self.mailbox = Some(crate::mailbox::Mailbox::start(
+                self.surface.clone(),
+                self.device.clone(),
+                self.queue.clone(),
+                self.display_period,
+            ));
+        }
+        if let Some(mailbox) = &self.mailbox {
+            mailbox.set_period(self.display_period);
+            if mailbox.take_stale() {
+                self.resize(self.window.inner_size());
+                return Ok(false);
+            }
+        }
+        let mailbox = self.mailbox.is_some();
         let waited = std::time::Instant::now();
-        let acquired = if self.bench {
+        let acquired = if self.bench || mailbox {
             wgpu::CurrentSurfaceTexture::Occluded
         } else {
             self.surface.get_current_texture()
@@ -1156,7 +1235,7 @@ impl Renderer {
         let (frame, reconfigure) = match acquired {
             wgpu::CurrentSurfaceTexture::Success(frame) => (Some(frame), false),
             wgpu::CurrentSurfaceTexture::Suboptimal(frame) => (Some(frame), true),
-            wgpu::CurrentSurfaceTexture::Occluded if smoke => (None, false),
+            wgpu::CurrentSurfaceTexture::Occluded if smoke || mailbox => (None, false),
             wgpu::CurrentSurfaceTexture::Timeout | wgpu::CurrentSurfaceTexture::Occluded => {
                 return Ok(false);
             }
@@ -1169,7 +1248,8 @@ impl Renderer {
                 // The frame limit's present mode carries over: a lost surface
                 // must not silently fall back to vsync.
                 let vsync = self.config.present_mode != wgpu::PresentMode::Immediate;
-                self.surface = self.instance.create_surface(self.window.clone())?;
+                self.mailbox = None;
+                self.surface = Arc::new(self.instance.create_surface(self.window.clone())?);
                 self.config = self
                     .surface
                     .get_default_config(&self.adapter, self.config.width, self.config.height)
@@ -1177,6 +1257,10 @@ impl Renderer {
                 let capabilities = self.surface.get_capabilities(&self.adapter);
                 if capabilities.usages.contains(wgpu::TextureUsages::COPY_SRC) {
                     self.config.usage |= wgpu::TextureUsages::COPY_SRC;
+                }
+                self.copy_present = capabilities.usages.contains(wgpu::TextureUsages::COPY_DST);
+                if self.copy_present {
+                    self.config.usage |= wgpu::TextureUsages::COPY_DST;
                 }
                 self.immediate = capabilities
                     .present_modes
@@ -1233,10 +1317,12 @@ impl Renderer {
         let texture = if let Some(frame) = &frame {
             &frame.texture
         } else {
-            if self.offscreen_frames == 0 {
-                eprintln!("SMOKE_OFFSCREEN_ACTIVE surface_occluded={}", !self.bench);
+            if !mailbox {
+                if self.offscreen_frames == 0 {
+                    eprintln!("SMOKE_OFFSCREEN_ACTIVE surface_occluded={}", !self.bench);
+                }
+                self.offscreen_frames += 1;
             }
-            self.offscreen_frames += 1;
             self.offscreen.get_or_insert_with(|| {
                 self.device.create_texture(&wgpu::TextureDescriptor {
                     label: Some("Occluded smoke target"),
@@ -1511,14 +1597,15 @@ impl Renderer {
         if let Some(scene) = &mut self.scene {
             scene.recall();
         }
-        if self.bench {
+        if self.bench || mailbox {
             // The layer has latency + 1 drawables: one on screen and the rest
             // being drawn. Offscreen, wait the same way, for the frame
             // `latency` submissions back, so the bench paces as the window
-            // does. The wait is the time the GPU held the CPU back.
+            // does. The wait is the time the GPU held the CPU back. The
+            // mailbox's frames wait for their own predecessors the same way.
             self.in_flight.push_back(submitted);
             let waited = std::time::Instant::now();
-            let latency = self.config.desired_maximum_frame_latency.max(1) as usize;
+            let latency = self.frames_in_flight();
             while self.in_flight.len() >= latency {
                 let oldest = self.in_flight.pop_front().expect("queue is nonempty");
                 self.device.poll(wgpu::PollType::Wait {
@@ -1540,6 +1627,9 @@ impl Renderer {
         if let Some(frame) = frame {
             self.window.pre_present_notify();
             self.queue.present(frame);
+            self.presented_at = std::time::Instant::now();
+        } else if let Some(mailbox) = &self.mailbox {
+            mailbox.publish(texture);
             self.presented_at = std::time::Instant::now();
         }
         if !self.bench {

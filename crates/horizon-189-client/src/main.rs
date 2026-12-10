@@ -43,6 +43,7 @@ mod items;
 mod keyboard;
 mod launcher;
 mod locker;
+mod mailbox;
 mod menu;
 mod mesh_priority;
 mod models;
@@ -255,6 +256,9 @@ struct App {
     smoke_tab: bool,
     smoke_inventory: bool,
     smoke_menu: bool,
+    /// `--smoke-fps-limit`: a smoke run that keeps the frame limit it was
+    /// given (uncapped stutter runs) instead of following the display.
+    smoke_limited: bool,
     smoke_menu_tab: Option<usize>,
     smoke_menu_focus: Option<usize>,
     /// Validation only: draw the fire overlay as if burning.
@@ -1391,6 +1395,7 @@ impl App {
             || (schedule == pacing::Schedule::Timer(Duration::ZERO) && self.auto_in_flight.two);
         if let Some(renderer) = &mut self.renderer {
             renderer.bench = self.bench;
+            renderer.display_period = self.frame_period;
             if renderer.set_vsync(vsync, max_fps) {
                 self.pacer.reset_phase();
                 self.planned = None;
@@ -1420,6 +1425,9 @@ impl App {
             return pacing::Schedule::Timer(Duration::ZERO);
         }
         if self.smoke_frames.is_some() {
+            if self.smoke_limited {
+                return pacing::schedule(self.settings.toggles.fps_limit);
+            }
             return pacing::Schedule::Vsync;
         }
         let visibility = if self.occluded {
@@ -3822,6 +3830,9 @@ impl ApplicationHandler for App {
                     };
                     self.frame_stats.report("FRAME_SUBMIT_US");
                     self.frame_intervals.report("FRAME_INTERVAL_US");
+                    if let Some(renderer) = &self.renderer {
+                        renderer.report_presents();
+                    }
                     self.input_ages.report("FRAME_INPUT_AGE_US");
                     eprintln!(
                         "PACING jit={} misses={} budget_us={}",
@@ -4303,6 +4314,7 @@ fn main() -> Result<(), Box<dyn Error>> {
         planned: None,
         last_present: None,
         smoke_frames,
+        smoke_limited: options.smoke_fps_limit.is_some(),
         started: Instant::now(),
         next_frame: Instant::now(),
         frame_period: Duration::from_millis(16),
