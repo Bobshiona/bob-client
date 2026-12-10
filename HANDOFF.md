@@ -6401,3 +6401,15 @@ original emote music.
   music/<id>.ogg. They play from the emote's first beat at the Music volume; Emote Music turns them
   off.
 - Client tests: 376 pass.
+
+## 197 — Item inspects polished from in-game captures
+
+Base fce109cc89 (196). Captured with  at several moments and reworked.
+
+- Sword/axe: was pulled so close it filled a third of the screen and ended in a stray full roll
+  that turned the blade edge-on. Now: raise towards the centre held back in frame, a small overshoot
+  that settles, a slow admire, a clean flip to the other face, the tip towards the camera, and a
+  return that lands a touch past rest before settling (CS-style weighted easing).
+- Bow: kept back so the mid-spin stays in frame; overshoot and settle on the way in and out.
+- Knockback stick and blaze rod: a baton twirl in the middle of the view (was low at the edge).
+- Client tests: 376 pass.
