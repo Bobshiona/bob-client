@@ -314,7 +314,8 @@
       ]
      ]
     }
-   }
+   },
+   "loop_from": 0.0
   }
  },
  "texture": "props.png"

@@ -107,6 +107,22 @@ pub struct Clip {
     /// `right_arm`, `left_arm`, `right_leg`, `left_leg`, `root`).
     #[serde(default)]
     pub tracks: HashMap<String, Track>,
+    /// Emotes: after the clip's end, play on from here to the end again and
+    /// again, until the player moves (an intro, then a loop).
+    #[serde(default)]
+    pub loop_from: Option<f32>,
+}
+
+impl Clip {
+    /// Where the clip is `t` seconds after it started.
+    fn at(&self, t: f32) -> f32 {
+        match self.loop_from {
+            Some(from) if t > self.length && from < self.length => {
+                from + (t - from).rem_euclid((self.length - from).max(1e-3))
+            }
+            _ => t,
+        }
+    }
 }
 
 #[derive(Clone, Debug, Deserialize)]
@@ -591,10 +607,9 @@ pub fn playing() -> Option<&'static str> {
 }
 
 fn finished(model: &Model, seconds: f32) -> bool {
-    model
-        .clips
-        .get("emote")
-        .is_none_or(|clip| !clip.looping && seconds > clip.length + FADE_OUT)
+    model.clips.get("emote").is_none_or(|clip| {
+        !clip.looping && clip.loop_from.is_none() && seconds > clip.length + FADE_OUT
+    })
 }
 
 const FADE_IN: f32 = 0.15;
@@ -672,6 +687,12 @@ impl EmotePose {
         pose(self.clip, bone, self.t).map(|(r, _)| r.map(f32::to_radians))
     }
 
+    /// A limb's bend (`<bone>_bend` tracks: degrees of bend, and the bend
+    /// axis in degrees round from +X), in radians.
+    pub fn bend(&self, track: &str) -> Option<(f32, f32)> {
+        pose(self.clip, track, self.t).map(|(r, _)| (r[0].to_radians(), r[1].to_radians()))
+    }
+
     /// The whole body's offset (pixels) and rotation (radians).
     pub fn root(&self) -> Option<([f32; 3], [f32; 3])> {
         pose(self.clip, "root", self.t).map(|(r, p)| (p, r.map(f32::to_radians)))
@@ -688,7 +709,7 @@ pub fn emote_for(uuid: u128) -> Option<EmotePose> {
     let clip = model.clips.get("emote")?;
     let t = start.elapsed().as_secs_f32();
     let fade_in = (t / FADE_IN).min(1.0);
-    let fade_out = if clip.looping {
+    let fade_out = if clip.looping || clip.loop_from.is_some() {
         1.0
     } else {
         ((clip.length + FADE_OUT - t) / FADE_OUT).clamp(0.0, 1.0)
@@ -696,7 +717,7 @@ pub fn emote_for(uuid: u128) -> Option<EmotePose> {
     let ease = |x: f32| x * x * (3.0 - 2.0 * x);
     Some(EmotePose {
         clip,
-        t: t.min(clip.length),
+        t: clip.at(t).min(clip.length),
         weight: ease(fade_in.min(fade_out)),
         props: model,
     })
@@ -940,6 +961,25 @@ mod tests {
                     }
                 }
             }
+        }
+    }
+
+    #[test]
+    fn emotes_with_a_loop_start_play_on_until_stopped() {
+        let clip = Clip {
+            length: 4.0,
+            looping: false,
+            tracks: HashMap::new(),
+            loop_from: Some(1.0),
+        };
+        assert_eq!(clip.at(3.0), 3.0);
+        assert!((clip.at(4.5) - 1.5).abs() < 1e-4);
+        assert!((clip.at(10.0) - 1.0).abs() < 1e-4);
+        // Every emote now loops or holds a loop: none ends on its own.
+        for model in models().iter().filter(|m| m.slot == Slot::Emote) {
+            let clip = &model.clips["emote"];
+            assert!(clip.looping || clip.loop_from.is_some(), "{}", model.id);
+            assert!(!finished(model, 60.0), "{}", model.id);
         }
     }
 

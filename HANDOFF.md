@@ -6194,3 +6194,35 @@ counter reads far higher.
   Space, `offscreen_frames` high for the base build too) showed 25–35%
   missed refreshes for both modes and are not comparable; worth re-checking
   live on a quiet machine, including on a 120 Hz display.
+
+## 190 — Bendy limbs, motion-captured emotes, emotes that keep going
+
+Base 34176f7fd1 (189). The owner: the emotes looked bad; bend the arms like
+Lunar does, make them realistic, and keep them going until the player moves
+instead of freezing.
+
+- Bendy limbs (`models::Bend`, `add_bent`): an emote can bend each arm at the
+  elbow and each leg at the knee (`<bone>_bend` tracks: degrees of bend, and
+  the axis round from +X in the limb's own frame). The limb box's sides are
+  cut at the joint; the lower half turns by the bend, and the crease ring
+  turns half as far, widened by 1/cos(half) so the halves meet with no gap.
+  Sleeves and trouser layers bend with them (3D-skin voxels too, through
+  `skin3d::emit_deformed`). Unbent limbs draw exactly as before.
+- Looping: a clip's `loop_from` plays an intro once and then loops the rest
+  until the emote is stopped (moving, jumping, sneaking, another emote).
+  Every emote now loops; none ends or freezes on its own.
+- `tools/emotes/mocap_to_emote.py` retargets CMU motion capture (BVH; "free
+  for use in research and commercial projects") onto the player: forward
+  kinematics, the model's axes from the take's first frame, torso and head
+  frames from joint positions, limb directions from positions with twist
+  carried by each joint's rotation, elbow/knee bends from the forearm and
+  shin, light smoothing, a blended loop seam. `tools/emotes/specs.json`
+  holds the takes and corrections. Ten emotes now come from it: Wave
+  (141_16), Double Flex (79_94), Curtain Bow (111_02), Headspin/breakdance
+  (85_04), Hype (79_69), Vibe Check (141_12), Star Spin (05_02), Point &
+  Laugh (79_70), Two-Step (93_03), Moonwalk (90_32, in place). The BVH files
+  are not in the repo (fetch from the sfd158/cmu-mocap mirror).
+- Dab, Salute, Shrug and Sip loop whole until stopped.
+- Checked: front-view captures of each mocap emote at two times; the wave's
+  retarget matches the take's upper arm and forearm directions to 0.01.
+  New tests: a bent limb's halves and crease; looping clips never finish.

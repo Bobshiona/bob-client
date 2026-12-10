@@ -4,7 +4,7 @@
 //! under the renderers' mirroring scales. Textures live in 128-pixel layers of
 //! a separate array, placed at the top-left, so UVs are pixel / 128.
 use crate::terrain::Vertex;
-use glam::{Mat4, Vec3};
+use glam::{Mat4, Quat, Vec3};
 use horizon_world_189::entities::{Entity, Kind};
 use std::f32::consts::PI;
 
@@ -418,6 +418,159 @@ thread_local! {
     static BOX_CACHE: std::cell::RefCell<BoxCache> = std::cell::RefCell::new(BoxCache::default());
 }
 
+/// An emote's bend of a limb at its elbow or knee (bendy limbs): the half
+/// past the joint turns `angle` radians about a level axis `axis` radians
+/// round from +X through `pivot` (part pixels), and the crease ring turns
+/// half as far, widened so both halves meet without a gap.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Bend {
+    pub angle: f32,
+    pub axis: f32,
+    pub pivot: Vec3,
+}
+
+impl Bend {
+    pub fn apply(&self, p: Vec3) -> Vec3 {
+        const EDGE: f32 = 1e-3;
+        let d = p - self.pivot;
+        if d.y < -EDGE {
+            return p;
+        }
+        let axis = Vec3::new(self.axis.cos(), 0.0, self.axis.sin());
+        if d.y > EDGE {
+            return self.pivot + Quat::from_axis_angle(axis, self.angle) * d;
+        }
+        let half = self.angle * 0.5;
+        let along = axis * d.dot(axis);
+        let across = (d - along) / half.cos().abs().max(0.5);
+        self.pivot + Quat::from_axis_angle(axis, half) * (along + across)
+    }
+}
+
+/// One face of a box in world space, wound outward as `BoxGeometry::emit`.
+fn emit_face(
+    out: &mut Vec<Vertex>,
+    points: [Vec3; 4],
+    uv: [[f32; 2]; 4],
+    outward: bool,
+    layer: u32,
+    tint: [f32; 3],
+) {
+    let normal = (points[1] - points[0]).cross(points[2] - points[0]);
+    if normal.length_squared() == 0.0 {
+        return;
+    }
+    let normal = normal.normalize();
+    let order = if outward {
+        [0, 1, 2, 0, 2, 3]
+    } else {
+        [0, 2, 1, 0, 3, 2]
+    };
+    let facing = if outward { normal } else { -normal };
+    let color = tint.map(|channel| channel * shade(facing));
+    out.extend(order.map(|index| Vertex {
+        position: points[index].to_array(),
+        uv: uv[index],
+        layer,
+        color,
+        hurt: 0.0,
+    }));
+}
+
+/// A limb box bent at `bend`: its side faces split at the joint so the two
+/// halves and the crease deform separately.
+fn add_bent(
+    out: &mut Vec<Vertex>,
+    matrix: Mat4,
+    cube: Cuboid,
+    layer: impl Into<u32>,
+    tint: [f32; 3],
+    bend: &Bend,
+) {
+    let layer = layer.into();
+    let geometry = BoxGeometry::new(cube);
+    let joint = bend.pivot.y;
+    let flat_centre = matrix.transform_point3(geometry.centre);
+    let place = |p: Vec3| matrix.transform_point3(bend.apply(p));
+    for face in &geometry.faces {
+        let local = face.corners.map(|index| geometry.corners[index]);
+        // Which way is out, judged on the unbent box.
+        let flat = local.map(|p| matrix.transform_point3(p));
+        let normal = (flat[1] - flat[0]).cross(flat[2] - flat[0]);
+        if normal.length_squared() == 0.0 {
+            continue;
+        }
+        let outward = normal.dot((flat[0] + flat[2]) * 0.5 - flat_centre) >= 0.0;
+        let (low, high) = local
+            .iter()
+            .fold((f32::MAX, f32::MIN), |(a, b), p| (a.min(p.y), b.max(p.y)));
+        if !(low < joint && high > joint) {
+            emit_face(out, local.map(place), face.uv, outward, layer, tint);
+            continue;
+        }
+        // A side: cut each vertical edge at the joint.
+        let cut = |a: usize, b: usize| {
+            let (p, q) = (local[a], local[b]);
+            let t = (joint - p.y) / (q.y - p.y);
+            let uv = [
+                face.uv[a][0] + (face.uv[b][0] - face.uv[a][0]) * t,
+                face.uv[a][1] + (face.uv[b][1] - face.uv[a][1]) * t,
+            ];
+            (p + (q - p) * t, uv)
+        };
+        // Corners 0-3 and 1-2 are the vertical edges of a side face when
+        // 0 and 1 share a height, else 0-1 and 3-2.
+        let (edges, pairs) = if (local[0].y - local[1].y).abs() < 1e-4 {
+            ([(0, 3), (1, 2)], true)
+        } else {
+            ([(0, 1), (3, 2)], false)
+        };
+        let (m0, uv0) = cut(edges[0].0, edges[0].1);
+        let (m1, uv1) = cut(edges[1].0, edges[1].1);
+        let (first, second) = if pairs {
+            (
+                (
+                    [local[0], local[1], m1, m0],
+                    [face.uv[0], face.uv[1], uv1, uv0],
+                ),
+                (
+                    [m0, m1, local[2], local[3]],
+                    [uv0, uv1, face.uv[2], face.uv[3]],
+                ),
+            )
+        } else {
+            (
+                (
+                    [local[0], m0, m1, local[3]],
+                    [face.uv[0], uv0, uv1, face.uv[3]],
+                ),
+                (
+                    [m0, local[1], local[2], m1],
+                    [uv0, face.uv[1], face.uv[2], uv1],
+                ),
+            )
+        };
+        for (points, uv) in [first, second] {
+            emit_face(out, points.map(place), uv, outward, layer, tint);
+        }
+    }
+}
+
+/// A limb box, bent when an emote bends it.
+fn add_limb(
+    out: &mut Vec<Vertex>,
+    matrix: Mat4,
+    cube: Cuboid,
+    layer: impl Into<u32>,
+    tint: [f32; 3],
+    bend: Option<&Bend>,
+) {
+    match bend {
+        Some(bend) => add_bent(out, matrix, cube, layer, tint, bend),
+        None => add(out, matrix, cube, layer, tint),
+    }
+}
+
 /// Append one `ModelBox` under the current frame's transform and material.
 fn add(out: &mut Vec<Vertex>, matrix: Mat4, cube: Cuboid, layer: impl Into<u32>, tint: [f32; 3]) {
     let layer = layer.into();
@@ -584,6 +737,26 @@ fn player(
         }
     }
     let emoting = emote.as_ref().is_some_and(|e| e.weight > 0.5);
+    // Bendy limbs: the emote's elbow and knee bends, faded with it.
+    let arm_width_px = if slim { 3.0 } else { 4.0 };
+    let bend = |track: &str, pivot: [f32; 3]| {
+        let emote = emote.as_ref()?;
+        let (angle, axis) = emote.bend(track)?;
+        let angle = angle * emote.weight;
+        (angle.abs() > 1e-3).then(|| Bend {
+            angle,
+            axis,
+            pivot: Vec3::from(pivot),
+        })
+    };
+    let right_x_px = if slim { -2.0 } else { -3.0 };
+    let right_elbow = bend(
+        "right_arm_bend",
+        [right_x_px + arm_width_px / 2.0, 4.0, 0.0],
+    );
+    let left_elbow = bend("left_arm_bend", [-1.0 + arm_width_px / 2.0, 4.0, 0.0]);
+    let right_knee = bend("right_leg_bend", [0.0, 6.0, 0.0]);
+    let left_knee = bend("left_leg_bend", [0.0, 6.0, 0.0]);
     let skin = binding.map_or_else(
         || {
             if slim {
@@ -608,6 +781,21 @@ fn player(
         match &voxels {
             Some(v) => crate::skin3d::emit(out, matrix, v.part(piece), skin, white),
             None => add(out, matrix, cube, skin, white),
+        }
+    };
+    let layer2_limb = |out: &mut Vec<Vertex>,
+                       matrix: Mat4,
+                       cube: Cuboid,
+                       piece: crate::skin3d::Part,
+                       bend: Option<&Bend>| {
+        match (&voxels, bend) {
+            (Some(v), Some(b)) => {
+                crate::skin3d::emit_deformed(out, matrix, v.part(piece), skin, white, &|p| {
+                    b.apply(p)
+                })
+            }
+            (_, None) => layer2(out, matrix, cube, piece),
+            (None, Some(b)) => add_bent(out, matrix, cube, skin, white, b),
         }
     };
     let head_matrix = part(base, [0.0, head_y, 0.0], head);
@@ -646,66 +834,74 @@ fn player(
     let right = part(base, right_arm_point, right_arm);
     let left = part(base, left_arm_point, left_arm);
     let right_x = if slim { -2.0 } else { -3.0 };
-    add(
+    add_limb(
         out,
         right,
         cuboid(40.0, 16.0, [right_x, -2.0, -2.0], arm),
         skin,
         white,
+        right_elbow.as_ref(),
     );
     if entity.skin_parts & 8 != 0 {
-        layer2(
+        layer2_limb(
             out,
             right,
             cuboid(40.0, 32.0, [right_x, -2.0, -2.0], arm).inflated(0.25),
             crate::skin3d::Part::RightSleeve,
+            right_elbow.as_ref(),
         );
     }
-    add(
+    add_limb(
         out,
         left,
         cuboid(32.0, 48.0, [-1.0, -2.0, -2.0], arm),
         skin,
         white,
+        left_elbow.as_ref(),
     );
     if entity.skin_parts & 4 != 0 {
-        layer2(
+        layer2_limb(
             out,
             left,
             cuboid(48.0, 48.0, [-1.0, -2.0, -2.0], arm).inflated(0.25),
             crate::skin3d::Part::LeftSleeve,
+            left_elbow.as_ref(),
         );
     }
     let right = part(base, [-1.9, leg_y, leg_z], right_leg);
     let left = part(base, [1.9, leg_y, leg_z], left_leg);
-    add(
+    add_limb(
         out,
         right,
         cuboid(0.0, 16.0, [-2.0, 0.0, -2.0], [4, 12, 4]),
         skin,
         white,
+        right_knee.as_ref(),
     );
     if entity.skin_parts & 32 != 0 {
-        layer2(
+        layer2_limb(
             out,
             right,
             cuboid(0.0, 32.0, [-2.0, 0.0, -2.0], [4, 12, 4]).inflated(0.25),
             crate::skin3d::Part::RightTrousers,
+            right_knee.as_ref(),
         );
     }
-    add(
+    add_limb(
         out,
         left,
         cuboid(16.0, 48.0, [-2.0, 0.0, -2.0], [4, 12, 4]),
         skin,
         white,
+        left_knee.as_ref(),
     );
     if entity.skin_parts & 16 != 0 {
-        layer2(
+        layer2_limb(
             out,
             left,
             cuboid(0.0, 48.0, [-2.0, 0.0, -2.0], [4, 12, 4]).inflated(0.25),
             crate::skin3d::Part::LeftTrousers,
+            left_knee.as_ref(),
         );
     }
     for (slot, item) in entity.equipment.iter().enumerate().skip(1) {
@@ -4512,6 +4708,44 @@ mod tests {
                 );
             }
         }
+    }
+
+    #[test]
+    fn a_bent_limb_keeps_its_upper_half_and_turns_its_lower_half() {
+        let bend = Bend {
+            angle: std::f32::consts::FRAC_PI_2,
+            axis: 0.0,
+            pivot: Vec3::new(0.0, 4.0, 0.0),
+        };
+        let shoulder = Vec3::new(1.0, -2.0, 1.0);
+        assert_eq!(bend.apply(shoulder), shoulder);
+        // The hand end turns a quarter about +X round the elbow.
+        let hand = bend.apply(Vec3::new(0.0, 10.0, 0.0));
+        assert!((hand - Vec3::new(0.0, 4.0, 6.0)).length() < 1e-4, "{hand}");
+        // The crease turns half as far, along the axis unchanged.
+        let crease = bend.apply(Vec3::new(2.0, 4.0, 0.0));
+        assert!(
+            (crease - Vec3::new(2.0, 4.0, 0.0)).length() < 1e-4,
+            "{crease}"
+        );
+        // The outside of the bend (the front, as the hand turns back)
+        // stretches down to meet both halves: widened by 1 / cos(45°).
+        let front = bend.apply(Vec3::new(0.0, 4.0, -2.0));
+        assert!(
+            (front - Vec3::new(0.0, 6.0, -2.0)).length() < 1e-4,
+            "{front}"
+        );
+        // A bent box still emits every face, split sides included.
+        let mut out = Vec::new();
+        add_bent(
+            &mut out,
+            Mat4::IDENTITY,
+            cuboid(40.0, 16.0, [-3.0, -2.0, -2.0], [4, 12, 4]),
+            0u32,
+            [1.0; 3],
+            &bend,
+        );
+        assert_eq!(out.len(), (2 + 4 * 2) * 6);
     }
 
     #[test]

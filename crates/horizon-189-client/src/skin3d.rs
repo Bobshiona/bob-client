@@ -141,13 +141,26 @@ pub fn emit(
     layer: u32,
     tint: [f32; 3],
 ) {
+    emit_deformed(out, matrix, voxels, layer, tint, &|p| p);
+}
+
+/// `emit` with each corner first moved by `deform` (in part pixels): an
+/// emote's bent elbow or knee.
+pub fn emit_deformed(
+    out: &mut Vec<crate::terrain::Vertex>,
+    matrix: Mat4,
+    voxels: &[Voxel],
+    layer: u32,
+    tint: [f32; 3],
+    deform: &dyn Fn(Vec3) -> Vec3,
+) {
     let scale = 1.0 / crate::models::LAYER_SIZE as f32;
     let half = 0.5;
     out.reserve(voxels.len() * 36);
     for voxel in voxels {
         let c = Vec3::from(voxel.centre);
         let corner = |dx: f32, dy: f32, dz: f32| {
-            matrix.transform_point3(c + Vec3::new(dx * half, dy * half, dz * half))
+            matrix.transform_point3(deform(c + Vec3::new(dx * half, dy * half, dz * half)))
         };
         let p = [
             corner(-1.0, -1.0, -1.0),
@@ -163,7 +176,7 @@ pub fn emit(
             (f32::from(voxel.pixel[0]) + 0.5) * scale,
             (f32::from(voxel.pixel[1]) + 0.5) * scale,
         ];
-        let centre = matrix.transform_point3(c);
+        let centre = matrix.transform_point3(deform(c));
         for quad in [
             [0, 1, 2, 3],
             [5, 4, 7, 6],
