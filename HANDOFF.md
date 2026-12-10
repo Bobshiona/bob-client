@@ -6226,3 +6226,34 @@ instead of freezing.
 - Checked: front-view captures of each mocap emote at two times; the wave's
   retarget matches the take's upper arm and forearm directions to 0.01.
   New tests: a bent limb's halves and crease; looping clips never finish.
+
+## 191 — Viral dances replace the generic emotes
+
+Base c95ec3aab1 (190). The owner: add the TikTok-famous dances (passinho with
+the hand going up, the Memphis gangsta walk, twerk, the L, the griddy,
+getting sturdy, the Orange Justice swing and the like), rename them so no
+Fortnite emote name is used, and drop the generic emotes.
+
+- `tools/emotes/choreo.py` keys dances by hand as poses on the beat, each a
+  loop at its own tempo, using the bendy elbows and knees from 190. Twelve
+  dances: Griddy, L Dance, Orange Swing, Twerk, Getting Sturdy, Gangsta Walk
+  (Memphis jookin glide), Passinho (one hand raised high, quick feet),
+  Shoot, Shmoney, Milly Rock, Nae Nae, Hit the Woah. Run
+  `python3 tools/emotes/choreo.py crates/horizon-189-client/cosmetics` to
+  regenerate them. Bend keys are written as `[deg, axis, 0]` because the
+  clip loader reads every key as three numbers.
+- Removed: Bounce, Bow, Double Flex, Hype, Robot, Salute, Shrug, Shuffle,
+  Sit, Slow Clap, Star Spin, Two-Step, Vibe Check (clips and icons). Kept:
+  Wave, Breakdance, Point & Laugh, Moonwalk (motion capture), Floss, Dab,
+  Sip. `tools/emotes/specs.json` lists only the remaining mocap takes.
+- Nine new emote pictograms from Gemini in the existing icon style
+  (`art/ui/icons/emote_*.png`, 128 px RGBA); the UI kit is repacked
+  (`tools/pack_bob_ui_kit.py`, 56 icons) and `art/ui/parts.md` lists the
+  current emote icons.
+- A straight-up Minecraft arm only reaches the top of the head, so raised
+  arms (Passinho, Nae Nae) lean out to the side to read as raised from the
+  front camera. The side swing turns about the body's axis after the raise,
+  so on a raised right arm outward is negative z (noted in choreo.py).
+- Checked: front-view captures of all twelve dances at two times past the
+  fade-in; every emote has its icon and loops (existing tests). Client tests
+  370 passed, 19 ignored; clippy clean.
