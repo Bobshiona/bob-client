@@ -6383,3 +6383,21 @@ inspect key.
 - Item Inspect moves to R ("Item Inspect"; a saved F from 194 is dropped). `--smoke-inspect SECONDS`
   holds an inspect for captures.
 - Client tests: 376 pass, 19 ignored.
+
+## 196 — Every dance re-sourced or rebuilt clean, original emote music for 28 dances
+
+Base 420ed240f9 (195). The owner: real full-speed dancers, not tutorials; no scruffy limbs; hard,
+original emote music.
+
+- Re-sourced from full-speed solo Shorts (title filters, a lite-model prescreen for one full-body
+  dancer, blocky review against the source): C-Walk, Hit the Quan (the original), Milly Rock,
+  Shmoney, Toosie Slide, Crank That, Apple (Just Dance), Gnarly. Group classes, cartoons, game
+  footage and anime renders were rejected.
+- Every other tracked dance rebuilt through keypose.py (beat-snapped key poses, limbs out of the
+  body, calm head and spine, eased).
+- Emote Music: 28 original instrumentals made with ACE-Step 1.5 (MIT), regenerated where a
+  dance's tempo changed, stretched to the exact tempo (Rubber Band), cut on a beat to a whole number
+  of the dance's loops (16+ beats) with a blended seam (tools/emotes/music_loop.py), bundled as
+  music/<id>.ogg. They play from the emote's first beat at the Music volume; Emote Music turns them
+  off.
+- Client tests: 376 pass.

@@ -9,7 +9,36 @@ macro_rules! tracks {
     };
 }
 
-const TRACKS: &[(&str, &[u8])] = tracks![];
+const TRACKS: &[(&str, &[u8])] = tracks![
+    "emote_apple",
+    "emote_call_back",
+    "emote_classy",
+    "emote_doja_groove",
+    "emote_gangsta_walk",
+    "emote_gnarly",
+    "emote_griddy",
+    "emote_hit_the_quan",
+    "emote_hootie_frutti",
+    "emote_hot_to_go",
+    "emote_lottery",
+    "emote_maps",
+    "emote_milly_rock",
+    "emote_motion_party",
+    "emote_nae_nae",
+    "emote_orange_swing",
+    "emote_running_man",
+    "emote_shake_dat",
+    "emote_shmoney",
+    "emote_shoot",
+    "emote_skibidi",
+    "emote_slide_right",
+    "emote_sturdy",
+    "emote_superman_that",
+    "emote_take_l",
+    "emote_twerk",
+    "emote_wednesday",
+    "emote_woah",
+];
 
 /// The music for emote `id`, if it has any.
 pub fn get(id: &str) -> Option<&'static [u8]> {
