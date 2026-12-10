@@ -248,6 +248,13 @@ def smooth(values, width):
 
 def build(spec, bvh_dir):
     frames, fps = retarget(spec, bvh_dir)
+    return bake(frames, fps, spec)
+
+
+def bake(frames, fps, spec):
+    """Per-frame bone angles to a looping clip: unwrapped, smoothed, the
+    root's travel and lean scaled, a blended loop seam, keys at `key_fps`.
+    Shared with video_to_emote.py."""
     speed = spec.get('speed', 1.0)
     n = len(frames)
     length = (n - 1) / fps / speed
@@ -268,9 +275,19 @@ def build(spec, bvh_dir):
                 channels[1] = [v * spec.get('bob', 1.0) for v in channels[1]]
             if bone == 'root' and kind == 'rotation':
                 # Standing upright in the model is the take's starting
-                # posture: lean is measured from it.
+                # posture (with `upright: median`, its usual one; with
+                # `level`, the take is already level and only the usual
+                # facing is taken as straight ahead): lean is measured from it.
+                upright = spec.get('upright', 'first')
                 for axis, key in ((0, 'lean'), (1, 'turn'), (2, 'lean')):
-                    first = channels[axis][0]
+                    column = channels[axis]
+                    usual = sorted(column)[len(column) // 2]
+                    if upright == 'level':
+                        first = usual if axis == 1 else 0.0
+                    elif upright == 'median':
+                        first = usual
+                    else:
+                        first = column[0]
                     channels[axis] = [(v - first) * spec.get(key, 1.0) for v in channels[axis]]
             if bone.endswith('_bend') and kind == 'rotation':
                 channels[0] = [v * spec.get('bend_gain', 1.0) for v in channels[0]]

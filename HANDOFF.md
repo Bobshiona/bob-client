@@ -6257,3 +6257,36 @@ Fortnite emote name is used, and drop the generic emotes.
 - Checked: front-view captures of all twelve dances at two times past the
   fade-in; every emote has its icon and loops (existing tests). Client tests
   370 passed, 19 ignored; clippy clean.
+
+## 192 — Emotes from dance videos; Passinho tracked from video
+
+Base 7c0d6c2f90 (191). The owner: make the passinho match the real one,
+track the limbs from a video and copy it move for move, make the tool work
+for any dance, and test without building the game or opening windows.
+
+- `tools/emotes/video_to_emote.py VIDEO --model POSE.task --id ... --out
+  cosmetics --pick X,Y --at S`: MediaPipe pose landmarks (up to four bodies
+  a frame), one dancer followed from the picked point frame to frame (others
+  in shot ignored), retargeted onto the player as `mocap_to_emote.py` does:
+  torso frame, limb directions, elbow and knee bends with the hinge held
+  forward (elbows) or back (knees), head from ears and nose, bounce from the
+  hips' height in the image. The camera's tilt is removed by making the
+  average hip-over-ankle line vertical; real lean against the legs stays.
+  Sideways leg motion is scaled by the person's leg-to-shoulder ratio over
+  the Minecraft one (2.5 vs 1.5), so a wide stance still reads wide on the
+  blocky legs. `--loop auto` cuts to the dance's own repeat (autocorrelation
+  of the limb angles) at the least visible join, only where the dancer was
+  seen and moving (a frozen end card repeats perfectly). Landmarks are
+  cached beside the video. Needs `mediapipe opencv-python-headless numpy`
+  and the pose landmarker model; neither videos nor models are in the repo.
+- `tools/emotes/preview_emote.py`: draws any emote's skeleton front and side
+  from its JSON with the client's interpolation and bone maths (Rz·Ry·Rx
+  about each pivot, root about the hips, `Bend::apply`), beside the source
+  video's frames, as a sheet and a GIF. No game build, no window. Checked
+  against a game capture of Nae Nae.
+- `mocap_to_emote.bake` is shared by both tools; `upright: median|level`
+  added (video takes are levelled, only the usual facing is straight ahead).
+- Passinho is now tracked from a full-body tutorial run at full speed
+  (2.17 s loop): hand across the chest switching sides, the other arm
+  swinging out low, a wide bent-knee bounce. The hand-keyed passinho is
+  gone from `choreo.py` so re-running it cannot overwrite the tracked one.

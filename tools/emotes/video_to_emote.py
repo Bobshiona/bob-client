@@ -1,0 +1,405 @@
+#!/usr/bin/env python3
+"""Turn a dance video into a Bob emote: track one dancer with MediaPipe pose
+landmarks and retarget the body onto the player, like mocap_to_emote.py does
+for motion capture.
+
+Usage:
+  python3 tools/emotes/video_to_emote.py VIDEO --model POSE_MODEL.task \\
+      --id emote_x --name "X" --out crates/horizon-189-client/cosmetics \\
+      [--pick X,Y --at SECONDS] [--start S] [--end E] [--loop auto|none]
+      [--cycles N] [--mirror] [--smooth 5] [--bend-gain 1] [--bob 1]
+      [--lean 1] [--turn 1] [--sheet SHEET.png] [--preview P.png] [--gif P.gif]
+
+Needs `pip install mediapipe opencv-python-headless numpy` and a pose
+landmarker model (pose_landmarker_heavy.task from MediaPipe's model page).
+
+`--pick X,Y` (fractions of the frame, from the top left) at `--at` seconds
+chooses the dancer; the tracker then follows the nearest body frame to frame,
+so other people in shot are ignored. With `--loop auto` the clip is cut to the
+dance's own repeat (found from the limb angles' autocorrelation) at the point
+where the cut is least visible. Landmarks are cached next to the video, so
+re-runs with other settings are quick. `--sheet` draws the tracked skeleton
+over frames, to check that the right person was followed.
+"""
+import argparse
+import json
+import math
+import sys
+from pathlib import Path
+
+import numpy as np
+
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+from mocap_to_emote import bake, euler_zyx, unit  # noqa: E402
+from preview_emote import render  # noqa: E402
+
+NOSE, L_EAR, R_EAR = 0, 7, 8
+L_SH, R_SH, L_EL, R_EL, L_WR, R_WR = 11, 12, 13, 14, 15, 16
+L_HIP, R_HIP, L_KN, R_KN, L_AN, R_AN = 23, 24, 25, 26, 27, 28
+PAIRS = [(1, 4), (2, 5), (3, 6), (7, 8), (9, 10), (11, 12), (13, 14), (15, 16), (17, 18),
+         (19, 20), (21, 22), (23, 24), (25, 26), (27, 28), (29, 30), (31, 32)]
+BONES = [(L_SH, R_SH), (L_SH, L_EL), (L_EL, L_WR), (R_SH, R_EL), (R_EL, R_WR), (L_SH, L_HIP),
+         (R_SH, R_HIP), (L_HIP, R_HIP), (L_HIP, L_KN), (L_KN, L_AN), (R_HIP, R_KN), (R_KN, R_AN)]
+
+
+def extract(video, model):
+    """Every frame's detected bodies: image landmarks (x, y, z, visibility)
+    and world landmarks (metres about the hips)."""
+    import cv2
+    import mediapipe as mp
+    from mediapipe.tasks.python import BaseOptions, vision
+
+    options = vision.PoseLandmarkerOptions(
+        base_options=BaseOptions(model_asset_path=str(model)),
+        running_mode=vision.RunningMode.VIDEO,
+        num_poses=4,
+        min_pose_detection_confidence=0.4,
+        min_pose_presence_confidence=0.4,
+        min_tracking_confidence=0.4,
+    )
+    capture = cv2.VideoCapture(str(video))
+    fps = capture.get(cv2.CAP_PROP_FPS) or 30.0
+    size = (int(capture.get(cv2.CAP_PROP_FRAME_WIDTH)), int(capture.get(cv2.CAP_PROP_FRAME_HEIGHT)))
+    frames = []
+    with vision.PoseLandmarker.create_from_options(options) as landmarker:
+        i = 0
+        while True:
+            ok, bgr = capture.read()
+            if not ok:
+                break
+            rgb = cv2.cvtColor(bgr, cv2.COLOR_BGR2RGB)
+            result = landmarker.detect_for_video(mp.Image(image_format=mp.ImageFormat.SRGB, data=rgb),
+                                                 int(i * 1000 / fps))
+            bodies = []
+            for image, world in zip(result.pose_landmarks, result.pose_world_landmarks):
+                bodies.append((np.array([[l.x, l.y, l.z, l.visibility or 0.0] for l in image]),
+                               np.array([[l.x, l.y, l.z] for l in world])))
+            frames.append(bodies)
+            i += 1
+    return frames, fps, size
+
+
+def track(frames, size, pick, at, fps):
+    """One body per frame: the one nearest the pick at `at`, then the one
+    nearest the previous frame's, forwards and backwards. Missing frames are
+    NaN."""
+    aspect = size[0] / size[1]
+
+    def centre(image):
+        hips = (image[L_HIP, :2] + image[R_HIP, :2]) / 2
+        return np.array([hips[0] * aspect, hips[1]])
+
+    n = len(frames)
+    images = np.full((n, 33, 4), np.nan)
+    worlds = np.full((n, 33, 3), np.nan)
+    seen = np.zeros(n, dtype=bool)
+    start = min(n - 1, max(0, int(at * fps)))
+    while start < n and not frames[start]:
+        start += 1
+    if start >= n:
+        sys.exit('no body found from --at onwards')
+    target = np.array([pick[0] * aspect, pick[1]])
+
+    def follow(order, last):
+        for i in order:
+            if not frames[i]:
+                continue
+            best = min(frames[i], key=lambda b: np.linalg.norm(centre(b[0]) - last))
+            if np.linalg.norm(centre(best[0]) - last) > 0.2:
+                continue
+            images[i], worlds[i] = best
+            seen[i] = True
+            last = centre(best[0])
+
+    first = min(frames[start], key=lambda b: np.linalg.norm(centre(b[0]) - target))
+    images[start], worlds[start] = first
+    seen[start] = True
+    follow(range(start + 1, n), centre(first[0]))
+    follow(range(start - 1, -1, -1), centre(first[0]))
+    # Short gaps are filled from their neighbours.
+    for arr in (images, worlds):
+        flat = arr.reshape(n, -1)
+        good = ~np.isnan(flat[:, 0])
+        if good.sum() >= 2:
+            idx = np.arange(n)
+            for c in range(flat.shape[1]):
+                flat[:, c] = np.interp(idx, idx[good], flat[good, c])
+    return images, worlds, seen
+
+
+def hinge_frame(upper, lower, rest, bends_forward):
+    """The limb's frame: y along the upper part; twist set so a bent joint
+    bends straight forward (elbows) or back (knees), easing to the torso's
+    `rest` reference as the limb straightens."""
+    y = unit(upper)
+    bend = lower - np.dot(lower, y) * y
+    amount = math.degrees(math.acos(max(-1.0, min(1.0, float(np.dot(unit(lower), y))))))
+    w = min(1.0, max(0.0, (amount - 10.0) / 25.0))
+    w = w * w * (3 - 2 * w)
+    hinge = unit(bend) * (-1.0 if bends_forward else 1.0) if np.linalg.norm(bend) > 1e-6 else rest
+    ref = hinge * w + rest * (1 - w)
+    z = ref - np.dot(ref, y) * y
+    if np.linalg.norm(z) < 1e-3:
+        alt = np.array([0.0, 1.0, 0.0]) if abs(y[1]) < 0.9 else np.array([1.0, 0.0, 0.0])
+        z = alt - np.dot(alt, y) * y
+    z = unit(z)
+    return np.column_stack([np.cross(y, z), y, z])
+
+
+def retarget(images, worlds, mirror, size):
+    n = len(worlds)
+    swap = list(range(33))
+    if mirror:
+        for a, b in PAIRS:
+            swap[a], swap[b] = b, a
+    # MediaPipe world axes are the image's (x right, y down, z away); make
+    # them y-up and right-handed: (x, -y, -z).
+    world = worlds[:, swap] * np.array([1.0, -1.0, -1.0])
+    if mirror:
+        world[:, :, 0] *= -1
+    # The camera's tilt (and MediaPipe's depth guess) leans the whole scene;
+    # on average the feet are under the hips, so that line is made vertical.
+    # Real lean of the body against its legs is kept.
+    rise = (world[:, L_HIP] + world[:, R_HIP] - world[:, L_AN] - world[:, R_AN]) / 2
+    g = unit(np.median(rise / np.linalg.norm(rise, axis=1, keepdims=True), axis=0))
+    up = np.array([0.0, 1.0, 0.0])
+    axis = np.cross(g, up)
+    if np.linalg.norm(axis) > 1e-6:
+        angle = math.acos(max(-1.0, min(1.0, float(np.dot(g, up)))))
+        k = unit(axis)
+        K = np.array([[0, -k[2], k[1]], [k[2], 0, -k[0]], [-k[1], k[0], 0]])
+        tilt = np.eye(3) + math.sin(angle) * K + (1 - math.cos(angle)) * (K @ K)
+        world = world @ tilt.T
+
+    def p(f, j):
+        return world[f, j]
+
+    left_world = (p(0, L_SH) - p(0, R_SH)) + (p(0, L_HIP) - p(0, R_HIP))
+    left_world[1] = 0
+    left_world = unit(left_world)
+    down_world = np.array([0.0, -1.0, 0.0])
+    back_world = unit(np.cross(left_world, down_world))
+    basis = np.vstack([left_world, down_world, back_world])
+
+    def model(v):
+        return basis @ v
+
+    def torso(f):
+        chest = (p(f, L_SH) + p(f, R_SH)) / 2
+        hips = (p(f, L_HIP) + p(f, R_HIP)) / 2
+        down = unit(model(hips - chest))
+        left = model((p(f, L_SH) - p(f, R_SH)) + (p(f, L_HIP) - p(f, R_HIP)))
+        left = unit(left - np.dot(left, down) * down)
+        return np.column_stack([left, down, np.cross(left, down)])
+
+    t0 = torso(0)
+    facing = t0[:, 2].copy()
+    facing[1] = 0
+    facing = unit(facing)
+    up = np.array([0.0, 1.0, 0.0])
+    f0 = np.column_stack([np.cross(up, facing), up, facing])
+
+    # Bounce from the image: the hips' height against the legs' length
+    # (a Minecraft leg is 12 pixels).
+    img = images[:, swap]
+    hip_y = (img[:, L_HIP, 1] + img[:, R_HIP, 1]) / 2
+    legs = np.linalg.norm((img[:, L_HIP, :2] - img[:, L_KN, :2]) * [size[0] / size[1], 1], axis=1) \
+        + np.linalg.norm((img[:, L_KN, :2] - img[:, L_AN, :2]) * [size[0] / size[1], 1], axis=1)
+    leg = float(np.median(legs))
+    rest_y = float(np.median(hip_y))
+
+    limbs = {
+        'right_arm': (R_SH, R_EL, R_WR, True),
+        'left_arm': (L_SH, L_EL, L_WR, True),
+        'right_leg': (R_HIP, R_KN, R_AN, False),
+        'left_leg': (L_HIP, L_KN, L_AN, False),
+    }
+    # A Minecraft leg is 1.5 body widths long, a person's about 2.5: the same
+    # spread angle would move the feet far less. Sideways leg motion is scaled
+    # to keep the feet's travel against the body's width.
+    shoulders = np.median(np.linalg.norm(world[:, L_SH] - world[:, R_SH], axis=1))
+    leg_len = np.median(np.linalg.norm(world[:, L_HIP] - world[:, L_KN], axis=1)
+                        + np.linalg.norm(world[:, L_KN] - world[:, L_AN], axis=1))
+    spread = min(2.0, max(1.0, (leg_len / shoulders) / (12.0 / 8.0)))
+    rest = np.array([0.0, 0.0, 1.0])
+    frames = []
+    for f in range(n):
+        body = torso(f)
+
+        def local(v):
+            return body.T @ model(v)
+
+        tracks = {'root': {
+            'rotation': euler_zyx(f0.T @ body),
+            'position': [0.0, (hip_y[f] - rest_y) / leg * 12.0, 0.0],
+        }}
+        for bone, (a, b, c, elbow) in limbs.items():
+            upper = local(p(f, b) - p(f, a))
+            lower = local(p(f, c) - p(f, b))
+            if not elbow:
+                upper[0] *= spread
+                lower[0] *= spread
+            limb = hinge_frame(upper, lower, rest, elbow)
+            tracks[bone] = {'rotation': euler_zyx(limb)}
+            low = limb.T @ unit(lower)
+            theta = math.degrees(math.acos(max(-1.0, min(1.0, low[1]))))
+            phi = math.degrees(math.atan2(-low[0], low[2]))
+            tracks[bone + '_bend'] = {'rotation': [theta, phi, 0.0]}
+        ears = (p(f, L_EAR) + p(f, R_EAR)) / 2
+        neck = (p(f, L_SH) + p(f, R_SH)) / 2
+        head = hinge_frame(local(neck - ears), local(neck - ears), local(ears - p(f, NOSE)), True)
+        tracks['head'] = {'rotation': euler_zyx(head)}
+        frames.append(tracks)
+    # The head's usual pose (looking at the camera) is straight ahead.
+    usual = np.median([fr['head']['rotation'] for fr in frames], axis=0)
+    for fr in frames:
+        fr['head']['rotation'] = list(np.array(fr['head']['rotation']) - usual)
+    return frames
+
+
+def signals(frames):
+    rows = []
+    for fr in frames:
+        row = []
+        for bone in ('right_arm', 'left_arm', 'right_leg', 'left_leg'):
+            row += [math.radians(v) for v in fr[bone]['rotation']]
+            row.append(math.radians(fr[bone + '_bend']['rotation'][0]))
+        rows.append(row)
+    s = np.unwrap(np.array(rows), axis=0)
+    return s - s.mean(axis=0)
+
+
+def find_loop(frames, fps, cycles, seen):
+    """The dance's repeat length and the start where a cut of that length
+    joins best, among stretches where the dancer was seen and kept moving
+    (a held pose or a frozen end card repeats perfectly, and is no dance)."""
+    s = signals(frames)
+    n = len(s)
+    speed = np.linalg.norm(np.diff(s, axis=0), axis=1)
+    speed = np.append(speed, speed[-1])
+    lo, hi = int(0.6 * fps), min(int(6.0 * fps), n // 2)
+    if hi <= lo:
+        return 0, n - 1
+    corr = []
+    for lag in range(lo, hi):
+        a, b = s[:-lag], s[lag:]
+        corr.append(float((a * b).sum() / (np.linalg.norm(a) * np.linalg.norm(b) + 1e-9)))
+    corr = np.array(corr)
+    best = corr.max()
+    # The shortest lag that repeats nearly as well as the best.
+    peaks = [i for i in range(1, len(corr) - 1) if corr[i] >= corr[i - 1] and corr[i] >= corr[i + 1]]
+    lag = lo + next((i for i in peaks if corr[i] >= 0.9 * best), int(corr.argmax()))
+    span = lag * cycles
+    if span >= n:
+        span = lag
+    busy = np.median(speed[seen]) if seen.any() else 0.0
+    joins = []
+    for i in range(0, n - span - 1):
+        window = slice(i, i + span + 1)
+        if not seen[window].all() or speed[window].mean() < 0.6 * busy:
+            continue
+        joins.append((np.linalg.norm(s[i] - s[i + span])
+                      + 0.5 * np.linalg.norm((s[i + 1] - s[i]) - (s[i + span + 1] - s[i + span])), i))
+    if not joins:
+        sys.exit('no stretch of one repeat where the dancer is seen and moving; set --start/--end')
+    start = min(joins)[1]
+    return start, start + span
+
+
+def draw_sheet(video, images, frames_at, out):
+    import cv2
+    capture = cv2.VideoCapture(str(video))
+    shots = []
+    for f in frames_at:
+        capture.set(cv2.CAP_PROP_POS_FRAMES, f)
+        ok, bgr = capture.read()
+        if not ok:
+            continue
+        h, w = bgr.shape[:2]
+        pts = images[f]
+        for a, b in BONES:
+            if np.isnan(pts[a, 0]) or np.isnan(pts[b, 0]):
+                continue
+            cv2.line(bgr, (int(pts[a, 0] * w), int(pts[a, 1] * h)), (int(pts[b, 0] * w), int(pts[b, 1] * h)), (0, 0, 255), 6)
+        cv2.putText(bgr, str(f), (20, 60), cv2.FONT_HERSHEY_SIMPLEX, 2, (0, 255, 255), 4)
+        shots.append(cv2.resize(bgr, (w * 360 // h, 360)))
+    if not shots:
+        return
+    cols = min(6, len(shots))
+    rows = [shots[i:i + cols] for i in range(0, len(shots), cols)]
+    blank = np.zeros_like(shots[0])
+    grid = np.vstack([np.hstack(r + [blank] * (cols - len(r))) for r in rows])
+    cv2.imwrite(str(out), grid)
+
+
+def main():
+    ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    ap.add_argument('video')
+    ap.add_argument('--model', required=True)
+    ap.add_argument('--id', required=True)
+    ap.add_argument('--name')
+    ap.add_argument('--out', required=True, help='cosmetics directory')
+    ap.add_argument('--pick', default='0.5,0.6')
+    ap.add_argument('--at', type=float, default=0.0)
+    ap.add_argument('--start', type=float, default=0.0)
+    ap.add_argument('--end', type=float)
+    ap.add_argument('--loop', default='auto', choices=['auto', 'none'])
+    ap.add_argument('--cycles', type=int, default=1)
+    ap.add_argument('--mirror', action='store_true')
+    ap.add_argument('--smooth', type=int, default=5)
+    ap.add_argument('--bend-gain', type=float, default=1.0)
+    ap.add_argument('--bob', type=float, default=1.0)
+    ap.add_argument('--lean', type=float, default=1.0)
+    ap.add_argument('--turn', type=float, default=1.0)
+    ap.add_argument('--speed', type=float, default=1.0)
+    ap.add_argument('--sheet', help='tracked skeleton over the video, to check the dancer')
+    ap.add_argument('--preview', help='the emote beside the video, drawn without the game')
+    ap.add_argument('--gif', help='the same as an animation')
+    args = ap.parse_args()
+
+    video = Path(args.video)
+    pick = [float(v) for v in args.pick.split(',')]
+    cache = video.with_suffix(f'.pose-{pick[0]:.2f}-{pick[1]:.2f}-{args.at:.2f}.npz')
+    if cache.exists():
+        data = np.load(cache)
+        images, worlds, fps, size = data['images'], data['worlds'], float(data['fps']), tuple(data['size'])
+        seen = data['seen']
+    else:
+        raw, fps, size = extract(video, args.model)
+        images, worlds, seen = track(raw, size, pick, args.at, fps)
+        np.savez_compressed(cache, images=images, worlds=worlds, seen=seen, fps=fps, size=size)
+        print('POSE_FRAMES', len(raw), 'with bodies', sum(1 for r in raw if r))
+
+    a = int(args.start * fps)
+    b = int(args.end * fps) if args.end else len(worlds)
+    images, worlds, seen = images[a:b], worlds[a:b], seen[a:b]
+    if np.isnan(worlds).any():
+        sys.exit('the dancer was not tracked in part of the range; narrow --start/--end')
+    frames = retarget(images, worlds, args.mirror, size)
+    i, j = (0, len(frames) - 1)
+    if args.loop == 'auto':
+        i, j = find_loop(frames, fps, args.cycles, seen)
+        print(f'LOOP {(a + i) / fps:.2f}s to {(a + j) / fps:.2f}s ({(j - i) / fps:.2f}s)')
+    spec = {
+        'smooth': args.smooth, 'bend_gain': args.bend_gain, 'bob': args.bob, 'lean': args.lean,
+        'turn': args.turn, 'speed': args.speed, 'travel': 0.0, 'upright': 'level',
+        'loop_from': 0.0, 'loop_blend': 0.15,
+    }
+    clip = bake(frames[i:j + 1], fps, spec)
+    path = Path(args.out) / f'{args.id}.json'
+    emote = json.loads(path.read_text()) if path.exists() else {
+        'id': args.id, 'name': args.name or args.id, 'slot': 'emote', 'parts': [], 'clips': {}}
+    emote['clips']['emote'] = clip
+    if args.name:
+        emote['name'] = args.name
+    path.write_text(json.dumps(emote, indent=1) + '\n')
+    print('EMOTE', args.id, 'length', clip['length'])
+    if args.preview or args.gif:
+        render(clip, args.preview or str(Path(args.gif).with_suffix('.png')), 8, args.gif, video, (a + i) / fps)
+    if args.sheet:
+        draw_sheet(video, np.concatenate([np.full((a, 33, 4), np.nan), images]),
+                   [a + i + k * (j - i) // 11 for k in range(12)], args.sheet)
+
+
+if __name__ == '__main__':
+    main()

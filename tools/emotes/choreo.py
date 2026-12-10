@@ -201,30 +201,6 @@ def gangsta_walk():
     return 'Gangsta Walk', clip(132, 2, keys)
 
 
-def passinho():
-    # Brazilian funk passinho: quick feet flicking in and out on the toes,
-    # hips shaking, and one hand raised high pumping on the beat.
-    # A straight-up Minecraft arm only reaches the top of the head, so the
-    # raised arm leans out to the side to read as up from the front. The
-    # side swing turns about the body's axis after the raise, so on a raised
-    # right arm negative z is outward.
-    up = dict(right_arm=[-168, 0, -30], right_arm_bend=[2, ELBOW])
-    pump = dict(right_arm=[-158, 0, -38], right_arm_bend=[14, ELBOW])
-    a = pose(**up, root=[2, 12, 4], root_pos=[0, 0.6, 0],
-             right_leg=[-10, 0, 20], right_leg_bend=[26, KNEE],
-             left_leg=[6, 0, -4], left_leg_bend=[30, KNEE],
-             left_arm=[-30, 0, -24], left_arm_bend=[70, ELBOW], head=[0, -8, 0])
-    b = pose(**pump, root=[4, -8, -4], root_pos=[0, 1.6, 0],
-             right_leg=[6, 0, 4], right_leg_bend=[34, KNEE],
-             left_leg=[-10, 0, -20], left_leg_bend=[26, KNEE],
-             left_arm=[-10, 0, -34], left_arm_bend=[60, ELBOW], head=[2, 6, 0])
-    c = dict(a)
-    c['right_leg'] = [-4, 0, -8]
-    c['left_leg'] = [4, 0, 8]
-    keys = [(0, a), (0.25, b), (0.5, c), (0.75, b), (1, a), (1.25, b), (1.5, c), (1.75, b)]
-    return 'Passinho', clip(130, 2, keys)
-
-
 def shoot():
     # Shoot: a hop onto one foot, the other leg kicking forward with the heel
     # out while the opposite arm shoots forward and the other swings back.
@@ -308,7 +284,6 @@ DANCES = {
     'emote_twerk': twerk,
     'emote_sturdy': sturdy,
     'emote_gangsta_walk': gangsta_walk,
-    'emote_passinho': passinho,
     'emote_shoot': shoot,
     'emote_shmoney': shmoney,
     'emote_milly_rock': milly_rock,
