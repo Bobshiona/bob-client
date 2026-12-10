@@ -6360,3 +6360,26 @@ creative kill animations, and this year's most recognisable trending dances.
   shows none.
 - Tests: kill effects spawn and clear, inspects and swing styles rest at both
   ends, measuring text packs no glyphs. Client tests: 375 pass, 19 ignored.
+
+## 195 — Looksmaxxing and bodybuilding emotes, chest-open animation, emote music engine, Inspect on R
+
+Base bd44b68715 (194). The owner: emotes looked strange in game, scruffy limbs sank into the body,
+add looksmaxxing/BP emotes, a realistic chest-open animation, original hard emote music, a better
+inspect key.
+
+- In game vs previewer: an in-game capture of Orange Swing matched the previewer pose for pose, so
+  the ugliness was the motion (a cartoon source, head rolls, waist folds, limbs inside the torso).
+  `tools/emotes/keypose.py` now rebuilds tracked dances as key poses on the half-beat (each at the
+  stillest moment of its slot), pushes limbs, calms head and spine, keeps arms out of the torso and
+  legs apart, caps bends at 130°, eases between keys (as hand-keyed Emotecraft-style emotes).
+  `blocky.py` previews boxes as the game draws them; `ik.py` places hands on the body.
+- Nine new emotes (`looksmax.py`, Gemini icons, 107 icons): Mewing Streak, Jawline Check, Mog
+  Stance, Hunter Eyes, Got Mogged, Double Bi, Side Chest, Most Muscular, Lat Spread.
+- Opening a chest block (not a chest-style menu): reach for the lid, lift it, bend in and look
+  around while it is open (`Slot::Action`, never in the wheel or locker; F5 shows it).
+- Emote Music (World, on): a stereo looping voice in the mixer at the Music volume, started on the
+  emote's first beat, faded on stop; tracks bundle as `music/<id>.ogg` (`emote_music.rs`; none yet,
+  ACE-Step takes are being made and cut to each dance's beat grid).
+- Item Inspect moves to R ("Item Inspect"; a saved F from 194 is dropped). `--smoke-inspect SECONDS`
+  holds an inspect for captures.
+- Client tests: 376 pass, 19 ignored.

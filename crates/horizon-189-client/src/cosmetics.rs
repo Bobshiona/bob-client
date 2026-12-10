@@ -24,6 +24,9 @@ pub enum Slot {
     Cape,
     Pet,
     Emote,
+    /// Body animations the client plays on its own (opening a chest); not
+    /// offered in the wheel or the locker.
+    Action,
 }
 
 /// A player bone a part hangs from.
@@ -243,6 +246,17 @@ const FILES: &[(&str, &str)] = files![
     "emote_doja_groove",
     "emote_hot_to_go",
     "emote_slide_right",
+    // Looksmaxxing and bodybuilding poses (hand-keyed, tools/emotes/looksmax.py).
+    "emote_mewing",
+    "emote_jawline",
+    "emote_mog_stance",
+    "emote_hunter_eyes",
+    "emote_got_mogged",
+    "emote_double_bi",
+    "emote_side_chest",
+    "emote_most_muscular",
+    "emote_lat_spread",
+    "action_chest_open",
     // 2026 trends (tracked from video, cut on the beat).
     "emote_hootie_frutti",
     "emote_addicted",
@@ -603,6 +617,25 @@ pub fn play(id: Option<&str>) {
     }
 }
 
+/// Play an action clip (`Slot::Action`) unless an emote is playing; `None`
+/// ends the action if it is still the one playing.
+pub fn play_action(id: Option<&str>) {
+    if let Ok(mut own) = own().write() {
+        match id.and_then(by_id).filter(|m| m.slot == Slot::Action) {
+            Some(model) => {
+                if own.emote.is_none_or(|(m, _)| m.slot == Slot::Action) {
+                    own.emote = Some((model, Instant::now()));
+                }
+            }
+            None => {
+                if own.emote.is_some_and(|(m, _)| m.slot == Slot::Action) {
+                    own.emote = None;
+                }
+            }
+        }
+    }
+}
+
 /// Hold an emote at `seconds` in (captures). Called every frame.
 pub fn freeze(id: &str, seconds: f32) {
     if let Ok(mut own) = own().write() {
@@ -645,8 +678,19 @@ pub fn wears_cape(uuid: u128) -> bool {
 }
 
 /// The emote playing, if any.
+/// The emote playing and when it started.
+pub fn playing_since() -> Option<(&'static str, Instant)> {
+    own()
+        .read()
+        .ok()?
+        .emote
+        .filter(|(m, _)| m.slot == Slot::Emote)
+        .map(|(m, at)| (m.id.as_str(), at))
+}
+
+/// The emote playing (actions such as opening a chest are not emotes).
 pub fn playing() -> Option<&'static str> {
-    own().read().ok()?.emote.map(|(m, _)| m.id.as_str())
+    playing_since().map(|(id, _)| id)
 }
 
 fn finished(model: &Model, seconds: f32) -> bool {
@@ -1053,7 +1097,8 @@ mod tests {
 
     #[test]
     fn every_cosmetic_and_emote_has_its_supplied_icon() {
-        for model in models() {
+        // Actions (opening a chest) are never shown, so carry no icon.
+        for model in models().iter().filter(|m| m.slot != Slot::Action) {
             assert!(crate::art::ui_icon(&model.id).is_some(), "{}", model.id);
         }
         for slot in ["hat", "back", "cape", "pet", "emote", "frame", "hologram"] {

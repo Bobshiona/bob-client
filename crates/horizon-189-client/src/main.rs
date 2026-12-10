@@ -23,6 +23,7 @@ mod controls_screen;
 mod cosmetics;
 mod cosmetics_sync;
 mod debug;
+mod emote_music;
 mod entity_cull;
 mod fight_mode;
 mod frame_stats;
@@ -237,12 +238,20 @@ struct App {
     smoke_lyrics: Option<std::time::Instant>,
     /// `--smoke-emote`: an emote held at one moment, for captures.
     smoke_emote: Option<(String, f32)>,
+    /// `--smoke-inspect`: the held item's inspect held at one moment.
+    smoke_inspect: Option<f32>,
     /// Publishes our cosmetics and fetches other Bob players'.
     cosmetics_sync: cosmetics_sync::Sync,
     /// The emote wheel while its key is held: mouse travel since it opened.
     emote_wheel: Option<[f64; 2]>,
     /// The perspective to return to when an emote ends.
     emote_camera: Option<u8>,
+    /// The emote whose music is playing.
+    emote_music: Option<&'static str>,
+    /// A chest window is open, and whether it was a chest block being opened
+    /// (Hypixel's chest menus are not).
+    chest_window: bool,
+    chest_action: bool,
     network: Option<network::Network>,
     chat: chat::Chat,
     hud: hud::Hud,
@@ -1975,6 +1984,20 @@ impl App {
         if self.emote_camera.is_some() && cosmetics::playing().is_none() {
             self.view.perspective = self.emote_camera.take().unwrap_or(0);
         }
+        // Emote Music: each dance's own loop, started on its first beat.
+        let dancing = cosmetics::playing_since();
+        if dancing.map(|(id, _)| id) != self.emote_music {
+            if self.emote_music.is_some() {
+                self.audio.stop_loop();
+            }
+            if let Some((id, since)) = dancing
+                && self.settings.mods.on(mods::Mod::EmoteMusic)
+                && let Some(bytes) = emote_music::get(id)
+            {
+                self.audio.play_loop(id, bytes, since);
+            }
+            self.emote_music = dancing.map(|(id, _)| id);
+        }
         let (mut dx, mut dy) = std::mem::take(&mut self.mouse);
         // Raw Input replaces AppKit's motion once GameController reports any.
         if let Some(raw) = &self.raw_mouse {
@@ -2473,6 +2496,27 @@ impl ApplicationHandler for App {
                     if self.world_epoch != s.world_epoch {
                         self.world_epoch = s.world_epoch;
                         self.particles = particles::Particles::default();
+                    }
+                }
+                // Opening a chest: reach for the lid, lift it, lean in and
+                // look, while it stays open (a chest block, not a menu).
+                let chest_window = snapshot.as_ref().is_some_and(|s| {
+                    s.view.open && matches!(s.view.kind, inventory::Kind::Chest(_))
+                });
+                if chest_window != self.chest_window {
+                    self.chest_window = chest_window;
+                    if chest_window {
+                        let block = self.aimed_block(5.0).and_then(|[x, y, z]| {
+                            let network = self.network.as_ref()?;
+                            let world = network.world.try_read().ok()?;
+                            world.block(x, y, z).map(|b| b.block_id())
+                        });
+                        self.chest_action = matches!(block, Some(54 | 130 | 146));
+                        if self.chest_action {
+                            cosmetics::play_action(Some("action_chest_open"));
+                        }
+                    } else if std::mem::take(&mut self.chest_action) {
+                        cosmetics::play_action(None);
                     }
                 }
                 if let Some(s) = &mut snapshot
@@ -3045,6 +3089,15 @@ impl ApplicationHandler for App {
                             .filter(|s| !first_person && s.game_mode != 3)
                             .and_then(|s| own_body(s, pose, self.settings.skin_parts));
                         let hand_shown = self.view.hand();
+                        if let Some(at) = self.smoke_inspect
+                            && let Some(id) = snapshot
+                                .as_ref()
+                                .and_then(|s| s.hand.item.as_ref().map(|i| i.id))
+                        {
+                            self.inspect = Instant::now()
+                                .checked_sub(Duration::from_secs_f32(at))
+                                .map(|start| (id, start));
+                        }
                         // Item Inspect ends on a swing, an item change or its own end.
                         if let Some((id, at)) = self.inspect
                             && snapshot.as_ref().is_none_or(|s| {
@@ -4423,6 +4476,7 @@ fn main() -> Result<(), Box<dyn Error>> {
         fight_mode: Default::default(),
         smoke_lyrics: options.smoke_lyrics.map(|_| std::time::Instant::now()),
         smoke_emote: options.smoke_emote.clone(),
+        smoke_inspect: options.smoke_inspect,
         // BOB_SMOKE_WHEEL=X,Y[,PAGE] opens the emote wheel aimed there
         // (captures).
         emote_wheel: std::env::var("BOB_SMOKE_WHEEL").ok().and_then(|v| {
@@ -4435,6 +4489,9 @@ fn main() -> Result<(), Box<dyn Error>> {
             .and_then(|v| v.split(',').nth(2)?.parse().ok())
             .unwrap_or(0),
         emote_camera: None,
+        emote_music: None,
+        chest_window: false,
+        chest_action: false,
         cosmetics_sync: cosmetics_sync::Sync::new(),
         connection: {
             let mut screen =

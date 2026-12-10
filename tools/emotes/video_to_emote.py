@@ -32,7 +32,8 @@ import numpy as np
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from mocap_to_emote import bake, euler_zyx, unit  # noqa: E402
 from preview_emote import render  # noqa: E402
-from flow import flow  # noqa: E402
+from flow import flow
+from keypose import keypose  # noqa: E402
 
 NOSE, L_EAR, R_EAR = 0, 7, 8
 L_SH, R_SH, L_EL, R_EL, L_WR, R_WR = 11, 12, 13, 14, 15, 16
@@ -496,6 +497,7 @@ def main():
                     help='cap on whole-body lean (degrees); busy or dark shots can tip the depth estimate')
     ap.add_argument('--audio', help='audio for the beat (default: VIDEO.m4a beside it, else the video)')
     ap.add_argument('--counts', help='loop lengths to try, in beats (default 4,8,16; 16,32 for longest)')
+    ap.add_argument('--raw', action='store_true', help='keep the tracked motion as is (no key poses)')
     ap.add_argument('--energetic', action='store_true', help='prefer the biggest-moving beat window')
     ap.add_argument('--no-beat', action='store_true', help='ignore the music; cut loops by motion only')
     ap.add_argument('--sheet', help='tracked skeleton over the video, to check the dancer')
@@ -562,9 +564,15 @@ def main():
         'turn': args.turn, 'speed': args.speed, 'travel': 0.0, 'upright': 'level',
         'loop_from': 0.0, 'loop_blend': 0.12,
     }
-    clip = flow(bake(frames[i:j + 1], fps, spec), 'tracked')
+    clip = bake(frames[i:j + 1], fps, spec)
+    if exact and not args.raw:
+        # Key poses on the half-beat, pushed and eased (see keypose.py).
+        clip = keypose(clip, exact, count * 2)
+    clip = flow(clip, 'tracked')
     if exact:
         clip = retime(clip, exact)
+        clip['beats'] = count
+        clip['bpm'] = round(60.0 * count / exact, 2)
     path = Path(args.out) / f'{args.id}.json'
     emote = json.loads(path.read_text()) if path.exists() else {
         'id': args.id, 'name': args.name or args.id, 'slot': 'emote', 'parts': [], 'clips': {}}

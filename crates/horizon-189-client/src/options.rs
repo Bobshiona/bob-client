@@ -94,6 +94,9 @@ pub struct Options {
     pub smoke_cosmetics: Vec<u8>,
     /// Validation only: `--smoke-emote ID@SECONDS`, held at that moment.
     pub smoke_emote: Option<(String, f32)>,
+    /// Validation only: `--smoke-inspect SECONDS`, the held item's inspect
+    /// held at that moment.
+    pub smoke_inspect: Option<f32>,
     pub smoke_armor_hud: bool,
     /// Validation only: the launcher page to open, 0 to 4.
     pub smoke_page: usize,
@@ -380,6 +383,7 @@ impl Options {
                         .map(str::parse::<u8>)
                         .collect::<Result<_, _>>()?;
                 }
+                "--smoke-inspect" => options.smoke_inspect = Some(value()?.parse()?),
                 "--smoke-emote" => {
                     let v = value()?;
                     let (id, at) = v.split_once('@').unwrap_or((v.as_str(), "1"));

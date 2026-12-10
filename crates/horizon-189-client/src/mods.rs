@@ -40,6 +40,7 @@ pub enum Mod {
     ItemInspect,
     ThrowAnimation,
     KillEffect,
+    EmoteMusic,
 }
 
 /// Where a mod's row lives.
@@ -81,7 +82,7 @@ pub const HYPIXEL: u8 = 0;
 pub const INTERFACE: u8 = 1;
 pub const WORLD: u8 = 2;
 
-pub const OPTIONS: [Spec; 32] = [
+pub const OPTIONS: [Spec; 33] = [
     Spec {
         id: "toggle_sneak",
         title: "Toggle Sneak",
@@ -316,7 +317,7 @@ pub const OPTIONS: [Spec; 32] = [
     },
     Spec {
         id: "item_inspect",
-        title: "Item Inspect (F)",
+        title: "Item Inspect (R)",
         note: "Show off the held item: any sword, bow, rod",
         choices: SWITCH,
         default: 1,
@@ -345,6 +346,14 @@ pub const OPTIONS: [Spec; 32] = [
         ],
         default: 0,
         home: Home::Beside("hit_color"),
+    },
+    Spec {
+        id: "emote_music",
+        title: "Emote Music",
+        note: "Each dance's own beat while you emote (Music volume)",
+        choices: SWITCH,
+        default: 1,
+        home: Home::Group(WORLD),
     },
 ];
 

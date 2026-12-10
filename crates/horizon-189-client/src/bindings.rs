@@ -141,7 +141,7 @@ impl Bind {
             Bind::Quickplay => "Quickplay".into(),
             Bind::Stopwatch => "Stopwatch".into(),
             Bind::Cosmetics => "Cosmetics".into(),
-            Bind::Inspect => "Inspect Item".into(),
+            Bind::Inspect => "Item Inspect".into(),
             Bind::AutoText(slot) => format!("AutoText {}", slot + 1),
         }
     }
@@ -200,7 +200,7 @@ impl Bind {
             Bind::Quickplay => KeyCode::KeyM,
             Bind::Stopwatch => KeyCode::KeyH,
             Bind::Cosmetics => KeyCode::KeyJ,
-            Bind::Inspect => KeyCode::KeyF,
+            Bind::Inspect => KeyCode::KeyR,
             Bind::AutoText(slot) => {
                 [KeyCode::F6, KeyCode::F7, KeyCode::F9, KeyCode::F10][usize::from(slot.min(3))]
             }

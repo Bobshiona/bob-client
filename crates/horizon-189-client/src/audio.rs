@@ -217,6 +217,71 @@ fn decode(bytes: Vec<u8>) -> Option<Clip> {
     (!samples.is_empty()).then_some(Clip { samples, rate })
 }
 
+/// A looping stereo track (emote music), decoded whole.
+#[derive(Debug)]
+pub struct Track {
+    left: Vec<f32>,
+    right: Vec<f32>,
+    rate: u32,
+}
+
+fn decode_stereo(bytes: &[u8]) -> Option<Track> {
+    use symphonia::core::{
+        audio::SampleBuffer, codecs::DecoderOptions, formats::FormatOptions, io::MediaSourceStream,
+        meta::MetadataOptions, probe::Hint,
+    };
+    let stream = MediaSourceStream::new(
+        Box::new(std::io::Cursor::new(bytes.to_vec())),
+        Default::default(),
+    );
+    let mut hint = Hint::new();
+    hint.with_extension("ogg");
+    let probed = symphonia::default::get_probe()
+        .format(
+            &hint,
+            stream,
+            &FormatOptions::default(),
+            &MetadataOptions::default(),
+        )
+        .ok()?;
+    let mut format = probed.format;
+    let track = format.default_track()?;
+    let (id, rate) = (track.id, track.codec_params.sample_rate?);
+    let mut decoder = symphonia::default::get_codecs()
+        .make(&track.codec_params, &DecoderOptions::default())
+        .ok()?;
+    let (mut left, mut right) = (Vec::new(), Vec::new());
+    while let Ok(packet) = format.next_packet() {
+        if packet.track_id() != id {
+            continue;
+        }
+        let Ok(buffer) = decoder.decode(&packet) else {
+            continue;
+        };
+        let spec = *buffer.spec();
+        let channels = spec.channels.count().max(1);
+        let mut interleaved = SampleBuffer::<f32>::new(buffer.capacity() as u64, spec);
+        interleaved.copy_interleaved_ref(buffer);
+        for frame in interleaved.samples().chunks(channels) {
+            left.push(frame[0]);
+            right.push(*frame.get(1).unwrap_or(&frame[0]));
+        }
+    }
+    (left.len() > 1).then_some(Track { left, right, rate })
+}
+
+/// The emote music playing: loops until faded out.
+#[derive(Debug)]
+struct Loop {
+    track: Arc<Track>,
+    cursor: f64,
+    step: f64,
+    gain: f32,
+    /// 0..1, rising over a short fade-in, falling once stopped.
+    level: f32,
+    stopping: bool,
+}
+
 /// Where sound files come from: the selected packs, then the launcher's
 /// asset index (`assets/indexes/1.8.json` and its objects).
 #[derive(Clone, Default)]
@@ -301,6 +366,7 @@ pub struct Mixer {
     rate: u32,
     /// The master level, applied live as paulscode's master volume.
     master: f32,
+    music: Option<Loop>,
 }
 
 /// Left and right gains for a voice: linear attenuation (paulscode's
@@ -368,6 +434,36 @@ impl Mixer {
         }
         self.voices
             .retain(|voice| voice.cursor < voice.clip.samples.len().saturating_sub(1) as f64);
+        if let Some(music) = &mut self.music {
+            let len = music.track.left.len();
+            let rate = self.rate.max(1) as f32;
+            for frame in out.chunks_mut(channels) {
+                // About 50 ms in, 250 ms out.
+                if music.stopping {
+                    music.level -= 4.0 / rate;
+                    if music.level <= 0.0 {
+                        break;
+                    }
+                } else if music.level < 1.0 {
+                    music.level = (music.level + 20.0 / rate).min(1.0);
+                }
+                let at = (music.cursor as usize) % len;
+                let next = (at + 1) % len;
+                let t = (music.cursor - music.cursor.floor()) as f32;
+                let gain = music.gain * music.level * self.master;
+                let l = music.track.left[at] + (music.track.left[next] - music.track.left[at]) * t;
+                let r =
+                    music.track.right[at] + (music.track.right[next] - music.track.right[at]) * t;
+                frame[0] += l * gain;
+                if let Some(second) = frame.get_mut(1) {
+                    *second += r * gain;
+                }
+                music.cursor = (music.cursor + music.step) % len as f64;
+            }
+            if music.stopping && music.level <= 0.0 {
+                self.music = None;
+            }
+        }
         for sample in out {
             *sample = sample.clamp(-1.0, 1.0);
         }
@@ -385,6 +481,8 @@ struct Request {
 
 pub struct Audio {
     mixer: Arc<Mutex<Mixer>>,
+    /// Decoded emote music by id.
+    tracks: Arc<Mutex<HashMap<&'static str, Arc<Track>>>>,
     events: HashMap<String, Event>,
     cache: Arc<Mutex<HashMap<String, Option<Arc<Clip>>>>>,
     loads: Option<mpsc::Sender<Request>>,
@@ -404,6 +502,7 @@ impl Audio {
                 ..Mixer::default()
             })),
             events: HashMap::new(),
+            tracks: Arc::default(),
             cache: Arc::default(),
             loads: None,
             seed: 0x2545_f491_4f6c_dd1d,
@@ -482,6 +581,59 @@ impl Audio {
         if let Ok(mut mixer) = self.mixer.lock() {
             mixer.listener = position;
             mixer.yaw = yaw;
+        }
+    }
+
+    /// Start looping `bytes` (OGG) as the emote music, `since` being when
+    /// the emote started so the music lands on its beat. Decodes off the
+    /// game thread the first time; the music level follows the Music volume.
+    pub fn play_loop(&self, id: &'static str, bytes: &'static [u8], since: std::time::Instant) {
+        if self.loads.is_none() {
+            return;
+        }
+        let gain = (self.volumes[1] * 0.9).clamp(0.0, 1.0);
+        if gain <= 0.0 {
+            return;
+        }
+        let (mixer, tracks) = (self.mixer.clone(), self.tracks.clone());
+        let start = move |track: Arc<Track>| {
+            if let Ok(mut mixer) = mixer.lock() {
+                let rate = mixer.rate.max(1);
+                let step = f64::from(track.rate) / f64::from(rate);
+                let cursor = since.elapsed().as_secs_f64() * f64::from(track.rate);
+                mixer.music = Some(Loop {
+                    cursor: cursor % track.left.len() as f64,
+                    track,
+                    step,
+                    gain,
+                    level: 0.0,
+                    stopping: false,
+                });
+            }
+        };
+        let known = tracks.lock().ok().and_then(|t| t.get(id).cloned());
+        if let Some(track) = known {
+            start(track);
+            return;
+        }
+        let _ = std::thread::Builder::new()
+            .name("Emote music".into())
+            .spawn(move || {
+                if let Some(track) = decode_stereo(bytes).map(Arc::new) {
+                    if let Ok(mut t) = tracks.lock() {
+                        t.insert(id, track.clone());
+                    }
+                    start(track);
+                }
+            });
+    }
+
+    /// Fade the emote music out.
+    pub fn stop_loop(&self) {
+        if let Ok(mut mixer) = self.mixer.lock()
+            && let Some(music) = &mut mixer.music
+        {
+            music.stopping = true;
         }
     }
 
