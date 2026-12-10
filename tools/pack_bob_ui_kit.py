@@ -59,21 +59,24 @@ for name, file, size, (x, y) in PARTS:
     parts.alpha_composite(im, (x, y))
     rects[name] = (x, y, *size)
 
-# Layer 19: icons, one 128 cell each, by name.
+# Layers 19 and 20: icons, one 128 cell each, by name; 64 to a page.
+PER_PAGE = 64
 icons = sorted((ui / 'icons').glob('*.png'))
-assert len(icons) <= 64, len(icons)
-sheet = Image.new('RGBA', (SIZE, SIZE))
+assert len(icons) <= 2 * PER_PAGE, len(icons)
+sheets = [Image.new('RGBA', (SIZE, SIZE)), Image.new('RGBA', (SIZE, SIZE))]
 table = []
 for i, path in enumerate(icons):
     im = load(path)
     assert im.size in ((128, 128), (64, 64)), path.name
-    x, y = i % 8 * 128, i // 8 * 128
-    sheet.alpha_composite(im, (x, y))
+    cell = i % PER_PAGE
+    x, y = cell % 8 * 128, cell // 8 * 128
+    sheets[i // PER_PAGE].alpha_composite(im, (x, y))
     table.append((path.stem, (x, y, *im.size)))
 
 ring.save(client / 'art/ui-ring.png', optimize=True)
 parts.save(client / 'art/ui-parts.png', optimize=True)
-sheet.save(client / 'art/ui-icons.png', optimize=True)
+sheets[0].save(client / 'art/ui-icons.png', optimize=True)
+sheets[1].save(client / 'art/ui-icons-2.png', optimize=True)
 
 lines = [
     '//! Texel rectangles of the emote wheel and cosmetics locker art (x, y,',
@@ -88,7 +91,11 @@ for name, *_ in PARTS:
     lines.append(f'pub const {name}: [u32; 4] = {list(rects[name])};')
 lines += [
     '',
-    '/// Icons in layer 19 (`art/ui-icons.png`), by file name.',
+    '/// Icons a page holds: the first in layer 19 (`art/ui-icons.png`), the',
+    '/// rest in layer 20 (`art/ui-icons-2.png`).',
+    f'pub const ICONS_PER_PAGE: usize = {PER_PAGE};',
+    '',
+    '/// Icons by file name, each rectangle within its own page.',
     f'pub const ICONS: [(&str, [u32; 4]); {len(table)}] = [',
 ]
 for stem, rect in table:

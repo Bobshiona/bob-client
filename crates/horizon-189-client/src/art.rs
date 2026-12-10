@@ -13,7 +13,7 @@ mod ui_kit;
 pub const SIZE: u32 = 1024;
 /// Layers: 0 reference sleeve, 1 generated shared stock, 5–6 generated HUD art,
 /// 8–16 poster kit, 17–19 the emote wheel and cosmetics locker kit, 21–23
-/// dynamic poster pages; 7 and 20 are reserved.
+/// dynamic poster pages; 20 the second page of icons; 7 is reserved.
 /// Every shared control, launcher symbol and HUD material uses poster art.
 pub const LAYERS: u32 = 24;
 /// The last layers are poster pages, composed at run time from the posters
@@ -399,10 +399,13 @@ impl Image {
             },
             Image::Poster(sheet, rect) => (8 + sheet.min(8), rect),
             Image::Ui(part) => part.place(),
-            Image::UiIcon(i) => (
-                19,
-                ui_kit::ICONS[usize::from(i).min(ui_kit::ICONS.len() - 1)].1,
-            ),
+            Image::UiIcon(i) => {
+                let i = usize::from(i).min(ui_kit::ICONS.len() - 1);
+                (
+                    if i < ui_kit::ICONS_PER_PAGE { 19 } else { 20 },
+                    ui_kit::ICONS[i].1,
+                )
+            }
             Image::Control(control) => (
                 1,
                 generated::SHELL[match control {
@@ -594,11 +597,12 @@ fn layer(index: u32) -> Result<Vec<f32>, String> {
             let image = resample(&sheet, [0, 0, SIZE, SIZE], SIZE, SIZE);
             blit(&mut layer, &image, 0, 0);
         }
-        17..=19 => {
+        17..=20 => {
             let png: &[u8] = match index {
                 17 => include_bytes!("../art/ui-ring.png"),
                 18 => include_bytes!("../art/ui-parts.png"),
-                _ => include_bytes!("../art/ui-icons.png"),
+                19 => include_bytes!("../art/ui-icons.png"),
+                _ => include_bytes!("../art/ui-icons-2.png"),
             };
             let sheet = decode(png)?;
             let image = resample(&sheet, [0, 0, SIZE, SIZE], SIZE, SIZE);

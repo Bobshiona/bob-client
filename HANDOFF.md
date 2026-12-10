@@ -6290,3 +6290,30 @@ for any dance, and test without building the game or opening windows.
   (2.17 s loop): hand across the chest switching sides, the other arm
   swinging out low, a wide bent-knee bounce. The hand-keyed passinho is
   gone from `choreo.py` so re-running it cannot overwrite the tracked one.
+
+## 193 — 37 more emotes: TikTok routines, meme taunts, soccer and football celebrations
+
+Base 232583318f (192). The owner: add the top 10 popular and top 10 toxic
+TikTok dances, then the best-known soccer and American football celebrations
+(Siuu, sky point, knee slide, crossed arms, open arms, the cold shiver),
+poses accurate, names recognisable without naming real people.
+
+- Tracked from reference video with `video_to_emote.py` (each checked side by
+  side with its source in `preview_emote.py`): Rene-Slay (Renegade), Call Me
+  Back, Apple Bop, Wait Up (Maps, a tutorial at 1.5x), Woe-nesday, Hella
+  Gnarly, Classy & Bougie (Savage), Say Sooo, Hot 2 Go, Tootsie Slide.
+- Hand-keyed in `choreo.py` (short gestures and simple loops, previewed front
+  and side): 6 7, Aura Farm, Chicken Walk, Skibidi, Crank & Fly, Assert
+  Dominance, Sarcastic Clap, Fake Tears; soccer: Suiii Spin, GOAT Point, Knee
+  Slide, Killin' It Cool, Belli Wide, Icy Palms, Viking Zen, Think Ford, Crouch
+  Bot, Shh Squad, Vini Vibes, Calma Calma; American football: Icky Shuffle,
+  Dirty Bird, Squirrel Mode, Showtime Strut, Shirt Rip Hero, Mile High Salute.
+  Gestures can play an intro once and then hold (`clip_intro`, `loop_from`).
+- Tracker additions: `--pick auto` (the tallest dancer seen head to feet),
+  frames count only with both feet in shot unless `--allow-cropped`,
+  `--loop longest` for routines that do not repeat, `--max-lean` (30°) for
+  busy or dark shots whose depth tips the body, `--start/--end` to cut.
+- Names are puns on the dance or the player, never a real name, and no audio
+  ships. 92 icons now: a second icon page in art layer 20 (was reserved);
+  `pack_bob_ui_kit.py` writes `ui-icons-2.png` and `ICONS_PER_PAGE`.
+- The store and pricing draft lives in the project docs (store-plan.md).

@@ -98,7 +98,23 @@ def track(frames, size, pick, at, fps):
         start += 1
     if start >= n:
         sys.exit('no body found from --at onwards')
-    target = np.array([pick[0] * aspect, pick[1]])
+    if pick is None:
+        # The most prominent dancer seen head to feet: the tallest body whose
+        # ankles are visible, anywhere in the video.
+        def height(b):
+            return float(np.nanmax(b[0][:, 1]) - np.nanmin(b[0][:, 1]))
+        best = (-1.0, start, None)
+        for i, bodies in enumerate(frames):
+            for b in bodies:
+                if b[0][L_AN, 3] > 0.5 and b[0][R_AN, 3] > 0.5 and height(b) > best[0]:
+                    best = (height(b), i, b)
+        if best[2] is None:
+            sys.exit('no full-body dancer found')
+        start = best[1]
+        c = centre(best[2][0])
+        target = np.array([c[0], c[1]])
+    else:
+        target = np.array([pick[0] * aspect, pick[1]])
 
     def follow(order, last):
         for i in order:
@@ -269,6 +285,36 @@ def signals(frames):
     return s - s.mean(axis=0)
 
 
+def longest(frames, fps, seen, most):
+    """For routines that do not repeat: the longest stretch where the dancer
+    is seen and moving, its middle `most` seconds at most."""
+    s = signals(frames)
+    speed = np.linalg.norm(np.diff(s, axis=0), axis=1)
+    speed = np.append(speed, speed[-1])
+    k = max(1, int(fps))
+    speed = np.convolve(speed, np.ones(k) / k, mode='same')
+    busy = np.median(speed[seen]) if seen.any() else 0.0
+    good = seen & (speed > 0.5 * busy)
+    best, run, start = (0, 0), 0, 0
+    for i, g in enumerate(list(good) + [False]):
+        if g:
+            if run == 0:
+                start = i
+            run += 1
+        else:
+            if run > best[1] - best[0]:
+                best = (start, start + run - 1)
+            run = 0
+    i, j = best
+    span = int(most * fps)
+    if j - i > span:
+        mid = (i + j) // 2
+        i, j = mid - span // 2, mid - span // 2 + span
+    if j - i < fps:
+        sys.exit('no second of full-body dancing found; set --start/--end or --allow-cropped')
+    return i, j
+
+
 def find_loop(frames, fps, cycles, seen):
     """The dance's repeat length and the start where a cut of that length
     joins best, among stretches where the dancer was seen and kept moving
@@ -339,11 +385,14 @@ def main():
     ap.add_argument('--id', required=True)
     ap.add_argument('--name')
     ap.add_argument('--out', required=True, help='cosmetics directory')
-    ap.add_argument('--pick', default='0.5,0.6')
+    ap.add_argument('--pick', default='auto', help="X,Y of the dancer at --at, or 'auto' for the most prominent full-body dancer")
     ap.add_argument('--at', type=float, default=0.0)
     ap.add_argument('--start', type=float, default=0.0)
     ap.add_argument('--end', type=float)
-    ap.add_argument('--loop', default='auto', choices=['auto', 'none'])
+    ap.add_argument('--loop', default='auto', choices=['auto', 'longest', 'none'],
+                    help='auto: the dance\'s own repeat; longest: the longest full-body stretch (routines)')
+    ap.add_argument('--max', type=float, default=12.0, help='longest: at most this many seconds')
+    ap.add_argument('--allow-cropped', action='store_true', help='accept frames without both feet in shot')
     ap.add_argument('--cycles', type=int, default=1)
     ap.add_argument('--mirror', action='store_true')
     ap.add_argument('--smooth', type=int, default=5)
@@ -352,14 +401,17 @@ def main():
     ap.add_argument('--lean', type=float, default=1.0)
     ap.add_argument('--turn', type=float, default=1.0)
     ap.add_argument('--speed', type=float, default=1.0)
+    ap.add_argument('--max-lean', type=float, default=30.0,
+                    help='cap on whole-body lean (degrees); busy or dark shots can tip the depth estimate')
     ap.add_argument('--sheet', help='tracked skeleton over the video, to check the dancer')
     ap.add_argument('--preview', help='the emote beside the video, drawn without the game')
     ap.add_argument('--gif', help='the same as an animation')
     args = ap.parse_args()
 
     video = Path(args.video)
-    pick = [float(v) for v in args.pick.split(',')]
-    cache = video.with_suffix(f'.pose-{pick[0]:.2f}-{pick[1]:.2f}-{args.at:.2f}.npz')
+    pick = None if args.pick == 'auto' else [float(v) for v in args.pick.split(',')]
+    tag = 'auto' if pick is None else f'{pick[0]:.2f}-{pick[1]:.2f}-{args.at:.2f}'
+    cache = video.with_suffix(f'.pose-{tag}.npz')
     if cache.exists():
         data = np.load(cache)
         images, worlds, fps, size = data['images'], data['worlds'], float(data['fps']), tuple(data['size'])
@@ -373,13 +425,23 @@ def main():
     a = int(args.start * fps)
     b = int(args.end * fps) if args.end else len(worlds)
     images, worlds, seen = images[a:b], worlds[a:b], seen[a:b]
+    if not args.allow_cropped:
+        seen = seen & (images[:, L_AN, 3] > 0.5) & (images[:, R_AN, 3] > 0.5)
     if np.isnan(worlds).any():
         sys.exit('the dancer was not tracked in part of the range; narrow --start/--end')
+    images = np.nan_to_num(images)
     frames = retarget(images, worlds, args.mirror, size)
+    for fr in frames:
+        r = fr['root']['rotation']
+        r[0] = max(-args.max_lean, min(args.max_lean, r[0]))
+        r[2] = max(-args.max_lean, min(args.max_lean, r[2]))
     i, j = (0, len(frames) - 1)
     if args.loop == 'auto':
         i, j = find_loop(frames, fps, args.cycles, seen)
         print(f'LOOP {(a + i) / fps:.2f}s to {(a + j) / fps:.2f}s ({(j - i) / fps:.2f}s)')
+    elif args.loop == 'longest':
+        i, j = longest(frames, fps, seen, args.max)
+        print(f'ROUTINE {(a + i) / fps:.2f}s to {(a + j) / fps:.2f}s ({(j - i) / fps:.2f}s)')
     spec = {
         'smooth': args.smooth, 'bend_gain': args.bend_gain, 'bob': args.bob, 'lean': args.lean,
         'turn': args.turn, 'speed': args.speed, 'travel': 0.0, 'upright': 'level',
@@ -392,7 +454,7 @@ def main():
     emote['clips']['emote'] = clip
     if args.name:
         emote['name'] = args.name
-    path.write_text(json.dumps(emote, indent=1) + '\n')
+    path.write_text(json.dumps(emote, separators=(',', ':')) + '\n')
     print('EMOTE', args.id, 'length', clip['length'])
     if args.preview or args.gif:
         render(clip, args.preview or str(Path(args.gif).with_suffix('.png')), 8, args.gif, video, (a + i) / fps)

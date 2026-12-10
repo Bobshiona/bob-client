@@ -340,7 +340,7 @@ def main():
         model['clips']['emote'] = build(spec, bvh_dir)
         if 'name' in spec:
             model['name'] = spec['name']
-        path.write_text(json.dumps(model, indent=1) + '\n')
+        path.write_text(json.dumps(model, separators=(',', ':')) + '\n')
         print('EMOTE', spec['id'], 'from', spec['take'], 'length', model['clips']['emote']['length'])
 
 
