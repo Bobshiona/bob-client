@@ -76,6 +76,8 @@ pub struct SystemFont {
     glyphs: HashMap<(u32, Weight, char), Option<Glyph>>,
     /// Shelf packer: layer, x, y and the current row height.
     shelf: (u32, u32, u32, u32),
+    /// A glyph found no room: the atlas starts over next frame.
+    full: bool,
     pub pending: Vec<Upload>,
 }
 
@@ -120,6 +122,7 @@ impl SystemFont {
             faces: [None, None, None, None],
             glyphs: HashMap::new(),
             shelf: (0, 0, 0, 0),
+            full: false,
             pending: Vec::new(),
         }
     }
@@ -162,15 +165,31 @@ impl SystemFont {
     }
 
     /// A glyph for `c`, rasterising and packing it on first use. `None`
-    /// for characters the font lacks or once the atlas is full.
+    /// for characters the font lacks, and for the rest of a frame in which
+    /// the atlas filled (not remembered: `start_frame` makes room).
     pub fn glyph(&mut self, pixels: u32, weight: Weight, c: char) -> Option<Glyph> {
         let key = (pixels, weight, c);
         if let Some(glyph) = self.glyphs.get(&key) {
             return *glyph;
         }
         let glyph = self.rasterise(pixels, weight, c);
-        self.glyphs.insert(key, glyph);
+        if glyph.is_some() || !self.full {
+            self.glyphs.insert(key, glyph);
+        }
         glyph
+    }
+
+    /// Before a frame's text: once the atlas filled, or is into its last
+    /// few layers, every glyph is dropped and packed again from the first
+    /// layer. Text at many sizes (animated scales, the wheel's fitted
+    /// titles) otherwise fills it for good and later letters go missing.
+    pub fn start_frame(&mut self) {
+        if self.full || self.shelf.0 + 4 >= self.layers {
+            self.glyphs.clear();
+            self.shelf = (0, 0, 0, 0);
+            self.full = false;
+            self.pending.clear();
+        }
     }
 
     fn rasterise(&mut self, pixels: u32, weight: Weight, c: char) -> Option<Glyph> {
@@ -235,6 +254,7 @@ impl SystemFont {
             (layer, x, y, row) = (layer + 1, 0, 0, 0);
         }
         if layer >= self.layers {
+            self.full = true;
             return None;
         }
         self.shelf = (layer, x + w + 1, y, row.max(h));
@@ -278,5 +298,31 @@ mod tests {
         assert_eq!(font.place(6, 4), Some((5, 0, 0)));
         assert_eq!(font.place(6, 4), Some((5, 0, 5)));
         assert_eq!(font.place(6, 4), None);
+    }
+
+    #[test]
+    fn a_full_atlas_starts_over_next_frame_and_forgets_nothing_missing() {
+        let mut font = SystemFont::new(10, 6, 64);
+        if !font.available() {
+            return;
+        }
+        // Big glyphs fill the six small layers.
+        let mut missing = None;
+        for c in 'A'..='Z' {
+            if font.glyph(60, Weight::Regular, c).is_none() {
+                missing = Some(c);
+                break;
+            }
+        }
+        let c = missing.expect("the atlas fills");
+        assert!(font.full);
+        // Not remembered as missing: after the frame it draws again.
+        font.start_frame();
+        assert!(!font.full && font.glyphs.is_empty());
+        let again = font.glyph(60, Weight::Regular, c).expect("room again");
+        assert_eq!(again.layer, 10);
+        // Early layers alone never trigger a reset.
+        font.start_frame();
+        assert_eq!(font.glyph(60, Weight::Regular, c), Some(again));
     }
 }

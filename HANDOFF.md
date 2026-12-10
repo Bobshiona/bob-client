@@ -6127,3 +6127,23 @@ locker on Hats, Back (angel wings and halo worn, clipped to the stage) and
 Emotes (page 1/2). Smoke: `BOB_SMOKE_WHEEL=X,Y[,PAGE]`,
 `BOB_SMOKE_QUICKPLAY=X,Y[,PAGE]`, `BOB_SMOKE_LOCKER=<tab>` with
 `--smoke-menu-bob`. Client tests: 365 passed, 19 ignored.
+
+## 187 — Missing letters: the text atlas starts over when full
+
+Base 6e34bb75d4 (186). The owner saw letters vanish in live play ("Cron",
+"nel ins", "urora Cape"). System-font glyphs were packed into eight 256
+pixel layers that were never cleared, and a glyph that found no room was
+remembered as missing for good. Every new pixel size (animated menu scales,
+the wheel's fitted titles, the locker's large type) packs a fresh set, so a
+long session filled the atlas and new letters dropped out.
+
+- `SystemFont::start_frame` (called as each canvas starts): once a glyph
+  found no room, or the packer is into the last four layers, every glyph is
+  dropped and packing starts again from the first layer. A glyph refused for
+  lack of room is no longer remembered as missing.
+- Sixteen system-font layers instead of eight (256x256 each, 1 MiB more).
+- The locker's None mark is 96 mockup pixels (was 120).
+- New test: a filled atlas refuses a letter, forgets the refusal, and draws
+  it again after the next frame starts; early layers never reset.
+
+Checked: the Cosmetics sheet at 2380x1540 with every row's value whole.

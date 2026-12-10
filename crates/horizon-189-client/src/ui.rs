@@ -44,7 +44,7 @@ const FIXED_LAYERS: u32 = 16;
 const EMPTY_LAYER: u32 = FIXED_LAYERS - 1;
 const PAGE_LAYERS: u32 = 64;
 /// Layers for system-font glyphs (`sysfont`), after the unicode pages.
-const SYSTEM_LAYERS: u32 = 8;
+const SYSTEM_LAYERS: u32 = 16;
 /// Layers for covers and pack icons: 64 cells of 128 pixels each.
 const ICON_LAYERS: u32 = 16;
 const ICON_BASE: u32 = FIXED_LAYERS + PAGE_LAYERS + SYSTEM_LAYERS;
@@ -555,6 +555,7 @@ struct Style {
 
 impl<'a> Canvas<'a> {
     pub fn new(res: &'a Resources, layout: Layout, tick: u64, pages: &'a Pages) -> Self {
+        pages.system.borrow_mut().start_frame();
         Self {
             res,
             layout,

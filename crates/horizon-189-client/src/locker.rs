@@ -369,7 +369,7 @@ impl Locker {
                         fit,
                         "\u{d7}",
                         [x + 80.0, y + 82.0],
-                        120.0,
+                        96.0,
                         Weight::Mono,
                         ink,
                     );
