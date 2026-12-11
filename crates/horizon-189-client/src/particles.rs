@@ -167,6 +167,34 @@ pub struct Particles {
     collision: CollisionCache,
     /// Kill Effects still to fire: ticks to wait, effect, where.
     scheduled: Vec<(u32, u8, [f64; 3])>,
+    /// Loot Beams: 0 off, 1 valuables, 2 every drop.
+    pub beams: u8,
+    beam_clock: u32,
+}
+
+/// Entities the local player just hit (Hit Effect), filled by the network
+/// thread and drained by the game thread.
+pub static HITS: std::sync::Mutex<Vec<i32>> = std::sync::Mutex::new(Vec::new());
+
+/// Loot Beams' colour for a dropped item, `None` when it is not worth one
+/// (with `all`, every drop gets a pale one).
+pub fn beam_colour(id: i16, all: bool) -> Option<[f32; 3]> {
+    Some(match id {
+        // Diamonds and diamond gear.
+        264 | 57 | 276..=279 | 310..=313 => [0.35, 0.95, 1.0],
+        // Gold, golden apples and gold gear.
+        266 | 41 | 322 | 283..=286 | 314..=317 => [1.0, 0.82, 0.2],
+        // Emeralds.
+        388 | 133 => [0.3, 1.0, 0.45],
+        // Heads.
+        397 => [1.0, 0.3, 0.3],
+        // Pearls and eyes.
+        368 | 381 => [0.75, 0.4, 1.0],
+        // Iron.
+        265 | 42 => [0.92, 0.92, 0.95],
+        _ if all => [0.85, 0.85, 0.85],
+        _ => return None,
+    })
 }
 
 impl Default for Particles {
@@ -179,6 +207,8 @@ impl Default for Particles {
             huge: Vec::new(),
             collision: CollisionCache::default(),
             scheduled: Vec::new(),
+            beams: 0,
+            beam_clock: 0,
         }
     }
 }
@@ -605,6 +635,41 @@ impl Particles {
                 }
             }
         }
+        // Loot Beams: sparks rising over valuable drops, a few a tick.
+        self.beam_clock = self.beam_clock.wrapping_add(1);
+        if self.beams != 0 && self.setting != 2 {
+            let mut out = Vec::new();
+            for (_, e) in entities.iter().take(256) {
+                let Some(item) = &e.item else { continue };
+                let Some(colour) = beam_colour(item.id, self.beams == 2) else {
+                    continue;
+                };
+                let jitter = [self.random() - 0.5, self.random() - 0.5];
+                fx(
+                    &mut out,
+                    [
+                        e.position[0] + jitter[0] * 0.15,
+                        e.position[1] + 0.2,
+                        e.position[2] + jitter[1] * 0.15,
+                    ],
+                    [
+                        jitter[0] * 0.004,
+                        0.07 + self.random() * 0.03,
+                        jitter[1] * 0.004,
+                    ],
+                    26,
+                    0,
+                    colour,
+                    [colour[0] * 0.4, colour[1] * 0.4, colour[2] * 0.4],
+                    0.45,
+                    (-0.002, 0.97, true),
+                    None,
+                );
+            }
+            let over = (self.particles.len() + out.len()).saturating_sub(MAX_PARTICLES);
+            self.particles.drain(..over.min(self.particles.len()));
+            self.particles.extend(out);
+        }
         let mut scheduled = std::mem::take(&mut self.scheduled);
         scheduled.retain_mut(|(wait, kind, at)| {
             if *wait == 0 {
@@ -666,6 +731,52 @@ impl Particles {
                 return d.map(|v| v / l);
             }
         }
+    }
+
+    /// Hit Effect where a hit landed (`at`, the target's middle): 1 sparks,
+    /// 2 a ring, 3 both. Local only; Minimal particles shows none.
+    pub fn hit_effect(&mut self, kind: u8, at: [f64; 3]) {
+        if self.setting == 2 || kind == 0 {
+            return;
+        }
+        let mut out = Vec::new();
+        if kind & 1 != 0 {
+            for _ in 0..14 {
+                let d = self.unit();
+                fx(
+                    &mut out,
+                    at,
+                    d.map(|v| v * 0.28),
+                    8 + (self.random() * 6.0) as u32,
+                    0,
+                    [1.0, 0.95, 0.75],
+                    [1.0, 0.45, 0.15],
+                    0.8,
+                    (0.02, 0.82, true),
+                    None,
+                );
+            }
+        }
+        if kind & 2 != 0 {
+            for k in 0..24 {
+                let a = f64::from(k) / 24.0 * std::f64::consts::TAU;
+                fx(
+                    &mut out,
+                    at,
+                    [a.cos() * 0.22, 0.0, a.sin() * 0.22],
+                    7,
+                    0,
+                    [1.0, 1.0, 1.0],
+                    [0.5, 0.7, 1.0],
+                    0.9,
+                    (0.0, 0.8, false),
+                    None,
+                );
+            }
+        }
+        let over = (self.particles.len() + out.len()).saturating_sub(MAX_PARTICLES);
+        self.particles.drain(..over.min(self.particles.len()));
+        self.particles.extend(out);
     }
 
     /// Bob's Kill Effects at a body's feet (`at`): 1 Lightning, 2 Soul Rise,

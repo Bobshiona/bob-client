@@ -17,6 +17,8 @@ pub const WITHER: u32 = 1 << 20;
 
 /// What the overlay shows this frame.
 pub struct Frame<'a> {
+    /// Active Mods' list, when it is on.
+    pub active_mods: Option<&'a [String]>,
     pub view: &'a View,
     pub vitals: Vitals,
     pub game_mode: u8,
@@ -92,6 +94,8 @@ pub struct Hud {
     title_times: Option<(i32, i32, i32)>,
     /// The tick `titlesTimer` reaches zero.
     title_until: f64,
+    /// Kill Streaks' banner and the tick it went up.
+    streak: Option<(String, f64)>,
     /// `highlightingItemStack` (as id, damage, name) and when its name
     /// started showing above the hotbar.
     highlight: Option<((i16, i16, String), f64)>,
@@ -113,6 +117,67 @@ fn jitter(tick: u64, salt: u64, range: u64) -> u64 {
 }
 
 impl Hud {
+    /// Kill Streaks: a banner for two seconds.
+    pub fn announce(&mut self, text: String, tick: f64) {
+        self.streak = Some((text, tick));
+    }
+
+    /// The death screen is up.
+    pub fn dead(&self) -> bool {
+        self.died_at.is_some()
+    }
+
+    /// The banner pops in large, settles, then fades.
+    fn draw_streak(&self, canvas: &mut Canvas<'_>, tick: f64) {
+        let Some((text, at)) = &self.streak else {
+            return;
+        };
+        let age = tick - at;
+        if !(0.0..40.0).contains(&age) {
+            return;
+        }
+        let pop = (1.0 - age / 5.0).max(0.0) as f32;
+        let alpha = if age > 30.0 { (40.0 - age) / 10.0 } else { 1.0 }.clamp(0.0, 1.0);
+        let alpha = (alpha * 255.0) as u32;
+        let big = 3.0 + pop * 1.5;
+        let cx = (canvas.layout.width / 2.0).floor();
+        let y = (canvas.layout.height * 0.28).floor();
+        canvas.scale = big;
+        let x = cx / big - (canvas.res.width(text) / 2) as f32;
+        canvas.text(text, x, y / big, 0x00FF_FFFF | alpha << 24, true);
+        canvas.scale = 1.0;
+    }
+
+    /// Active Mods: the mods that are on, longest first, down the right edge.
+    fn draw_active_mods(canvas: &mut Canvas<'_>, names: &[String]) {
+        let res = canvas.res;
+        let w = canvas.layout.width;
+        let mut sorted: Vec<&String> = names.iter().collect();
+        sorted.sort_by_key(|n| std::cmp::Reverse(res.width(n)));
+        for (i, name) in sorted.iter().enumerate() {
+            let t = i as f32 / sorted.len().max(1) as f32;
+            // Cobalt into violet down the list.
+            let (r, g, b) = ((70.0 + 120.0 * t) as u32, (150.0 - 70.0 * t) as u32, 255u32);
+            let width = res.width(name) as f32;
+            let y = 2.0 + i as f32 * 10.0;
+            canvas.rect(w - width - 6.0, y - 1.0, w, y + 9.0, 0x8010_1018);
+            canvas.rect(
+                w - 1.5,
+                y - 1.0,
+                w,
+                y + 9.0,
+                0xFF00_0000 | r << 16 | g << 8 | b,
+            );
+            canvas.text(
+                name,
+                w - width - 3.5,
+                y,
+                0xFF00_0000 | r << 16 | g << 8 | b,
+                true,
+            );
+        }
+    }
+
     /// `GuiIngame.setRecordPlaying`: shown for 60 ticks.
     pub fn set_action_bar(&mut self, text: String, tick: f64) {
         self.action_bar = Some((text, tick));
@@ -340,6 +405,10 @@ impl Hud {
         Self::boss_bar(canvas, frame);
         self.draw_action_bar(canvas, frame.tick);
         self.draw_titles(canvas, frame.tick, frame.title_size);
+        self.draw_streak(canvas, frame.tick);
+        if let Some(names) = frame.active_mods {
+            Self::draw_active_mods(canvas, names);
+        }
         if frame.scoreboard_look != 2 {
             Self::draw_sidebar(canvas, frame);
         }

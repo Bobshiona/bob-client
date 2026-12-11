@@ -11,6 +11,9 @@ use std::{
     io::{self, Read, Write},
 };
 
+/// Swing Reset's choice, set by the game thread from the settings.
+pub static INSTANT_SWING: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+
 #[derive(Clone, Copy, Debug)]
 pub struct Vitals {
     pub health: f32,
@@ -178,7 +181,10 @@ impl Controller {
     /// `EntityPlayerSP.swingItem`: C0A every call; the local animation only
     /// restarts when idle or past half-way (`EntityLivingBase.swingItem`).
     fn swing(&mut self, writer: &mut PacketWriter<impl Read + Write>) -> io::Result<()> {
-        if self.swing.is_none_or(|v| v >= 3) {
+        // Swing Reset (Instant): every click restarts the swing, so each hit
+        // reads at once instead of waiting for the arm to pass half-way.
+        let instant = INSTANT_SWING.load(std::sync::atomic::Ordering::Relaxed);
+        if instant || self.swing.is_none_or(|v| v >= 3) {
             self.swing = Some(0);
         }
         writer.send(&packet::swing())

@@ -41,6 +41,11 @@ pub enum Mod {
     ThrowAnimation,
     KillEffect,
     EmoteMusic,
+    SwingReset,
+    HitEffect,
+    LootBeams,
+    KillStreaks,
+    ActiveMods,
 }
 
 /// Where a mod's row lives.
@@ -82,7 +87,7 @@ pub const HYPIXEL: u8 = 0;
 pub const INTERFACE: u8 = 1;
 pub const WORLD: u8 = 2;
 
-pub const OPTIONS: [Spec; 33] = [
+pub const OPTIONS: [Spec; 38] = [
     Spec {
         id: "toggle_sneak",
         title: "Toggle Sneak",
@@ -354,6 +359,46 @@ pub const OPTIONS: [Spec; 33] = [
         choices: SWITCH,
         default: 1,
         home: Home::Group(WORLD),
+    },
+    Spec {
+        id: "swing_reset",
+        title: "Swing Reset",
+        note: "Every click restarts the swing at once (looks only)",
+        choices: &["Vanilla", "Instant"],
+        default: 0,
+        home: Home::Group(WORLD),
+    },
+    Spec {
+        id: "hit_effect",
+        title: "Hit Effect",
+        note: "Sparks and a ring where your hits land (only you see it)",
+        choices: &["Off", "Sparks", "Ring", "Both"],
+        default: 0,
+        home: Home::Beside("hit_color"),
+    },
+    Spec {
+        id: "loot_beams",
+        title: "Loot Beams",
+        note: "A glowing column over valuable drops",
+        choices: &["Off", "Valuables", "All drops"],
+        default: 1,
+        home: Home::Group(WORLD),
+    },
+    Spec {
+        id: "kill_streaks",
+        title: "Kill Streaks",
+        note: "Double Kill, Triple Kill... on your kills in a row",
+        choices: SWITCH,
+        default: 1,
+        home: Home::Group(WORLD),
+    },
+    Spec {
+        id: "active_mods",
+        title: "Active Mods",
+        note: "The mods you have on, listed in the top right",
+        choices: SWITCH,
+        default: 0,
+        home: Home::Group(INTERFACE),
     },
 ];
 

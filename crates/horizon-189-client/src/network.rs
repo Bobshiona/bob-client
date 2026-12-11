@@ -2071,6 +2071,11 @@ fn run_actor(
                 let now = std::time::Instant::now();
                 for id in controller.attacks.drain(..) {
                     combo.attacked(id, now);
+                    if let Ok(mut hits) = crate::particles::HITS.lock()
+                        && hits.len() < 16
+                    {
+                        hits.push(id);
+                    }
                 }
             }
             reports += 1;

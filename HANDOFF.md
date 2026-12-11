@@ -6425,3 +6425,20 @@ Hit the Quan, Mewing Streak, Double Bi): clean bends, nothing through the body, 
 - Floss from a full-speed solo clip (89.1 bpm, 4 beats) and its own loop: 29 dances with music.
 - HANDOFF 198's changelog names its capture flag again.
 - Client tests: 376 pass.
+
+## 199 — Hacked-client-style visuals (visual-only): Active Mods list, Loot Beams, Hit Effect, Swing Reset, Kill Streaks
+
+Base 733aa39059 (198). The owner: look at the best-looking hacked and visual clients and bring over
+their creative, fair features. Checked in game.
+
+- Active Mods (Interface, off by default): every mod that is on, longest first, down the right edge,
+  cobalt into violet with a dark strip and an accent bar, like a hacked client's module list.
+- Loot Beams (World, Valuables): a fine rising column of sparks over diamonds, gold, golden apples,
+  emeralds, heads, pearls and iron (All drops: every item, pale). Depth-tested like any particle.
+- Hit Effect (Off, Sparks, Ring, Both): where your own hits land; local only.
+- Swing Reset (Vanilla, Instant): every click restarts the swing animation at once, so each hit
+  reads instantly (the swing packet is unchanged; looks only).
+- Kill Streaks (on): DOUBLE, TRIPLE, QUADRA, PENTA KILL, then RAMPAGE n, as a banner that pops in
+  and fades, with a rising chime; kills in a row within a minute, reset on death.
+- Validation: BOB_SMOKE_MODS=id=value,... turns mods on in --smoke runs (they ignore settings.json).
+- Client tests: 376 pass.

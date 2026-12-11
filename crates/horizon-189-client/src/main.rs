@@ -364,6 +364,12 @@ struct App {
     /// and an effect waiting for the next frame to place it.
     kill_target: Option<([f64; 3], Instant)>,
     pending_kill: Option<u8>,
+    /// Kill Streaks: kills in a row this life and the last one's time; a
+    /// banner waiting for the next frame.
+    kill_streak: (u32, Option<Instant>),
+    pending_streak: Option<u32>,
+    /// Active Mods' names this frame.
+    active_mods: Vec<String>,
     /// The fullbright state the terrain was last meshed with.
     fullbright: bool,
     /// The Clear Glass mode the resources were last loaded with.
@@ -1702,6 +1708,15 @@ impl App {
         if effect != 0 && hypixel::killed_by_me(line, me) {
             self.pending_kill = Some(effect);
         }
+        if hypixel::killed_by_me(line, me) {
+            let (count, last) = self.kill_streak;
+            let fresh = last.is_some_and(|t| t.elapsed() < Duration::from_secs(60));
+            let count = if fresh { count + 1 } else { 1 };
+            self.kill_streak = (count, Some(Instant::now()));
+            if count >= 2 && self.settings.mods.on(mods::Mod::KillStreaks) {
+                self.pending_streak = Some(count);
+            }
+        }
         let sound = self.settings.mods.get(mods::Mod::KillSound);
         if sound != 0 && hypixel::killed_by_me(line, me) {
             let (name, pitch) = match sound {
@@ -2721,8 +2736,65 @@ impl ApplicationHandler for App {
                         }
                     }
                 }
+                // Per-frame settings the other threads and systems read.
+                gameplay::INSTANT_SWING.store(
+                    self.settings.mods.get(mods::Mod::SwingReset) == 1,
+                    std::sync::atomic::Ordering::Relaxed,
+                );
+                self.particles.beams = self.settings.mods.get(mods::Mod::LootBeams);
+                if self.hud.dead() {
+                    self.kill_streak = (0, None);
+                }
+                if let Some(count) = self.pending_streak.take() {
+                    let text = match count {
+                        2 => "§b§lDOUBLE KILL".to_owned(),
+                        3 => "§d§lTRIPLE KILL".to_owned(),
+                        4 => "§6§lQUADRA KILL".to_owned(),
+                        5 => "§c§lPENTA KILL".to_owned(),
+                        n => format!("§4§lRAMPAGE §f§l{n}"),
+                    };
+                    self.hud.announce(text, tick);
+                    self.audio.play(
+                        "random.levelup",
+                        None,
+                        0.8,
+                        (0.8 + 0.1 * count as f32).min(1.6),
+                    );
+                }
+                self.active_mods.clear();
+                if self.settings.mods.on(mods::Mod::ActiveMods) {
+                    for (i, spec) in mods::OPTIONS.iter().enumerate() {
+                        let value = self.settings.mods.values[i];
+                        if value == 0 || spec.id == "active_mods" {
+                            continue;
+                        }
+                        let title = spec.title.split(" (").next().unwrap_or(spec.title);
+                        self.active_mods.push(if spec.choices.len() > 2 {
+                            format!(
+                                "{title} §7{}",
+                                spec.choices[usize::from(value).min(spec.choices.len() - 1)]
+                            )
+                        } else {
+                            title.to_owned()
+                        });
+                    }
+                }
                 if let Some((pose, _, entities)) = &pose {
                     // Kill Effects: remember the player nearest the
+                    // Hit Effect: where your hits land.
+                    let hit_kind = self.settings.mods.get(mods::Mod::HitEffect);
+                    let hits = crate::particles::HITS
+                        .lock()
+                        .map(|mut h| std::mem::take(&mut *h))
+                        .unwrap_or_default();
+                    for id in hits {
+                        if let Some((_, e)) = entities.iter().find(|(eid, _)| *eid == id) {
+                            self.particles.hit_effect(
+                                hit_kind,
+                                [e.position[0], e.position[1] + 1.1, e.position[2]],
+                            );
+                        }
+                    }
                     // crosshair; a kill line places its effect there.
                     if let Some(at) = kill_target(pose.position, pose.yaw, pose.pitch, entities) {
                         self.kill_target = Some((at, Instant::now()));
@@ -3660,6 +3732,8 @@ impl ApplicationHandler for App {
                                 .map(|(request, at)| (request.clone(), at.elapsed()));
                             let result = renderer.draw_ui(tick, |canvas, registry, skin| {
                                 let frame = hud::Frame {
+                                    active_mods: (!self.active_mods.is_empty())
+                                        .then_some(&self.active_mods[..]),
                                     view: &snapshot.view,
                                     vitals: snapshot.vitals,
                                     game_mode: snapshot.game_mode,
@@ -4578,6 +4652,19 @@ fn main() -> Result<(), Box<dyn Error>> {
                     .then(settings::default_path)
                     .flatten(),
             );
+            // Validation runs may turn mods on: BOB_SMOKE_MODS=id=value,...
+            if smoke_frames.is_some()
+                && let Ok(list) = std::env::var("BOB_SMOKE_MODS")
+            {
+                for pair in list.split(',') {
+                    if let Some((id, value)) = pair.split_once('=')
+                        && let Some(i) = mods::OPTIONS.iter().position(|s| s.id == id)
+                        && let Ok(value) = value.parse::<u8>()
+                    {
+                        settings.mods.values[i] = value % mods::OPTIONS[i].choices.len() as u8;
+                    }
+                }
+            }
             if smoke_frames.is_some()
                 && let Ok(mode) = std::env::var("BOB_SMOKE_SPRINT_REVIEW")
             {
@@ -4788,6 +4875,9 @@ fn main() -> Result<(), Box<dyn Error>> {
         thrown: None,
         kill_target: None,
         pending_kill: None,
+        kill_streak: (0, None),
+        pending_streak: None,
+        active_mods: Vec::new(),
         fullbright: false,
         // Synced on the first frame.
         clear_glass: u8::MAX,
