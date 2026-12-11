@@ -6609,3 +6609,17 @@ enchanted diamond sword at three moments of its inspect.
   gold edges unfurls from the middle, the name is written across it letter by letter in gold,
   and it fades with the end of the inspect. Formatting codes in the name are kept.
 - Client tests: 379 pass.
+
+## 210 — Living Faces
+
+Base 811faa4ba6 (209). From the owner's green-lit list (item 11). Checked in front captures with
+the eyes open and shut.
+
+- Living Faces (World, on): every player blinks, an eighth of a second every 3.5 to 5 seconds on
+  their own rhythm (from their UUID, so a lobby never blinks together), and shuts their eyes
+  while hurt (a wince on every hit). The eyelids are the player's own skin: a box one pixel deep
+  whose front face is the skin just above each eye (row 11, columns 9-10 and 13-14 of a standard
+  face), laid a hair in front of the eyes. No drawn art. Skins with eyes elsewhere get a lid over
+  row 12 regardless; the mod turns it off.
+- Captures: BOB_SMOKE_BLINK shuts every eye.
+- Client tests: 380 pass.

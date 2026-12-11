@@ -53,6 +53,7 @@ pub enum Mod {
     VictoryCam,
     EmoteStage,
     WeatherMood,
+    LivingFaces,
 }
 
 /// Where a mod's row lives.
@@ -94,7 +95,7 @@ pub const HYPIXEL: u8 = 0;
 pub const INTERFACE: u8 = 1;
 pub const WORLD: u8 = 2;
 
-pub const OPTIONS: [Spec; 45] = [
+pub const OPTIONS: [Spec; 46] = [
     Spec {
         id: "toggle_sneak",
         title: "Toggle Sneak",
@@ -461,6 +462,14 @@ pub const OPTIONS: [Spec; 45] = [
         note: "The sky and fog take on the colour of the song you're playing",
         choices: SWITCH,
         default: 0,
+        home: Home::Group(WORLD),
+    },
+    Spec {
+        id: "living_faces",
+        title: "Living Faces",
+        note: "Players blink now and then and wince when they're hit",
+        choices: SWITCH,
+        default: 1,
         home: Home::Group(WORLD),
     },
 ];

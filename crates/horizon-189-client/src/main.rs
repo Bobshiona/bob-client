@@ -3686,6 +3686,7 @@ impl ApplicationHandler for App {
                             view_yaw: camera.yaw,
                             skin_3d: m.on(mods::Mod::Skin3d),
                             eye: camera.position,
+                            faces: m.on(mods::Mod::LivingFaces),
                         });
                         if let Err(error) = renderer.set_entities(
                             &entities,

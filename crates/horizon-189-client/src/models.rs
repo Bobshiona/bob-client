@@ -821,6 +821,23 @@ fn player(
         skin,
         white,
     );
+    // Living Faces: eyelids of the player's own skin (the row above each
+    // eye) laid over the eyes, a hair in front of the face.
+    if world_mods().faces && eyes_shut(entity.uuid, millis, entity.hurt_time > 0) {
+        // A box one pixel deep whose front face (texture at u+1, v+1) is the
+        // skin just above each eye: columns 9-10 and 13-14, row 11.
+        for (x, u) in [(-3.0, 8.0), (1.0, 12.0)] {
+            let lid = Cuboid {
+                u,
+                v: 10.0,
+                origin: [x, -4.0, -4.04],
+                size: [2, 1, 1],
+                inflate: 0.0,
+                mirror: false,
+            };
+            add(out, head_matrix, lid, skin, white);
+        }
+    }
     if entity.skin_parts & 64 != 0 {
         layer2(
             out,
@@ -2687,12 +2704,30 @@ pub struct WorldMods {
     pub skin_3d: bool,
     /// The camera's position, for 3D Skins' range.
     pub eye: [f64; 3],
+    /// Living Faces: players blink and wince.
+    pub faces: bool,
+}
+
+/// Living Faces: whether a player's eyes are shut this frame, blinking
+/// (every 3.5 to 5 seconds for an eighth of a second, each player on their
+/// own rhythm) or wincing while hurt.
+pub(crate) fn eyes_shut(uuid: u128, millis: u64, hurt: bool) -> bool {
+    // Captures: BOB_SMOKE_BLINK shuts every eye.
+    static SHUT: std::sync::LazyLock<bool> =
+        std::sync::LazyLock::new(|| std::env::var_os("BOB_SMOKE_BLINK").is_some());
+    if hurt || *SHUT {
+        return true;
+    }
+    let seed = (uuid as u64) ^ ((uuid >> 64) as u64);
+    let period = 3500 + seed % 1500;
+    (millis + seed % period) % period < 125
 }
 
 static WORLD_MODS: std::sync::Mutex<WorldMods> = std::sync::Mutex::new(WorldMods {
     shiny_pots: false,
     drops: 0,
     view_yaw: 0.0,
+    faces: false,
     skin_3d: false,
     eye: [0.0; 3],
 });
@@ -4396,6 +4431,28 @@ fn banner_model(
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn players_blink_briefly_on_their_own_rhythm_and_wince_when_hurt() {
+        let shut = |uuid: u128| {
+            (0..10_000u64)
+                .filter(|ms| super::eyes_shut(uuid, ms * 10, false))
+                .count()
+        };
+        // Over 100 seconds: about 20 to 30 blinks of an eighth of a second.
+        let a = shut(1);
+        assert!((250..=450).contains(&a), "{a}");
+        let in_step = (0..10_000u64)
+            .filter(|ms| {
+                super::eyes_shut(1, ms * 10, false) && super::eyes_shut(0xABCDEF, ms * 10, false)
+            })
+            .count();
+        assert!(
+            in_step < a / 2,
+            "two players blink together {in_step} of {a}"
+        );
+        assert!(super::eyes_shut(7, 1, true));
+    }
+
     use super::*;
 
     #[test]
