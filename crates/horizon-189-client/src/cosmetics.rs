@@ -507,6 +507,8 @@ struct Own {
     hologram: Option<Hologram>,
     /// Other Bob players' cosmetics, from the cosmetics service.
     remote: HashMap<u128, Remote>,
+    /// Other Bob players' dances and when each started (Crowd Sync).
+    others: HashMap<u128, (&'static Model, Instant)>,
     hide_others: bool,
 }
 
@@ -539,6 +541,47 @@ pub fn set_remote(uuid: u128, remote: Option<Remote>) {
             Some(remote) => own.remote.insert(uuid, remote),
             None => own.remote.remove(&uuid),
         };
+    }
+}
+
+/// Record (or forget) the dance another Bob player is doing.
+pub fn set_remote_emote(uuid: u128, emote: Option<(&str, Instant)>) {
+    if let Ok(mut own) = own().write() {
+        match emote.and_then(|(id, at)| Some((by_id(id).filter(|m| m.slot == Slot::Emote)?, at))) {
+            Some(dance) => own.others.insert(uuid, dance),
+            None => own.others.remove(&uuid),
+        };
+    }
+}
+
+/// Whether `uuid` is another Bob player (the service knows what they wear).
+pub fn is_bob(uuid: u128) -> bool {
+    own().read().is_ok_and(|own| own.remote.contains_key(&uuid))
+}
+
+/// Crowd Sync: when another Bob player is already dancing, a new dance
+/// starts on their beat. The same dance joins theirs at the same moment;
+/// another dance at the same tempo lines its beats up with theirs.
+fn crowd_start(own: &Own, model: &Model, now: Instant) -> Instant {
+    let tempo = |m: &Model| m.clips.get("emote").and_then(|c| c.bpm);
+    let mine = tempo(model);
+    let pick = own
+        .others
+        .values()
+        .filter(|(m, at)| !finished(m, now.saturating_duration_since(*at).as_secs_f32()))
+        .min_by_key(|(m, _)| u8::from(m.id != model.id));
+    match pick {
+        Some((m, at)) if m.id == model.id => *at,
+        Some((m, at)) => match (mine, tempo(m)) {
+            (Some(a), Some(b)) if (a - b).abs() < 1.5 && a > 30.0 => {
+                let beat = 60.0 / a;
+                let into = now.saturating_duration_since(*at).as_secs_f32() % beat;
+                now.checked_sub(std::time::Duration::from_secs_f32(into))
+                    .unwrap_or(now)
+            }
+            _ => now,
+        },
+        None => now,
     }
 }
 
@@ -613,10 +656,11 @@ pub fn set_own(uuid: u128, choices: &Choices, beat: f32, hologram: Option<Hologr
 /// Start an emote by id (or stop with `None`).
 pub fn play(id: Option<&str>) {
     if let Ok(mut own) = own().write() {
+        let now = Instant::now();
         own.emote = id
             .and_then(by_id)
             .filter(|m| m.slot == Slot::Emote)
-            .map(|m| (m, Instant::now()));
+            .map(|m| (m, crowd_start(&own, m, now)));
     }
 }
 
@@ -805,14 +849,24 @@ impl EmotePose {
     }
 }
 
-/// The local player's emote this frame, when `uuid` is the local player.
+/// The emote `uuid` is doing this frame: the local player's, or another
+/// Bob player's (Crowd Sync).
 pub fn emote_for(uuid: u128) -> Option<EmotePose> {
     let own = own().read().ok()?;
-    if own.uuid != uuid || uuid == 0 {
+    if uuid == 0 {
         return None;
     }
-    let (model, start) = own.emote?;
+    let (model, start) = if own.uuid == uuid {
+        own.emote?
+    } else if own.hide_others {
+        return None;
+    } else {
+        *own.others.get(&uuid)?
+    };
     let clip = model.clips.get("emote")?;
+    if own.uuid != uuid && finished(model, start.elapsed().as_secs_f32()) {
+        return None;
+    }
     let t = start.elapsed().as_secs_f32();
     let fade_in = (t / FADE_IN).min(1.0);
     let fade_out = if clip.looping || clip.loop_from.is_some() {
@@ -1152,6 +1206,39 @@ mod tests {
                 }
             }
         }
+    }
+
+    #[test]
+    fn crowd_sync_joins_a_nearby_dance_on_its_beat() {
+        use std::time::Duration;
+        let dances: Vec<&'static Model> = models()
+            .iter()
+            .filter(|m| m.slot == Slot::Emote && m.clips["emote"].bpm.is_some())
+            .collect();
+        let first = dances[0];
+        let now = Instant::now() + Duration::from_secs(60);
+        let theirs = now - Duration::from_millis(2300);
+        let mut own = Own::default();
+        // Nobody dancing: start now.
+        assert_eq!(crowd_start(&own, first, now), now);
+        // The same dance: join it at the same moment.
+        own.others.insert(7, (first, theirs));
+        assert_eq!(crowd_start(&own, first, now), theirs);
+        // Another dance at the same tempo: its beats line up.
+        let bpm = first.clips["emote"].bpm.unwrap_or(120.0);
+        if let Some(other) = dances
+            .iter()
+            .find(|m| m.id != first.id && (m.clips["emote"].bpm.unwrap_or(0.0) - bpm).abs() < 1.0)
+        {
+            let start = crowd_start(&own, other, now);
+            let beat = 60.0 / other.clips["emote"].bpm.unwrap_or(120.0);
+            let mine = now.duration_since(start).as_secs_f32() / beat;
+            let ours = now.duration_since(theirs).as_secs_f32() / beat;
+            assert!(((mine - ours).fract().abs()).min(1.0 - (mine - ours).fract().abs()) < 0.02);
+        }
+        // A remote dance shows on that player only.
+        own.uuid = 1;
+        assert!(own.others.contains_key(&7) && !own.others.contains_key(&1));
     }
 
     #[test]

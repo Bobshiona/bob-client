@@ -16,6 +16,17 @@ CREATE TABLE IF NOT EXISTS markers (
 );
 CREATE INDEX IF NOT EXISTS markers_server ON markers (server, placed);
 
+-- The dance each player is doing, for Crowd Sync; kept 2 minutes past the
+-- last word from them.
+CREATE TABLE IF NOT EXISTS emotes (
+  uuid TEXT PRIMARY KEY,
+  server TEXT NOT NULL,
+  emote TEXT NOT NULL,
+  started INTEGER NOT NULL,
+  seen INTEGER NOT NULL
+);
+CREATE INDEX IF NOT EXISTS emotes_server ON emotes (server, seen);
+
 -- Hypixel network level and Bed Wars stars; level NULL for no record.
 CREATE TABLE IF NOT EXISTS stats (
   uuid TEXT PRIMARY KEY,

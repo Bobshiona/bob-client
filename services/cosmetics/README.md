@@ -40,3 +40,11 @@ npx wrangler deploy
   hours.
 
 After changing `schema.sql`, run it again with `d1 execute ... --remote`.
+
+## Crowd Sync (HANDOFF 212)
+
+- `POST /v1/emotes` (ticket, server, emote id or "" to stop) and
+  `GET /v1/emotes?s=&u=`: the dance each Bob player is doing and how long ago
+  it started, kept 2 minutes past the last word. Clients ask only while a Bob
+  player is in view, every 3 seconds, so another Bob player's dance shows and
+  a dance started beside it lands on its beat.

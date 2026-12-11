@@ -54,6 +54,7 @@ pub enum Mod {
     EmoteStage,
     WeatherMood,
     LivingFaces,
+    CrowdSync,
 }
 
 /// Where a mod's row lives.
@@ -95,7 +96,7 @@ pub const HYPIXEL: u8 = 0;
 pub const INTERFACE: u8 = 1;
 pub const WORLD: u8 = 2;
 
-pub const OPTIONS: [Spec; 46] = [
+pub const OPTIONS: [Spec; 47] = [
     Spec {
         id: "toggle_sneak",
         title: "Toggle Sneak",
@@ -468,6 +469,14 @@ pub const OPTIONS: [Spec; 46] = [
         id: "living_faces",
         title: "Living Faces",
         note: "Players blink now and then and wince when they're hit",
+        choices: SWITCH,
+        default: 1,
+        home: Home::Group(WORLD),
+    },
+    Spec {
+        id: "crowd_sync",
+        title: "Crowd Sync",
+        note: "See other Bob players' dances, and start yours on their beat",
         choices: SWITCH,
         default: 1,
         home: Home::Group(WORLD),

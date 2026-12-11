@@ -3586,6 +3586,7 @@ impl ApplicationHandler for App {
                                 },
                                 stats: m.on(mods::Mod::Levelhead) && hypixel,
                                 tiers: m.on(mods::Mod::TierTagger),
+                                crowd: m.on(mods::Mod::CrowdSync),
                             },
                             &uuids,
                         );

@@ -28,6 +28,11 @@ const BATCH: usize = 100;
 const MARKERS_EVERY: Duration = Duration::from_secs(3);
 /// Stats and tiers per player, asked again after this long.
 const STATS_STALE: Duration = Duration::from_secs(1800);
+/// Other Bob players' dances are asked for this often while one is in view.
+const EMOTES_EVERY: Duration = Duration::from_secs(3);
+/// A dance still going is said again this often (the service keeps it two
+/// minutes).
+const EMOTE_AGAIN: Duration = Duration::from_secs(90);
 
 fn service() -> String {
     std::env::var("BOB_COSMETICS_URL").unwrap_or_else(|_| SERVICE.to_owned())
@@ -47,6 +52,8 @@ enum Job {
     Markers(String, Vec<u128>),
     Stats(Vec<u128>),
     Tiers(Vec<u128>),
+    Emote(String, &'static str),
+    Emotes(String, Vec<u128>),
 }
 
 /// What the service has said about other players, read by the renderer.
@@ -88,6 +95,8 @@ pub struct Around<'a> {
     /// Whether Levelhead or Tier Tagger is on.
     pub stats: bool,
     pub tiers: bool,
+    /// Crowd Sync: share this player's dance and fetch Bob players' dances.
+    pub crowd: bool,
 }
 
 pub struct Sync {
@@ -102,6 +111,9 @@ pub struct Sync {
     tiers_asked: HashMap<u128, Instant>,
     /// The joined address, for markers this player places.
     server: String,
+    /// The dance last told to the service, and when.
+    shared_emote: (Option<&'static str>, Option<Instant>),
+    emote_poll: Option<Instant>,
 }
 
 impl Sync {
@@ -144,6 +156,16 @@ impl Sync {
                                 eprintln!("TIERS_FETCH_FAILED {error}");
                             }
                         }
+                        Job::Emote(server, id) => {
+                            if let Err(error) = share_emote(&agent, &server, id) {
+                                eprintln!("EMOTE_SHARE_FAILED {error}");
+                            }
+                        }
+                        Job::Emotes(server, ids) => {
+                            if let Err(error) = fetch_emotes(&agent, &server, &ids) {
+                                eprintln!("EMOTE_FETCH_FAILED {error}");
+                            }
+                        }
                     }
                 }
             });
@@ -157,6 +179,8 @@ impl Sync {
             stats_asked: HashMap::new(),
             tiers_asked: HashMap::new(),
             server: String::new(),
+            shared_emote: (None, None),
+            emote_poll: None,
         }
     }
 
@@ -179,6 +203,35 @@ impl Sync {
             self.marker_poll = Some(now);
             let ids = around.teammates.into_iter().take(BATCH).collect();
             let _ = self.jobs.send(Job::Markers(self.server.clone(), ids));
+        }
+        let ticket = TICKET.lock().map(|t| t.is_some()).unwrap_or(false);
+        if ticket && around.crowd {
+            let dancing = crate::cosmetics::playing();
+            let (shared, when) = self.shared_emote;
+            let again =
+                dancing.is_some() && when.is_none_or(|at| now.duration_since(at) >= EMOTE_AGAIN);
+            if dancing != shared || again {
+                self.shared_emote = (dancing, Some(now));
+                let _ = self
+                    .jobs
+                    .send(Job::Emote(self.server.clone(), dancing.unwrap_or("")));
+            }
+        }
+        if around.crowd
+            && self
+                .emote_poll
+                .is_none_or(|at| now.duration_since(at) >= EMOTES_EVERY)
+        {
+            let bobs: Vec<u128> = players
+                .iter()
+                .copied()
+                .filter(|&id| id != 0 && crate::cosmetics::is_bob(id))
+                .take(BATCH)
+                .collect();
+            if !bobs.is_empty() {
+                self.emote_poll = Some(now);
+                let _ = self.jobs.send(Job::Emotes(self.server.clone(), bobs));
+            }
         }
         let due = |asked: &mut HashMap<u128, Instant>| -> Vec<u128> {
             let ids: Vec<u128> = players
@@ -307,6 +360,40 @@ fn share_marker(agent: &ureq::Agent, server: &str, at: [i32; 3]) -> Result<(), S
         .post(&route("markers"))
         .send_json(serde_json::json!({"ticket": ticket, "server": server, "at": at}))
         .map_err(http_error)?;
+    Ok(())
+}
+
+fn share_emote(agent: &ureq::Agent, server: &str, id: &str) -> Result<(), String> {
+    let ticket = TICKET
+        .lock()
+        .ok()
+        .and_then(|t| t.clone())
+        .ok_or("no ticket yet")?;
+    agent
+        .post(&route("emotes"))
+        .send_json(serde_json::json!({"ticket": ticket, "server": server, "emote": id}))
+        .map_err(http_error)?;
+    Ok(())
+}
+
+fn fetch_emotes(agent: &ureq::Agent, server: &str, ids: &[u128]) -> Result<(), String> {
+    let found = get_map(
+        agent,
+        &route("emotes"),
+        &[("s", server), ("u", &uuid_list(ids))],
+    )?;
+    let now = Instant::now();
+    for &id in ids {
+        let dance = found.get(&format!("{id:032x}")).and_then(|value| {
+            let emote = value.get("emote").and_then(serde_json::Value::as_str)?;
+            let age = value.get("age").and_then(serde_json::Value::as_u64)?;
+            let started = now
+                .checked_sub(Duration::from_millis(age.min(3_600_000)))
+                .unwrap_or(now);
+            Some((emote, started))
+        });
+        crate::cosmetics::set_remote_emote(id, dance);
+    }
     Ok(())
 }
 

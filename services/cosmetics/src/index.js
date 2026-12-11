@@ -17,6 +17,13 @@
 //      on that server in the last 15 seconds. The client asks only about its
 //      own teammates.
 //
+// POST /v1/emotes  {"ticket": "...", "server": "<host>", "emote": "<id>" or ""}
+//      The emote the player started (or "" when it ends), kept 2 minutes;
+//      the client says it again every 90 seconds while still dancing.
+// GET  /v1/emotes?s=<host>&u=<uuid>,...
+//      -> {"<uuid>": {"emote": "<id>", "age": <ms since it started>}}: for
+//      Crowd Sync, which starts a dance on the beat of one nearby.
+//
 // GET  /v1/stats?u=<uuid>,...  -> {"<uuid>": {"level": 123.4, "bw": 512}}
 //      Hypixel network level and Bed Wars stars, cached 6 hours. Needs the
 //      HYPIXEL_KEY secret; without it nothing is fetched and the map is empty.
@@ -32,6 +39,8 @@ const HOST = /^[a-z0-9.-]{1,253}(:[0-9]{1,5})?$/;
 const SLOTS = ["hat", "back", "cape", "pet"];
 const TICKET_LIFE = 12 * 3600 * 1000;
 const MARKER_LIFE = 15 * 1000;
+const EMOTE_LIFE = 120 * 1000;
+const EMOTE = /^emote_[a-z0-9_]{1,40}$/;
 const STATS_LIFE = 6 * 3600 * 1000;
 const STATS_MISSES = 10;
 const TIER_ORDER = ["HT1", "LT1", "HT2", "LT2", "HT3", "LT3", "HT4", "LT4", "HT5", "LT5"];
@@ -49,6 +58,10 @@ export default {
         return getMarkers(url, env);
       case "POST /v1/markers":
         return postMarker(request, env);
+      case "GET /v1/emotes":
+        return getEmotes(url, env);
+      case "POST /v1/emotes":
+        return postEmote(request, env);
       case "GET /v1/stats":
         return getStats(url, env);
       case "GET /v1/tiers":
@@ -218,6 +231,53 @@ async function getMarkers(url, env) {
       .all();
     for (const row of results) {
       out[row.uuid] = { at: [row.x, row.y, row.z], age: now - row.placed };
+    }
+  }
+  return json(out, "no-store");
+}
+
+async function postEmote(request, env) {
+  let body;
+  try {
+    body = await request.json();
+  } catch {
+    return text("Bad request", 400);
+  }
+  const { ticket, server, emote } = body || {};
+  const host = String(server || "").toLowerCase();
+  const id = typeof emote === "string" ? emote : "";
+  if (!HOST.test(host) || (id !== "" && !EMOTE.test(id))) return text("Bad request", 400);
+  const uuid = await checkTicket(env, ticket);
+  if (!uuid) return text("Not verified", 403);
+  const now = Date.now();
+  // A repeat of the dance already playing keeps its start, so the beat holds.
+  await env.DB.batch([
+    id === ""
+      ? env.DB.prepare("DELETE FROM emotes WHERE uuid = ?1").bind(uuid)
+      : env.DB.prepare(
+          "INSERT INTO emotes (uuid, server, emote, started, seen) VALUES (?1, ?2, ?3, ?4, ?4) " +
+            "ON CONFLICT(uuid) DO UPDATE SET started = CASE WHEN emote = ?3 AND server = ?2 " +
+            "THEN started ELSE ?4 END, server = ?2, emote = ?3, seen = ?4",
+        ).bind(uuid, host, id, now),
+    env.DB.prepare("DELETE FROM emotes WHERE seen < ?1").bind(now - EMOTE_LIFE),
+  ]);
+  return json({ ok: true }, "no-store");
+}
+
+async function getEmotes(url, env) {
+  const host = String(url.searchParams.get("s") || "").toLowerCase();
+  const ids = uuids(url);
+  const out = {};
+  if (HOST.test(host) && ids.length > 0) {
+    const now = Date.now();
+    const { results } = await env.DB.prepare(
+      `SELECT uuid, emote, started FROM emotes WHERE server = ?1 AND seen >= ?2 ` +
+        `AND uuid IN (${marks(ids, 3)})`,
+    )
+      .bind(host, now - EMOTE_LIFE, ...ids)
+      .all();
+    for (const row of results) {
+      out[row.uuid] = { emote: row.emote, age: now - row.started };
     }
   }
   return json(out, "no-store");

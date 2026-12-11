@@ -6634,3 +6634,21 @@ lacked was snapping between cards.
   right, top or bottom edge, or sitting 4 pixels beside it. The nearest target wins, screen
   edges included, and the matching guide line lights as before.
 - Client tests: 381 pass, including dragged_cards_line_up_with_their_neighbours.
+
+## 212 — Crowd Sync
+
+Base 6715505439 (211). Item 9 of the owner's list.
+
+- Crowd Sync (World, on): your dance is shared with the Bob service when it starts and stops
+  (and again every 90 seconds while it goes on), and while another Bob player is in view the
+  client asks every 3 seconds what they are dancing. Their dance then plays on their model,
+  as yours does, from the moment they started it.
+- Starting a dance beside one already going lands on its beat: the same dance joins at the
+  same moment; another dance at the same tempo (within 1.5 bpm) lines its beats up.
+- Service: POST and GET /v1/emotes, a new emotes table (kept two minutes past the last
+  word), README updated. The client asks only while a Bob player is in view, so the free
+  plan's daily requests stay out of reach. The worker and table still need deploying by the
+  owner: d1 execute of schema.sql, then wrangler deploy. Until then the calls answer 404 and
+  nothing changes in game.
+- Hide others' cosmetics also hides their dances.
+- Client tests: 382 pass, including crowd_sync_joins_a_nearby_dance_on_its_beat.
