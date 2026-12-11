@@ -6555,3 +6555,17 @@ first-person captures.
 - Captures: BOB_SMOKE_BLOCK=SWING block-hits at that point of the swing; BOB_SMOKE_INK paints a
   three-hit stroke in front of you.
 - Client tests: 377 pass.
+
+## 206 — Victory Cam
+
+Base 3e9d7cac0a (205). From the owner's green-lit list (item 10, "in the right game modes, where
+a kill would be a win"). Checked in third-person captures at three moments.
+
+- When you win (a VICTORY title: Duels, SkyWars, Bed Wars and Hypixel's other modes all show one
+  when the game is won), the camera swings from your side round to your face over 3.2 seconds,
+  easing to a stop, while you strike a celebration pose (GOAT Point, Double Bi, Shirt Rip Hero,
+  Most Muscular, in turn per win). The HUD hides for the shot. Then the view and pose go back.
+  Only you see it; the game is already over, so taking the view costs nothing.
+- Victory Cam (World, on). Freelook ends if it was on.
+- Captures: BOB_SMOKE_VICTORY=SECONDS starts it that far in.
+- Client tests: 378 pass.

@@ -157,6 +157,40 @@ fn address_of(server: Option<&network::Config>) -> String {
     })
 }
 
+/// Victory Cam's pose and length.
+/// Victory Cam's poses, one per win in turn.
+const VICTORY_POSES: [&str; 4] = [
+    "emote_sky_point",
+    "emote_double_bi",
+    "emote_rip_the_shirt",
+    "emote_most_muscular",
+];
+const VICTORY_SECONDS: f32 = 3.2;
+
+/// A win title: VICTORY, in any colours.
+fn victory_title(text: &str) -> bool {
+    let mut plain = String::new();
+    let mut skip = false;
+    for c in text.chars() {
+        if skip {
+            skip = false;
+        } else if c == '\u{a7}' {
+            skip = true;
+        } else {
+            plain.push(c);
+        }
+    }
+    plain.trim().to_uppercase().starts_with("VICTORY")
+}
+
+/// Victory Cam's look `t` seconds in: from the player's side round to
+/// their face, slowing to a stop, looking a little down.
+fn victory_orbit(yaw: f32, t: f32) -> (f32, f32) {
+    let u = (t / VICTORY_SECONDS).clamp(0.0, 1.0);
+    let ease = 1.0 - (1.0 - u).powi(3);
+    (yaw + 60.0 + 140.0 * ease, 14.0 - 6.0 * ease)
+}
+
 /// Freelook's own camera look, and the perspective it came from.
 #[derive(Clone, Copy, Debug)]
 struct Freelook {
@@ -250,6 +284,13 @@ struct App {
     emote_wheel: Option<[f64; 2]>,
     /// The perspective to return to when an emote ends.
     emote_camera: Option<u8>,
+    /// Victory Cam: when it began, the perspective to return to, and the
+    /// facing it circles from.
+    victory: Option<(Instant, u8, f32, &'static str)>,
+    /// Wins seen this session, to turn through the poses.
+    wins: usize,
+    /// Victory Cam's look this frame.
+    victory_now: Option<(f32, f32)>,
     /// The emote whose music is playing.
     emote_music: Option<&'static str>,
     /// A chest window is open, and whether it was a chest block being opened
@@ -1585,6 +1626,43 @@ impl App {
         }
     }
 
+    /// Victory Cam: the camera circles the player, who strikes a pose. The
+    /// game is over when a win title shows (Duels, SkyWars, Bed Wars and
+    /// the rest of Hypixel's modes all show VICTORY), so taking the view for
+    /// three seconds costs nothing.
+    fn start_victory(&mut self, at: Instant) {
+        if self.victory.is_some() || !self.settings.mods.on(mods::Mod::VictoryCam) {
+            return;
+        }
+        let yaw = self
+            .network
+            .as_ref()
+            .and_then(|n| n.shared.lock().ok().map(|s| s.yaw))
+            .unwrap_or_default();
+        self.end_freelook();
+        let pose = VICTORY_POSES[self.wins % VICTORY_POSES.len()];
+        self.wins += 1;
+        self.victory = Some((at, self.view.perspective, yaw, pose));
+        self.view.perspective = 1;
+        cosmetics::play(Some(pose));
+    }
+
+    /// The camera's look while Victory Cam runs, or None once it is over
+    /// (the view and the pose are then put back).
+    fn victory_look(&mut self) -> Option<(f32, f32)> {
+        let (at, restore, yaw, pose) = self.victory?;
+        let t = at.elapsed().as_secs_f32();
+        if t >= VICTORY_SECONDS {
+            self.victory = None;
+            self.view.perspective = restore;
+            if cosmetics::playing() == Some(pose) {
+                cosmetics::play(None);
+            }
+            return None;
+        }
+        Some(victory_orbit(yaw, t))
+    }
+
     fn end_freelook(&mut self) {
         if let Some(look) = self.freelook.take() {
             self.view.perspective = look.restore;
@@ -2004,6 +2082,21 @@ impl App {
     /// `f = s * 0.6 + 0.2`, factor `f³ * 8`, then `Entity.setAngles`. LWJGL
     /// reports vertical motion upward-positive; AppKit downward-positive.
     fn apply_look(&mut self) {
+        // Captures: Victory Cam already this many seconds in.
+        if self
+            .smoke_frames
+            .is_some_and(|limit| self.frames + 60 >= limit)
+            && self.victory.is_none()
+            && let Some(secs) = std::env::var("BOB_SMOKE_VICTORY")
+                .ok()
+                .and_then(|v| v.parse::<f32>().ok())
+        {
+            let at = Instant::now()
+                .checked_sub(Duration::from_secs_f32(secs))
+                .unwrap_or_else(Instant::now);
+            self.start_victory(at);
+        }
+        self.victory_now = self.victory_look();
         if self.emote_camera.is_some() && cosmetics::playing().is_none() {
             self.view.perspective = self.emote_camera.take().unwrap_or(0);
         }
@@ -2591,6 +2684,11 @@ impl ApplicationHandler for App {
                                 self.hud.set_action_bar(text.clone(), tick);
                             }
                             network::ChatEvent::Title(title) => {
+                                if let horizon_protocol_47::scoreboard::Title::Title(text) = title
+                                    && victory_title(text)
+                                {
+                                    self.start_victory(Instant::now());
+                                }
                                 self.hud.set_title(title.clone(), tick);
                             }
                             network::ChatEvent::Completions(matches) => {
@@ -2992,9 +3090,10 @@ impl ApplicationHandler for App {
                         // F5: `orientCamera` moves the view; the player's own
                         // eye still picks blocks and casts the fishing line.
                         let world = self.network.as_ref().and_then(|n| n.world.try_read().ok());
-                        let (look_yaw, look_pitch) = self
-                            .freelook
-                            .map_or((pose.yaw, pose.pitch), |f| (f.yaw, f.pitch));
+                        let (look_yaw, look_pitch) = self.victory_now.unwrap_or(
+                            self.freelook
+                                .map_or((pose.yaw, pose.pitch), |f| (f.yaw, f.pitch)),
+                        );
                         let (position, yaw, pitch) = match &world {
                             Some(world) => view::camera(
                                 world,
@@ -3606,13 +3705,15 @@ impl ApplicationHandler for App {
                             let (settings, menu, rects) =
                                 (&self.settings, &self.menu, &mut self.hud_rects);
                             let pause = &self.pause;
-                            let overlay = self.view.overlay(
-                                snapshot.view.open
-                                    || snapshot.vitals.health <= 0.0
-                                    || chat.open
-                                    || menu.visible()
-                                    || pause.active(),
-                            );
+                            // Victory Cam is a clean shot: no HUD.
+                            let overlay = self.victory_now.is_none()
+                                && self.view.overlay(
+                                    snapshot.view.open
+                                        || snapshot.vitals.health <= 0.0
+                                        || chat.open
+                                        || menu.visible()
+                                        || pause.active(),
+                                );
                             let keys = self.keyboard.keys(&self.settings.bindings);
                             let buttons = self.metrics.held();
                             let ping = snapshot
@@ -4698,6 +4799,9 @@ fn main() -> Result<(), Box<dyn Error>> {
             .and_then(|v| v.split(',').nth(2)?.parse().ok())
             .unwrap_or(0),
         emote_camera: None,
+        victory: None,
+        wins: 0,
+        victory_now: None,
         emote_music: None,
         chest_window: false,
         chest_action: false,
@@ -5239,6 +5343,19 @@ fn kill_target(
 #[cfg(test)]
 mod menu_integration_tests {
     use super::*;
+
+    #[test]
+    fn victory_cam_starts_on_a_win_title_and_circles_half_round() {
+        assert!(victory_title("\u{a7}6\u{a7}lVICTORY!"));
+        assert!(victory_title("victory"));
+        assert!(!victory_title("\u{a7}cGAME OVER!"));
+        assert!(!victory_title("You were VICTORYless"));
+        let (start, pitch) = victory_orbit(30.0, 0.0);
+        assert_eq!(start, 90.0);
+        assert!(pitch > 10.0);
+        let (end, _) = victory_orbit(30.0, VICTORY_SECONDS);
+        assert!((end - start - 140.0).abs() < 1e-3);
+    }
 
     #[test]
     fn window_size_requests_change_once_and_restore_after_fullscreen() {

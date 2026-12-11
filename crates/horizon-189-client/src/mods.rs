@@ -50,6 +50,7 @@ pub enum Mod {
     BlockStyle,
     HitSound,
     ComboInk,
+    VictoryCam,
 }
 
 /// Where a mod's row lives.
@@ -91,7 +92,7 @@ pub const HYPIXEL: u8 = 0;
 pub const INTERFACE: u8 = 1;
 pub const WORLD: u8 = 2;
 
-pub const OPTIONS: [Spec; 42] = [
+pub const OPTIONS: [Spec; 43] = [
     Spec {
         id: "toggle_sneak",
         title: "Toggle Sneak",
@@ -434,6 +435,14 @@ pub const OPTIONS: [Spec; 42] = [
         note: "Your hits leave a brush stroke in the air that deepens with the combo",
         choices: SWITCH,
         default: 0,
+        home: Home::Group(WORLD),
+    },
+    Spec {
+        id: "victory_cam",
+        title: "Victory Cam",
+        note: "When you win a game, the camera circles you while you strike a pose",
+        choices: SWITCH,
+        default: 1,
         home: Home::Group(WORLD),
     },
 ];
