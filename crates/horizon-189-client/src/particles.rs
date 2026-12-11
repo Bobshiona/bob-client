@@ -779,6 +779,53 @@ impl Particles {
         self.particles.extend(out);
     }
 
+    /// Combo Ink: a brush stroke from the last hit to this one, hanging in
+    /// the air and fading; it thickens and warms from cobalt through violet
+    /// to gold as the combo grows.
+    pub fn ink(&mut self, from: [f64; 3], to: [f64; 3], combo: u32) {
+        if self.setting == 2 {
+            return;
+        }
+        let t = (combo.saturating_sub(1) as f32 / 6.0).min(1.0);
+        let color = if t < 0.5 {
+            let u = t * 2.0;
+            [0.27 + 0.45 * u, 0.55 - 0.25 * u, 1.0]
+        } else {
+            let u = (t - 0.5) * 2.0;
+            [0.72 + 0.28 * u, 0.3 + 0.55 * u, 1.0 - 0.75 * u]
+        };
+        let span =
+            ((to[0] - from[0]).powi(2) + (to[1] - from[1]).powi(2) + (to[2] - from[2]).powi(2))
+                .sqrt();
+        let steps = ((span * 40.0) as usize).clamp(24, 160);
+        let mut out = Vec::with_capacity(steps);
+        for k in 0..=steps {
+            let u = k as f64 / steps as f64;
+            // A brush lifts off at both ends: thinner at the tips.
+            let width = (u * std::f64::consts::PI).sin() as f32;
+            let at = [
+                from[0] + (to[0] - from[0]) * u,
+                from[1] + (to[1] - from[1]) * u + (u * std::f64::consts::PI).sin() * 0.25,
+                from[2] + (to[2] - from[2]) * u,
+            ];
+            fx(
+                &mut out,
+                at,
+                [0.0, 0.004, 0.0],
+                26 + (u * 10.0) as u32,
+                0,
+                color,
+                [color[0] * 0.5, color[1] * 0.5, color[2] * 0.6],
+                (1.4 + 1.4 * t) * (0.35 + 0.65 * width),
+                (0.0, 0.96, false),
+                None,
+            );
+        }
+        let over = (self.particles.len() + out.len()).saturating_sub(MAX_PARTICLES);
+        self.particles.drain(..over.min(self.particles.len()));
+        self.particles.extend(out);
+    }
+
     /// Bob's Kill Effects at a body's feet (`at`): 1 Lightning, 2 Soul Rise,
     /// 3 Confetti, 4 Black Hole, 5 Crimson Burst, 6 Gold Rain. Purely
     /// visual and local; Minimal particles shows none.

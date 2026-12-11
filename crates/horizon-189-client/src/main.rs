@@ -376,6 +376,8 @@ struct App {
     active_mods: Vec<String>,
     /// Target HUD: the player last hit, and when.
     last_hit: Option<(i32, Instant)>,
+    /// Combo Ink: where the last stroke ended, when, and the combo so far.
+    ink: Option<([f64; 3], Instant, u32)>,
     /// The fullbright state the terrain was last meshed with.
     fullbright: bool,
     /// The Clear Glass mode the resources were last loaded with.
@@ -2786,6 +2788,34 @@ impl ApplicationHandler for App {
                     }
                 }
                 if let Some((pose, _, entities)) = &pose {
+                    // Captures: a three-hit Combo Ink stroke in front of you.
+                    static INKED: std::sync::atomic::AtomicBool =
+                        std::sync::atomic::AtomicBool::new(false);
+                    if self
+                        .smoke_frames
+                        .is_some_and(|limit| self.frames + 40 >= limit)
+                        && std::env::var_os("BOB_SMOKE_INK").is_some()
+                        && !INKED.swap(true, std::sync::atomic::Ordering::Relaxed)
+                    {
+                        let yaw = f64::from(pose.yaw).to_radians();
+                        let ahead = |side: f64, up: f64| {
+                            [
+                                pose.position[0] - yaw.sin() * 3.0 + yaw.cos() * side,
+                                pose.position[1] - 0.5 + up,
+                                pose.position[2] + yaw.cos() * 3.0 + yaw.sin() * side,
+                            ]
+                        };
+                        let points = [
+                            ahead(-1.2, 0.3),
+                            ahead(-0.2, -0.2),
+                            ahead(0.8, 0.4),
+                            ahead(1.4, -0.1),
+                        ];
+                        for (k, pair) in points.windows(2).enumerate() {
+                            self.particles
+                                .ink(pair[0], pair[1], k as u32 + 2 + 2 * k as u32);
+                        }
+                    }
                     // Hit Effect: where your hits land.
                     let hit_kind = self.settings.mods.get(mods::Mod::HitEffect);
                     let hits = crate::particles::HITS
@@ -2797,10 +2827,35 @@ impl ApplicationHandler for App {
                             if matches!(e.kind, horizon_world_189::entities::Kind::Player { .. }) {
                                 self.last_hit = Some((id, Instant::now()));
                             }
-                            self.particles.hit_effect(
-                                hit_kind,
-                                [e.position[0], e.position[1] + 1.1, e.position[2]],
-                            );
+                            let at = [e.position[0], e.position[1] + 1.1, e.position[2]];
+                            self.particles.hit_effect(hit_kind, at);
+                            // Hit Sounds: Bob's own, a touch of pitch
+                            // variation so a combo doesn't sound looped.
+                            let sound = usize::from(self.settings.mods.get(mods::Mod::HitSound));
+                            if let Some((name, bytes)) = sound
+                                .checked_sub(1)
+                                .and_then(|i| crate::audio::HIT_SOUNDS.get(i))
+                            {
+                                let wobble = (id.unsigned_abs() % 7) as f32 / 7.0 - 0.5;
+                                self.audio
+                                    .play_embedded(name, bytes, 0.7, 1.0 + wobble * 0.12);
+                            }
+                            // Combo Ink: a stroke from the last hit, while
+                            // the combo lasts (a second and a half).
+                            if self.settings.mods.on(mods::Mod::ComboInk) {
+                                let now = Instant::now();
+                                let combo = match self.ink {
+                                    Some((from, when, combo))
+                                        if now.duration_since(when)
+                                            < Duration::from_millis(1500) =>
+                                    {
+                                        self.particles.ink(from, at, combo + 1);
+                                        combo + 1
+                                    }
+                                    _ => 1,
+                                };
+                                self.ink = Some((at, now, combo));
+                            }
                         }
                     }
                     // Kill Effects: remember the player nearest the
@@ -3247,6 +3302,11 @@ impl ApplicationHandler for App {
                                     swing_style: hand_anim::SwingStyle::from_choice(
                                         self.settings.mods.get(mods::Mod::SwingStyle),
                                     ),
+                                    block_style: self.settings.mods.get(mods::Mod::BlockStyle),
+                                    smoke_block: self
+                                        .smoke_frames
+                                        .and_then(|_| std::env::var("BOB_SMOKE_BLOCK").ok())
+                                        .and_then(|v| v.parse().ok()),
                                     thrown: self
                                         .thrown
                                         .as_ref()
@@ -4954,6 +5014,7 @@ fn main() -> Result<(), Box<dyn Error>> {
         pending_streak: None,
         active_mods: Vec::new(),
         last_hit: None,
+        ink: None,
         fullbright: false,
         // Synced on the first frame.
         clear_glass: u8::MAX,

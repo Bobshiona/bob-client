@@ -6530,3 +6530,28 @@ within about 9 degrees of the dancer's on average, so the losses were elsewhere.
 - Gnarly (not re-tracked) planted in place too.
 - video_to_emote.py --debug writes the loop's tracked angles and joint directions for fidelity.py.
 - Client tests: 376 pass.
+
+## 205 — Block Style, Hit Sounds, Combo Ink
+
+Base ea43ad2fda (204). From the owner's green-lit list (visual and local only). Checked in
+first-person captures.
+
+- Block Style (World): Bob's own block-hit moves, driven by the swing while blocking: Slide (the
+  blade sweeps across the body), Push (the guard thrusts forward), Tap, Spin (a full turn about the
+  blade), Low (held lower, nodding with each hit). Every style rests where vanilla does; a test
+  checks each one moves with the block-hit.
+- Hit Sounds (World, off by default): five sounds synthesised from scratch by tools/sfx/hit_sounds.py
+  (Crisp, Punch, Glass, Pop, Sub; about 5 KB each, no samples), played to you only when your hits
+  land, with a little pitch variation. Audio::play_embedded plays sounds shipped in the client.
+- Combo Ink (World, off by default): each hit within 1.5 s of the last paints a brush stroke from
+  the last hit to this one, hanging in the air and fading; it thickens and warms from cobalt
+  through violet to gold as the combo grows.
+- Living halo and wings: the halo leans back as you run, swings into turns and floats up as you
+  fall; every pair of wings (angel, butterfly, dragon, fairy) flares open in the air and sweeps
+  back at a sprint, on top of their own flap. Eased every frame from the player's motion.
+- Item Physics was already in (Dropped Items: Item Physics), nothing to add.
+- A menu test scrolled 99 notches and assumed that reached the bottom; with three more mods the
+  list is longer, so it now scrolls 999.
+- Captures: BOB_SMOKE_BLOCK=SWING block-hits at that point of the swing; BOB_SMOKE_INK paints a
+  three-hit stroke in front of you.
+- Client tests: 377 pass.

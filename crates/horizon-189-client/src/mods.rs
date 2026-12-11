@@ -47,6 +47,9 @@ pub enum Mod {
     KillStreaks,
     ActiveMods,
     TargetHud,
+    BlockStyle,
+    HitSound,
+    ComboInk,
 }
 
 /// Where a mod's row lives.
@@ -88,7 +91,7 @@ pub const HYPIXEL: u8 = 0;
 pub const INTERFACE: u8 = 1;
 pub const WORLD: u8 = 2;
 
-pub const OPTIONS: [Spec; 39] = [
+pub const OPTIONS: [Spec; 42] = [
     Spec {
         id: "toggle_sneak",
         title: "Toggle Sneak",
@@ -408,6 +411,30 @@ pub const OPTIONS: [Spec; 39] = [
         choices: SWITCH,
         default: 1,
         home: Home::Group(INTERFACE),
+    },
+    Spec {
+        id: "block_style",
+        title: "Block Style",
+        note: "How the sword moves when you block-hit (looks only)",
+        choices: &["Vanilla", "Slide", "Push", "Tap", "Spin", "Low"],
+        default: 0,
+        home: Home::Group(WORLD),
+    },
+    Spec {
+        id: "hit_sound",
+        title: "Hit Sounds",
+        note: "A sound of Bob's own when your hits land (only you hear it)",
+        choices: &["Off", "Crisp", "Punch", "Glass", "Pop", "Sub"],
+        default: 0,
+        home: Home::Group(WORLD),
+    },
+    Spec {
+        id: "combo_ink",
+        title: "Combo Ink",
+        note: "Your hits leave a brush stroke in the air that deepens with the combo",
+        choices: SWITCH,
+        default: 0,
+        home: Home::Group(WORLD),
     },
 ];
 

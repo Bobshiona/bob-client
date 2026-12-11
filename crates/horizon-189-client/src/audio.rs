@@ -637,6 +637,44 @@ impl Audio {
         }
     }
 
+    /// A short sound shipped with the client (Bob's hit sounds), at the
+    /// listener. Decoded once and kept.
+    pub fn play_embedded(
+        &mut self,
+        id: &'static str,
+        bytes: &'static [u8],
+        volume: f32,
+        pitch: f32,
+    ) {
+        if self.loads.is_none() || self.volumes[0] <= 0.0 {
+            return;
+        }
+        let key = format!("bob:{id}");
+        let clip = {
+            let Ok(mut cache) = self.cache.lock() else {
+                return;
+            };
+            cache
+                .entry(key.clone())
+                .or_insert_with(|| decode(bytes.to_vec()).map(Arc::new))
+                .clone()
+        };
+        let Some(clip) = clip else {
+            return;
+        };
+        let request = Request {
+            file: key,
+            at: None,
+            range: 16.0,
+            gain: volume.clamp(0.0, 1.0),
+            pitch: pitch.clamp(0.5, 2.0),
+        };
+        if let Ok(mut mixer) = self.mixer.lock() {
+            let voice = voice(clip, &request, mixer.rate);
+            mixer.push(voice);
+        }
+    }
+
     pub fn stop_all(&self) {
         if let Ok(mut mixer) = self.mixer.lock() {
             mixer.voices.clear();
@@ -782,6 +820,15 @@ fn build<T: cpal::SizedSample + cpal::FromSample<f32>>(
         )
         .ok()
 }
+
+/// Bob's hit sounds (tools/sfx/hit_sounds.py), by the Hit Sounds choice.
+pub const HIT_SOUNDS: [(&str, &[u8]); 5] = [
+    ("hit_crisp", include_bytes!("../sounds/hit_crisp.ogg")),
+    ("hit_punch", include_bytes!("../sounds/hit_punch.ogg")),
+    ("hit_glass", include_bytes!("../sounds/hit_glass.ogg")),
+    ("hit_pop", include_bytes!("../sounds/hit_pop.ogg")),
+    ("hit_sub", include_bytes!("../sounds/hit_sub.ogg")),
+];
 
 #[cfg(test)]
 mod tests {

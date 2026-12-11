@@ -3055,7 +3055,7 @@ mod tests {
         assert_eq!(menu.query.len(), 24);
         menu.key(KeyCode::Escape, None, none);
         let g = menu.geometry(layout, &settings);
-        menu.wheel(layout, -99, &settings);
+        menu.wheel(layout, -999, &settings);
         assert_eq!(menu.scroll, g.rows - g.visible);
         assert!(
             menu.geometry(layout, &settings)
@@ -3063,7 +3063,7 @@ mod tests {
                 .iter()
                 .any(|(e, _)| Some(e) == entries().last())
         );
-        menu.wheel(layout, 99, &settings);
+        menu.wheel(layout, 999, &settings);
         assert_eq!(menu.scroll, 0);
         menu.selected = Some(Entry::Zoom);
         menu.key(KeyCode::KeyA, Some("a"), none);

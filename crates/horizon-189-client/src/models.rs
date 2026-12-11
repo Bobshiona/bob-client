@@ -1000,6 +1000,13 @@ fn player(
         seconds: millis as f32 / 1000.0,
         walk: amount,
         sneaking,
+        speed: (entity.position[0] - entity.previous[0])
+            .hypot(entity.position[2] - entity.previous[2]) as f32,
+        rise: (entity.position[1] - entity.previous[1]) as f32,
+        turn: {
+            let d = entity.body_yaw - entity.previous_body_yaw;
+            (d + 180.0).rem_euclid(360.0) - 180.0
+        },
     };
     let layer = |name: &str| registry.and_then(|r| r.cosmetic_layer(name));
     for piece in crate::cosmetics::worn(entity.uuid, &bones, &motion, &layer, emote.as_ref()) {

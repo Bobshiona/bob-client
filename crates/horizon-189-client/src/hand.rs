@@ -255,10 +255,14 @@ fn item_pose(
     using_swing: f32,
     used: Option<f32>,
     action: Option<UseAction>,
+    block_style: u8,
 ) -> Mat4 {
     match (used, action) {
         (Some(used), Some(UseAction::Eat | UseAction::Drink)) => {
             transform_item(drink_pose(m, used), equip, using_swing)
+        }
+        (Some(_), Some(UseAction::Block)) if block_style != 0 => {
+            styled_block(block_style, m, equip, using_swing)
         }
         (Some(_), Some(UseAction::Block)) => block_pose(transform_item(m, equip, using_swing)),
         (Some(used), Some(UseAction::Bow)) => bow_pose(transform_item(m, equip, using_swing), used),
@@ -287,6 +291,40 @@ fn swing_lunge(m: Mat4, swing: f32) -> Mat4 {
         0.2 * (root * 2.0).sin(),
         -0.2 * (swing * PI).sin(),
     ))
+}
+
+/// The Block Style mod: Bob's own block-hit moves, each driven by the
+/// swing while blocking (`using_swing`, which 1.7 Animations keeps).
+/// 1 Slide: the blade dips and sweeps down across the body.
+/// 2 Push: the guard thrusts forward and back.
+/// 3 Tap: a small, quick tap of the blade.
+/// 4 Spin: the sword turns a full circle about its length.
+/// 5 Low: held lower, the blade nodding down with each hit.
+fn styled_block(style: u8, m: Mat4, equip: f32, swing: f32) -> Mat4 {
+    let f = (swing.sqrt() * PI).sin();
+    match style {
+        1 => block_pose(
+            transform_item(m, equip, 0.0)
+                * Mat4::from_translation(Vec3::new(-0.25 * f, 0.1 * f, 0.0))
+                * rotate(f * 28.0, Z)
+                * rotate(f * 12.0, X),
+        ),
+        2 => block_pose(
+            transform_item(m, equip, 0.0)
+                * Mat4::from_translation(Vec3::new(0.0, 0.04 * f, -0.38 * f)),
+        ),
+        3 => block_pose(
+            transform_item(m, equip, 0.0)
+                * Mat4::from_translation(Vec3::new(0.0, 0.07 * f, 0.0))
+                * rotate(-f * 16.0, X),
+        ),
+        4 => block_pose(transform_item(m, equip, 0.0)) * rotate(swing * 360.0, Z),
+        _ => block_pose(
+            transform_item(m, equip, 0.0)
+                * Mat4::from_translation(Vec3::new(0.0, -0.1 - 0.06 * f, 0.05))
+                * rotate(-f * 22.0, X),
+        ),
+    }
 }
 
 /// `doBlockTransformations`: the sword held across the body.
@@ -709,6 +747,10 @@ pub struct Frame<'a> {
     pub inspect: Option<f32>,
     /// The Swing Style mod.
     pub swing_style: crate::hand_anim::SwingStyle,
+    /// The Block Style mod (0 vanilla).
+    pub block_style: u8,
+    /// Captures only: block-hitting, this far into the swing.
+    pub smoke_block: Option<f32>,
     /// A just-dropped stack flying out of the hand, and seconds since.
     pub thrown: Option<(&'a Item, f32)>,
 }
@@ -730,16 +772,19 @@ pub fn draw(
     let mut m = camera_effects(state, t, frame.bobbing, frame.hurt_shake)
         * rotate((pitch - arm_pitch) * 0.1, X)
         * rotate((yaw - arm_yaw) * 0.1, Y);
-    let used = state.using.map(|ticks| ticks as f32 + t);
-    let using_swing = if frame.old_animations {
-        frame.swing
-    } else {
-        0.0
+    let used = frame
+        .smoke_block
+        .map(|_| 3.0)
+        .or(state.using.map(|ticks| ticks as f32 + t));
+    let using_swing = match frame.smoke_block {
+        Some(swing) => swing,
+        None if frame.old_animations => frame.swing,
+        None => 0.0,
     };
     if let Some((thrown, seconds)) = frame.thrown
         && let Some((flight, tumble)) = crate::hand_anim::throw_pose(seconds)
     {
-        let at = item_pose(m * flight, 0.0, 0.0, 0.0, None, None)
+        let at = item_pose(m * flight, 0.0, 0.0, 0.0, None, None, 0)
             * Mat4::from_scale(Vec3::splat(frame.item_scale));
         held_item(out, at, thrown, registry, None, false, tumble);
     }
@@ -756,8 +801,15 @@ pub fn draw(
                 }
                 None => (Mat4::IDENTITY, frame.swing, 0.0),
             };
-            m = item_pose(m * pre, equip, swing, using_swing, used, action)
-                * Mat4::from_scale(Vec3::splat(frame.item_scale));
+            m = item_pose(
+                m * pre,
+                equip,
+                swing,
+                using_swing,
+                used,
+                action,
+                frame.block_style,
+            ) * Mat4::from_scale(Vec3::splat(frame.item_scale));
             let start = out.len();
             held_item(out, m, item, registry, used, frame.cast, spin);
             if let Some(layer) = registry
@@ -791,15 +843,24 @@ mod tests {
     #[test]
     fn old_animations_keep_the_swing_while_blocking() {
         let block = Some(UseAction::Block);
-        let pose = |using_swing| item_pose(Mat4::IDENTITY, 0.0, 0.5, using_swing, Some(3.0), block);
+        let pose =
+            |using_swing| item_pose(Mat4::IDENTITY, 0.0, 0.5, using_swing, Some(3.0), block, 0);
         // 1.8 ignores the swing while blocking; 1.7 Animations shows it.
         assert!(pose(0.0).abs_diff_eq(
-            item_pose(Mat4::IDENTITY, 0.0, 0.9, 0.0, Some(3.0), block),
+            item_pose(Mat4::IDENTITY, 0.0, 0.9, 0.0, Some(3.0), block, 0),
             1e-6
         ));
         assert!(!pose(0.5).abs_diff_eq(pose(0.0), 1e-3));
         // Not in use: the swing and its lunge, whatever the setting.
-        let idle = item_pose(Mat4::IDENTITY, 0.0, 0.5, 0.0, None, block);
+        let idle = item_pose(Mat4::IDENTITY, 0.0, 0.5, 0.0, None, block, 0);
+        // Every Block Style moves with the block-hit and rests where vanilla
+        // does once the swing is over.
+        for style in 1..=5 {
+            let rest = item_pose(Mat4::IDENTITY, 0.0, 0.5, 0.0, Some(3.0), block, style);
+            let hit = item_pose(Mat4::IDENTITY, 0.0, 0.5, 0.4, Some(3.0), block, style);
+            assert!(rest.is_finite() && hit.is_finite());
+            assert!(!hit.abs_diff_eq(rest, 1e-3), "style {style} does not move");
+        }
         assert!(idle.abs_diff_eq(
             transform_item(swing_lunge(Mat4::IDENTITY, 0.5), 0.0, 0.5),
             1e-6

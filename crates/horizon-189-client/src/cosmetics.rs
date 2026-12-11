@@ -843,6 +843,68 @@ pub struct Motion {
     pub walk: f32,
     /// The player is sneaking.
     pub sneaking: bool,
+    /// Blocks a tick: across the ground, and up (negative falling).
+    pub speed: f32,
+    pub rise: f32,
+    /// Body turn, degrees a tick (positive turning right).
+    pub turn: f32,
+}
+
+/// Living cosmetics: a halo that leans back as you run, swings into turns
+/// and floats up as you fall; wings that flare open in the air and tuck
+/// back at a sprint. Eased every frame so the 20-a-second ticks never show.
+#[derive(Clone, Copy, Default)]
+struct React {
+    speed: f32,
+    rise: f32,
+    turn: f32,
+    at: Option<std::time::Instant>,
+}
+
+fn react(motion: &Motion) -> React {
+    use std::sync::{LazyLock, Mutex};
+    static STATE: LazyLock<Mutex<React>> = LazyLock::new(|| Mutex::new(React::default()));
+    let Ok(mut s) = STATE.lock() else {
+        return React::default();
+    };
+    let now = std::time::Instant::now();
+    let dt =
+        s.at.map_or(0.0, |at| now.duration_since(at).as_secs_f32().min(0.1));
+    s.at = Some(now);
+    let k = 1.0 - (-dt * 9.0).exp();
+    s.speed += (motion.speed - s.speed) * k;
+    s.rise += (motion.rise - s.rise) * k;
+    s.turn += (motion.turn - s.turn) * k;
+    *s
+}
+
+/// Degrees (rotation) and pixels (offset) a living part adds this frame.
+fn alive(slot: Slot, name: &str, r: React) -> ([f32; 3], [f32; 3]) {
+    let air = (r.rise.abs() * 8.0).clamp(0.0, 1.0);
+    let run = (r.speed * 3.5).clamp(0.0, 1.0);
+    if slot == Slot::Hat && name == "halo" {
+        return (
+            [
+                -run * 14.0 + r.rise * 30.0,
+                0.0,
+                (r.turn * 0.6).clamp(-18.0, 18.0),
+            ],
+            [0.0, (-r.rise * 6.0).clamp(-1.5, 1.5), 0.0],
+        );
+    }
+    if slot == Slot::Back && name.starts_with("wing") {
+        let side = if name.starts_with("wing_r") {
+            1.0
+        } else {
+            -1.0
+        };
+        // Open in the air, swept back at a sprint.
+        return (
+            [0.0, side * (air * 34.0 - run * 10.0), side * air * 22.0],
+            [0.0; 3],
+        );
+    }
+    ([0.0; 3], [0.0; 3])
 }
 
 /// A part's box in `models::add`'s terms.
@@ -891,15 +953,17 @@ pub fn worn(
                 (None, None) => ([0.0; 3], [0.0; 3]),
             }
         };
+        let living = react(motion);
         let parts = |name: &str| -> ([f32; 3], [f32; 3]) {
             let (r, p) = sway(name);
+            let (dr, dp) = alive(model.slot, name, living);
             (
                 if name == "cape" {
                     [r[0] + tuck, r[1], r[2]]
                 } else {
-                    r
+                    [r[0] + dr[0], r[1] + dr[1], r[2] + dr[2]]
                 },
-                p,
+                [p[0] + dp[0], p[1] + dp[1], p[2] + dp[2]],
             )
         };
         let show = Show {
@@ -1009,6 +1073,26 @@ pub fn draw_wheel(canvas: &mut crate::ui::Canvas<'_>, aim: [f64; 2], page: usize
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn halo_leans_into_running_and_wings_open_in_the_air() {
+        let still = React::default();
+        assert_eq!(alive(Slot::Hat, "halo", still), ([0.0; 3], [0.0; 3]));
+        let running = React {
+            speed: 0.28,
+            ..React::default()
+        };
+        assert!(alive(Slot::Hat, "halo", running).0[0] < -10.0);
+        let falling = React {
+            rise: -0.4,
+            ..React::default()
+        };
+        let (right, _) = alive(Slot::Back, "wing_r", falling);
+        let (left, _) = alive(Slot::Back, "wing_l", falling);
+        assert!(right[1] > 20.0 && left[1] < -20.0, "{right:?} {left:?}");
+        // Other parts and slots never move.
+        assert_eq!(alive(Slot::Back, "cape", falling), ([0.0; 3], [0.0; 3]));
+    }
 
     #[test]
     fn every_cosmetic_parses_and_has_its_texture() {
