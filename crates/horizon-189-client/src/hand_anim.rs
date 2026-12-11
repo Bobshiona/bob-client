@@ -21,6 +21,14 @@ pub enum InspectKind {
     Stick,
     /// Fishing rods and carrots on sticks: wound back and flicked.
     Rod,
+    /// Ender pearls, eyes of ender, snowballs and eggs: brought up close,
+    /// turned to look at, flicked up in a flip and caught.
+    Orb,
+    /// Food: brought down to the mouth, a lean in as if for a bite, turned
+    /// to show the other side.
+    Snack,
+    /// Potions: lifted and swirled.
+    Potion,
     /// Blocks and everything else: tossed up spinning and caught.
     Toss,
 }
@@ -31,6 +39,10 @@ pub fn inspect_kind(item: &Item) -> InspectKind {
         261 => InspectKind::Bow,
         280 | 369 | 352 => InspectKind::Stick,
         346 | 398 => InspectKind::Rod,
+        368 | 381 | 332 | 344 => InspectKind::Orb,
+        260 | 282 | 297 | 319 | 320 | 322 | 349 | 350 | 357 | 360 | 363 | 364 | 365 | 366 | 367
+        | 391 | 392 | 393 | 394 | 396 | 400 | 411 | 412 | 413 | 423 | 424 => InspectKind::Snack,
+        373 => InspectKind::Potion,
         _ => InspectKind::Toss,
     }
 }
@@ -93,6 +105,49 @@ const ROD: &[Key] = &[
     (1.50, [0.0; 7]),
 ];
 
+/// Close to the eye, turned one way then the other, a flick up with a flip,
+/// caught, back.
+const ORB: &[Key] = &[
+    (0.0, [0.0; 7]),
+    (0.28, [-0.34, 0.18, -0.08, 8.0, 40.0, 6.0, 0.0]),
+    (0.40, [-0.35, 0.19, -0.07, 10.0, 44.0, 8.0, 0.0]),
+    (0.55, [-0.345, 0.185, -0.075, 9.0, 42.0, 7.0, 0.0]),
+    (0.95, [-0.345, 0.19, -0.075, 8.0, 68.0, 4.0, 0.0]),
+    (1.40, [-0.345, 0.19, -0.075, 10.0, 18.0, 10.0, 0.0]),
+    (1.62, [-0.35, 0.35, -0.08, 0.0, 36.0, 0.0, 200.0]),
+    (1.84, [-0.34, 0.19, -0.08, 8.0, 42.0, 5.0, 360.0]),
+    (1.94, [-0.34, 0.17, -0.08, 10.0, 42.0, 6.0, 362.0]),
+    (2.20, [-0.03, 0.01, 0.0, 2.0, 4.0, 0.0, 360.0]),
+    (2.35, [0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 360.0]),
+];
+
+/// Down in front of the mouth, a quick lean in, back a touch, turned over, returned.
+const SNACK: &[Key] = &[
+    (0.0, [0.0; 7]),
+    (0.30, [-0.36, 0.07, -0.04, -6.0, 40.0, 0.0, 0.0]),
+    (0.42, [-0.37, 0.08, -0.03, -8.0, 44.0, 0.0, 0.0]),
+    (0.70, [-0.36, 0.07, -0.04, -4.0, 38.0, 0.0, 0.0]),
+    (0.84, [-0.36, 0.05, 0.02, -12.0, 38.0, 0.0, 0.0]),
+    (0.96, [-0.36, 0.08, -0.05, -5.0, 38.0, 0.0, 0.0]),
+    (1.32, [-0.35, 0.09, -0.05, -18.0, 62.0, 6.0, 0.0]),
+    (1.62, [-0.04, 0.0, 0.0, 0.0, 6.0, 0.0, 0.0]),
+    (1.78, [0.0; 7]),
+];
+
+/// Lifted, swirled side to side with the swings dying away, lowered.
+const POTION: &[Key] = &[
+    (0.0, [0.0; 7]),
+    (0.28, [-0.31, 0.17, -0.08, 0.0, 40.0, 0.0, 0.0]),
+    (0.40, [-0.32, 0.18, -0.08, 0.0, 42.0, -6.0, 0.0]),
+    (0.55, [-0.32, 0.18, -0.08, 0.0, 42.0, 18.0, 0.0]),
+    (0.70, [-0.32, 0.18, -0.08, 0.0, 42.0, -18.0, 0.0]),
+    (0.85, [-0.32, 0.18, -0.08, 0.0, 42.0, 13.0, 0.0]),
+    (1.00, [-0.32, 0.18, -0.08, 0.0, 42.0, -9.0, 0.0]),
+    (1.15, [-0.32, 0.18, -0.08, 0.0, 42.0, 4.0, 0.0]),
+    (1.45, [-0.04, 0.02, 0.0, 0.0, 6.0, 0.0, 0.0]),
+    (1.60, [0.0; 7]),
+];
+
 const TOSS: &[Key] = &[
     (0.0, [0.0; 7]),
     (0.15, [0.0, -0.04, 0.0, -5.0, 0.0, 0.0, 0.0]),
@@ -109,6 +164,9 @@ fn track(kind: InspectKind) -> &'static [Key] {
         InspectKind::Bow => BOW,
         InspectKind::Stick => STICK,
         InspectKind::Rod => ROD,
+        InspectKind::Orb => ORB,
+        InspectKind::Snack => SNACK,
+        InspectKind::Potion => POTION,
         InspectKind::Toss => TOSS,
     }
 }
@@ -287,6 +345,9 @@ mod tests {
             InspectKind::Bow,
             InspectKind::Stick,
             InspectKind::Rod,
+            InspectKind::Orb,
+            InspectKind::Snack,
+            InspectKind::Potion,
             InspectKind::Toss,
         ] {
             let (start, s0) = inspect_pose(kind, 0.0).unwrap();
@@ -312,6 +373,9 @@ mod tests {
         assert_eq!(inspect_kind(&item(261)), InspectKind::Bow);
         assert_eq!(inspect_kind(&item(280)), InspectKind::Stick);
         assert_eq!(inspect_kind(&item(346)), InspectKind::Rod);
+        assert_eq!(inspect_kind(&item(368)), InspectKind::Orb);
+        assert_eq!(inspect_kind(&item(322)), InspectKind::Snack);
+        assert_eq!(inspect_kind(&item(373)), InspectKind::Potion);
         assert_eq!(inspect_kind(&item(1)), InspectKind::Toss);
     }
 

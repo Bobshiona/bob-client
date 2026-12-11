@@ -6454,3 +6454,17 @@ already see. Checked in game.
 - The Kill Effects comment that the Hit Effect block had split is whole again.
 - Validation: BOB_SMOKE_TARGET in --smoke runs shows the panel with yourself as the target.
 - Client tests: 376 pass.
+
+## 201 — Item Inspect for pearls, food and potions
+
+Base f5e3349aa1 (200). Three new Item Inspect animations (R), each turned to face the camera and
+checked in first-person captures at several moments.
+
+- Orb (ender pearls, eyes of ender, snowballs, eggs): brought up near the centre, turned one way
+  then the other, flicked up in a flip and caught with a small dip.
+- Snack (every food, golden apples included): down in front of the mouth, a quick lean in as if
+  for a bite, back, tipped over to show the other side, returned.
+- Potion (potions and water bottles): lifted and swirled side to side, the swings dying away.
+- Every inspect still starts and ends at rest (test covers the new tracks), and the kind test
+  checks a pearl, a golden apple and a potion.
+- Client tests: 376 pass.
