@@ -1226,6 +1226,8 @@ pub struct Menu {
     drag: Option<(HudKind, (f32, f32))>,
     /// The dragged card's size, for snapping.
     drag_size: (f32, f32),
+    /// The other cards at grab time, so a drag can line up with them.
+    others: Vec<[f32; 4]>,
     art_drag: Option<(f32, f32)>,
     /// Snap guides lit by the drag: a vertical and a horizontal line.
     guides: (Option<f32>, Option<f32>),
@@ -1743,6 +1745,12 @@ impl Menu {
                 self.drag_size = (r[2] - r[0], r[3] - r[1]);
                 (kind, (mouse.0 - r[0], mouse.1 - r[1]))
             });
+        let held = self.drag.map(|(kind, _)| kind);
+        self.others = cards
+            .iter()
+            .filter(|(kind, _)| Some(*kind) != held)
+            .map(|&(_, r)| r)
+            .collect();
     }
 
     /// Place the compact chrome in free space using the same live bounds for
@@ -1856,19 +1864,8 @@ impl Menu {
         };
         let (w, h) = (layout.width.max(1.0), layout.height.max(1.0));
         let (cw, ch) = self.drag_size;
-        // Snap guides: screen edges and centre lines pull within 8 pixels.
-        let snap = |at: f32, size: f32, span: f32| {
-            [
-                (0.0, None),
-                ((span - size) / 2.0, Some(span / 2.0)),
-                (span - size, None),
-            ]
-            .into_iter()
-            .find(|(to, _)| (at - to).abs() <= 8.0)
-            .unwrap_or((at, None))
-        };
-        let (x, vertical) = snap(mouse.0 - dx, cw, w);
-        let (y, horizontal) = snap(mouse.1 - dy, ch, h);
+        let (x, vertical) = snap_axis(mouse.0 - dx, cw, w, &self.others, 0);
+        let (y, horizontal) = snap_axis(mouse.1 - dy, ch, h, &self.others, 1);
         self.guides = (vertical, horizontal);
         let hud = settings.hud_mut(kind);
         hud.x = (x / w).clamp(0.0, 1.0);
@@ -2574,12 +2571,65 @@ pub(crate) fn button(
     );
 }
 
+/// Snap one axis of a dragged card within 8 pixels: to the screen edges and
+/// centre, and to the other cards' edges (aligned with them or sitting 4
+/// pixels beside them). Returns the snapped start and the guide line to draw.
+fn snap_axis(
+    at: f32,
+    size: f32,
+    span: f32,
+    others: &[[f32; 4]],
+    axis: usize,
+) -> (f32, Option<f32>) {
+    let mut targets = vec![
+        (0.0, None),
+        ((span - size) / 2.0, Some(span / 2.0)),
+        (span - size, None),
+    ];
+    for r in others {
+        let (lo, hi) = (r[axis], r[axis + 2]);
+        targets.extend([
+            (lo, Some(lo)),
+            (hi - size, Some(hi)),
+            (hi + 4.0, Some(hi + 2.0)),
+            (lo - size - 4.0, Some(lo - 2.0)),
+        ]);
+    }
+    targets
+        .into_iter()
+        .map(|(to, guide)| ((at - to).abs(), to, guide))
+        .filter(|(gap, _, _)| *gap <= 8.0)
+        .min_by(|a, b| a.0.total_cmp(&b.0))
+        .map_or((at, None), |(_, to, guide)| (to, guide))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
     use winit::keyboard::{KeyCode, ModifiersState};
 
     /// The classic list menu's settings (the poster menu has its own tests).
+    #[test]
+    fn dragged_cards_line_up_with_their_neighbours() {
+        let others = [[100.0, 40.0, 180.0, 60.0]];
+        // Near the neighbour's left edge: align and light that edge.
+        assert_eq!(
+            snap_axis(105.0, 50.0, 800.0, &others, 0),
+            (100.0, Some(100.0))
+        );
+        // Just right of it: sit 4 px beside it.
+        assert_eq!(
+            snap_axis(187.0, 50.0, 800.0, &others, 0),
+            (184.0, Some(182.0))
+        );
+        // Below it on the y axis.
+        assert_eq!(snap_axis(62.0, 20.0, 600.0, &others, 1), (64.0, Some(62.0)));
+        // Screen edges still win when they are nearest.
+        assert_eq!(snap_axis(3.0, 50.0, 800.0, &others, 0), (0.0, None));
+        // Far from everything: untouched.
+        assert_eq!(snap_axis(300.0, 50.0, 800.0, &others, 0), (300.0, None));
+    }
+
     #[test]
     fn editor_chrome_avoids_live_cards_and_clicks_follow_it() {
         let layout = Layout::new((960, 600), 1.0, 2);

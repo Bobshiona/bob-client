@@ -6623,3 +6623,14 @@ the eyes open and shut.
   row 12 regardless; the mod turns it off.
 - Captures: BOB_SMOKE_BLINK shuts every eye.
 - Client tests: 380 pass.
+
+## 211 — HUD editor lines cards up with each other
+
+Base cbe384dd37 (210). Item 22 of the owner's list. The editor already had Right Shift to open,
+drag to move, scroll to resize, Organize/Undo and screen-edge and centre snapping; what it
+lacked was snapping between cards.
+
+- Dragging a card now also snaps, within 8 pixels, to every other card: aligned with its left,
+  right, top or bottom edge, or sitting 4 pixels beside it. The nearest target wins, screen
+  edges included, and the matching guide line lights as before.
+- Client tests: 381 pass, including dragged_cards_line_up_with_their_neighbours.
