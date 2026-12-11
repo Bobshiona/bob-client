@@ -10,6 +10,7 @@ macro_rules! tracks {
 }
 
 const TRACKS: &[(&str, &[u8])] = tracks![
+    "emote_floss",
     "emote_apple",
     "emote_call_back",
     "emote_classy",

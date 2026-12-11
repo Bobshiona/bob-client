@@ -6404,7 +6404,7 @@ original emote music.
 
 ## 197 — Item inspects polished from in-game captures
 
-Base fce109cc89 (196). Captured with  at several moments and reworked.
+Base fce109cc89 (196). Captured with `--smoke-inspect SECONDS` at several moments and reworked.
 
 - Sword/axe: was pulled so close it filled a third of the screen and ended in a stray full roll
   that turned the blade edge-on. Now: raise towards the centre held back in frame, a small overshoot
@@ -6412,4 +6412,16 @@ Base fce109cc89 (196). Captured with  at several moments and reworked.
   return that lands a touch past rest before settling (CS-style weighted easing).
 - Bow: kept back so the mid-spin stays in frame; overshoot and settle on the way in and out.
 - Knockback stick and blaze rod: a baton twirl in the middle of the view (was low at the edge).
+- Client tests: 376 pass.
+
+## 198 — Calmer heads in every dance, Floss from a full-speed clip with music
+
+Base 9609d56053 (197). Checked in game (front-view captures of Motion Mode, Shake Down, Griddy,
+Hit the Quan, Mewing Streak, Double Bi): clean bends, nothing through the body, heads level.
+
+- keypose.py: head gain 0.6 (was 0.7), head roll limit 8 degrees (was 14), pitch 30, turn 40; body
+  tilt limit 6 degrees sideways and 10 forward (were 10 and 12). Every tracked dance rebuilt
+  (tempos unchanged, so the music stays on the beat).
+- Floss from a full-speed solo clip (89.1 bpm, 4 beats) and its own loop: 29 dances with music.
+- HANDOFF 198's changelog names its capture flag again.
 - Client tests: 376 pass.

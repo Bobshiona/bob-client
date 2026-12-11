@@ -19,13 +19,13 @@ from preview_emote import LIMBS, bend_point, zyx
 # head and torso calmer (big head rolls and waist folds look broken on a box).
 GAIN = {
     'right_arm': 1.2, 'left_arm': 1.2, 'right_leg': 1.1, 'left_leg': 1.1,
-    'head': 0.7, 'body': 0.8, 'body_bend': 0.75, 'root': 0.6,
+    'head': 0.6, 'body': 0.8, 'body_bend': 0.75, 'root': 0.6,
     'right_arm_bend': 1.15, 'left_arm_bend': 1.15, 'right_leg_bend': 1.05, 'left_leg_bend': 1.05,
 }
 # Hard limits, degrees, on (bone, channel) after the gain.
 LIMIT = {
-    ('head', 0): 35.0, ('head', 1): 45.0, ('head', 2): 14.0,
-    ('root', 0): 12.0, ('root', 2): 10.0,
+    ('head', 0): 30.0, ('head', 1): 40.0, ('head', 2): 8.0,
+    ('root', 0): 10.0, ('root', 2): 6.0,
     ('body', 1): 30.0, ('body_bend', 0): 22.0,
 }
 # How far an eased segment is from linear: 1 stops dead on every key (robotic),
