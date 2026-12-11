@@ -51,6 +51,7 @@ pub enum Mod {
     HitSound,
     ComboInk,
     VictoryCam,
+    EmoteStage,
 }
 
 /// Where a mod's row lives.
@@ -92,7 +93,7 @@ pub const HYPIXEL: u8 = 0;
 pub const INTERFACE: u8 = 1;
 pub const WORLD: u8 = 2;
 
-pub const OPTIONS: [Spec; 43] = [
+pub const OPTIONS: [Spec; 44] = [
     Spec {
         id: "toggle_sneak",
         title: "Toggle Sneak",
@@ -441,6 +442,14 @@ pub const OPTIONS: [Spec; 43] = [
         id: "victory_cam",
         title: "Victory Cam",
         note: "When you win a game, the camera circles you while you strike a pose",
+        choices: SWITCH,
+        default: 1,
+        home: Home::Group(WORLD),
+    },
+    Spec {
+        id: "emote_stage",
+        title: "Emote Stage",
+        note: "A dance floor lights up under you while you dance, flashing on the beat",
         choices: SWITCH,
         default: 1,
         home: Home::Group(WORLD),

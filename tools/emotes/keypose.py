@@ -31,6 +31,9 @@ LIMIT = {
 # How far an eased segment is from linear: 1 stops dead on every key (robotic),
 # 0 never settles (floaty). Hand-keyed emotes sit near 0.7.
 SNAP = 0.7
+# On-the-beat accents, degrees: the head nods and the chest drops into the count.
+ACCENT_NOD = 6.0
+ACCENT_CHEST = 3.0
 
 
 def _lerp_keys(keys, t, length):
@@ -122,10 +125,12 @@ def unclip(p):
                 continue
 
 
-def keypose(clip, length, slots, fps=30):
+def keypose(clip, length, slots, fps=30, accent_every=None):
     """`clip`: a baked clip whose length is about `length` seconds and that
-    loops; `slots`: key poses per loop (beats x 2). Returns a new clip of
-    exactly `length` seconds with keys at `fps`."""
+    loops; `slots`: key poses per loop. Returns a new clip of exactly `length`
+    seconds with keys at `fps`. With `accent_every` (keys per beat), every
+    beat's key gets a performer's accent: a small head nod and chest drop,
+    the way a dancer hits the count."""
     src_len = clip['length']
     scale = src_len / length
     step = length / slots
@@ -181,6 +186,14 @@ def keypose(clip, length, slots, fps=30):
                     v = max(0.0, min(130.0, v))
                 p[c][i] = v
 
+    if accent_every:
+        for k, p in enumerate(keys):
+            if k % accent_every == 0:
+                if ('head', 'rotation') in p:
+                    p[('head', 'rotation')][0] += ACCENT_NOD
+                if ('body_bend', 'rotation') in p:
+                    p[('body_bend', 'rotation')][0] = min(LIMIT[('body_bend', 0)],
+                                                          p[('body_bend', 'rotation')][0] + ACCENT_CHEST)
     for p in keys:
         unclip(p)
 

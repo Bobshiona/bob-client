@@ -114,6 +114,9 @@ pub struct Clip {
     /// again, until the player moves (an intro, then a loop).
     #[serde(default)]
     pub loop_from: Option<f32>,
+    /// Tracked dances: the music's tempo.
+    #[serde(default)]
+    pub bpm: Option<f32>,
 }
 
 impl Clip {
@@ -688,6 +691,22 @@ pub fn playing_since() -> Option<(&'static str, Instant)> {
         .map(|(m, at)| (m.id.as_str(), at))
 }
 
+/// Emote Stage's timing: seconds the dance has played, and how far through
+/// the current beat it is (0 on the beat). Dances without a tempo pulse at
+/// 120 a minute.
+pub fn stage_timing() -> Option<(f32, f32)> {
+    let own = own().read().ok()?;
+    let (model, at) = own.emote.filter(|(m, _)| m.slot == Slot::Emote)?;
+    let bpm = model
+        .clips
+        .get("emote")
+        .and_then(|c| c.bpm)
+        .unwrap_or(120.0)
+        .max(30.0);
+    let seconds = at.elapsed().as_secs_f32();
+    Some((seconds, (seconds * bpm / 60.0).fract()))
+}
+
 /// The emote playing (actions such as opening a chest are not emotes).
 pub fn playing() -> Option<&'static str> {
     playing_since().map(|(id, _)| id)
@@ -1142,6 +1161,7 @@ mod tests {
             looping: false,
             tracks: HashMap::new(),
             loop_from: Some(1.0),
+            bpm: None,
         };
         assert_eq!(clip.at(3.0), 3.0);
         assert!((clip.at(4.5) - 1.5).abs() < 1e-4);

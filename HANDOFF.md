@@ -6569,3 +6569,18 @@ a kill would be a win"). Checked in third-person captures at three moments.
 - Victory Cam (World, on). Freelook ends if it was on.
 - Captures: BOB_SMOKE_VICTORY=SECONDS starts it that far in.
 - Client tests: 378 pass.
+
+## 207 — Emote Stage
+
+Base e831b005dd (206). From the owner's green-lit list (items 8 and 5). Checked in a third-person
+capture of a dance.
+
+- Emote Stage (World, on): while you dance, a floor of glowing tiles spreads out under your feet
+  over two seconds (to about three blocks), every tile flashing on the music's beat and fading
+  through it, with a ring of light running outward each beat. Cobalt, violet, teal and gold in a
+  fixed pattern. Tracked dances pulse at their own tempo (clips now carry ); others at 120.
+  Drawn in the depth-tested line pass, just over the ground. Only you see it for now; showing it
+  to other Bob players comes with Crowd Sync.
+- Key poses: every beat's key gets a performer's accent (a 6-degree head nod and a 3-degree chest
+  drop), for dances rebuilt from now on (tools/emotes/keypose.py).
+- Client tests: 379 pass.

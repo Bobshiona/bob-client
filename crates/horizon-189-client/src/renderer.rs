@@ -54,6 +54,9 @@ pub struct Renderer {
     pub hitboxes: bool,
     /// Chunk Borders (F3+G).
     pub chunk_borders: bool,
+    /// Emote Stage under the local player: seconds danced, beat phase and
+    /// the player's feet.
+    pub stage: Option<(f32, f32, [f64; 3])>,
     /// Waypoints and markers to draw this frame.
     pub beacons: Vec<crate::waypoints::Beacon>,
     /// Levelhead, Tier Tagger and Team View lines, and the Nametags look.
@@ -243,6 +246,7 @@ impl Renderer {
             entities_drawn: 0,
             hitboxes: false,
             chunk_borders: false,
+            stage: None,
             beacons: Vec::new(),
             tags: crate::models::Tags::default(),
             screenshot: false,
@@ -958,6 +962,9 @@ impl Renderer {
         }
         if self.chunk_borders {
             crate::outline::chunk_borders(&mut tested, self.pose.position, origin, eye, pixel);
+        }
+        if let Some((seconds, phase, feet)) = self.stage {
+            crate::outline::stage(&mut tested, local(feet), seconds, phase);
         }
         if let Some((min, max, style)) = outline {
             crate::outline::outline(&mut tested, local(min), local(max), eye, pixel, style);

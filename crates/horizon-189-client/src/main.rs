@@ -3605,6 +3605,13 @@ impl ApplicationHandler for App {
                         renderer.tags.look = m.get(mods::Mod::NametagLook);
                         renderer.chunk_borders =
                             self.view.chunk_borders && m.on(mods::Mod::ChunkBorders);
+                        renderer.stage = cosmetics::stage_timing()
+                            .filter(|_| m.on(mods::Mod::EmoteStage))
+                            .map(|(seconds, phase)| {
+                                let mut feet = pose.position;
+                                feet[1] -= f64::from(EYE_HEIGHT);
+                                (seconds, phase, feet)
+                            });
                         renderer.motion_blur_level = m.get(mods::Mod::MotionBlur);
                         models::set_world_mods(models::WorldMods {
                             shiny_pots: m.on(mods::Mod::ShinyPots),

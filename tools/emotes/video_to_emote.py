@@ -635,7 +635,7 @@ def main():
     clip = bake(frames[i:j + 1], fps, spec)
     if exact and not args.raw:
         # Key poses on the half-beat, pushed and eased (see keypose.py).
-        clip = keypose(clip, exact, count * KEYS_PER_BEAT)
+        clip = keypose(clip, exact, count * KEYS_PER_BEAT, accent_every=KEYS_PER_BEAT)
     clip = flow(clip, 'tracked')
     if exact:
         clip = retime(clip, exact)

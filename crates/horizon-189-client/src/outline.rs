@@ -160,6 +160,59 @@ pub fn hitbox(
 /// Chunk Borders: the chunk around the player in yellow, with lines every
 /// two blocks on its walls, and the eight neighbours' corners in red, from
 /// bedrock to the build limit.
+/// Emote Stage: a dance floor of glowing tiles under the dancer's feet
+/// (`feet`, mesh-origin coordinates). It spreads out over the first two
+/// seconds, every tile flashes on the beat (`phase` 0) and fades through it,
+/// and a ring of light runs outward with each beat. Colours walk cobalt,
+/// violet, teal and gold in a fixed pattern.
+pub fn stage(out: &mut Vec<Vertex>, feet: Vec3, seconds: f32, phase: f32) {
+    const PALETTE: [[f32; 3]; 4] = [
+        [0.27, 0.55, 1.0],
+        [0.66, 0.36, 1.0],
+        [0.2, 0.85, 0.8],
+        [1.0, 0.78, 0.3],
+    ];
+    let reach = (0.6 + seconds * 1.3).min(3.2);
+    let beat = (-phase * 5.0).exp();
+    let ring = phase * 3.6;
+    let y = feet.y + 0.015;
+    let (cx, cz) = (feet.x.floor(), feet.z.floor());
+    for i in -4..=4 {
+        for j in -4..=4 {
+            let (x0, z0) = (cx + i as f32, cz + j as f32);
+            let centre = Vec3::new(x0 + 0.5, y, z0 + 0.5);
+            let d = ((centre.x - feet.x).powi(2) + (centre.z - feet.z).powi(2)).sqrt();
+            if d > reach {
+                continue;
+            }
+            let edge = ((reach - d) / 0.6).clamp(0.0, 1.0);
+            let hash = (i * 7_i32 + j * 13).rem_euclid(4) as usize;
+            let colour = PALETTE[hash];
+            let wave = (-((d - ring).abs() * 3.0).powi(2)).exp();
+            let alpha = (0.1 + 0.32 * beat + 0.3 * wave) * edge;
+            let lift = 0.65 + 0.35 * beat;
+            let c = colour.map(|v| (v * lift).min(1.0));
+            let inset = 0.06;
+            let quad = [
+                Vec3::new(x0 + inset, y, z0 + inset),
+                Vec3::new(x0 + 1.0 - inset, y, z0 + inset),
+                Vec3::new(x0 + 1.0 - inset, y, z0 + 1.0 - inset),
+                Vec3::new(x0 + inset, y, z0 + 1.0 - inset),
+            ];
+            // Both windings, so the floor shows from any side.
+            for index in [0, 1, 2, 0, 2, 3, 0, 2, 1, 0, 3, 2] {
+                out.push(Vertex {
+                    position: quad[index].to_array(),
+                    uv: [0.0; 2],
+                    layer: u32::MAX,
+                    color: c,
+                    hurt: alpha,
+                });
+            }
+        }
+    }
+}
+
 pub fn chunk_borders(
     out: &mut Vec<Vertex>,
     feet: [f64; 3],
@@ -257,6 +310,27 @@ pub fn chunk_borders(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn the_emote_stage_spreads_out_and_flashes_on_the_beat() {
+        let feet = Vec3::new(0.5, 64.0, 0.5);
+        let mut first = Vec::new();
+        stage(&mut first, feet, 0.0, 0.5);
+        let mut later = Vec::new();
+        stage(&mut later, feet, 3.0, 0.5);
+        assert!(!first.is_empty() && later.len() > first.len() * 4);
+        let brightest = |v: &[Vertex]| v.iter().map(|x| x.hurt).fold(0.0_f32, f32::max);
+        let (mut on, mut off) = (Vec::new(), Vec::new());
+        stage(&mut on, feet, 3.0, 0.0);
+        stage(&mut off, feet, 3.0, 0.7);
+        assert!(brightest(&on) > brightest(&off));
+        // Just over the ground, never under it.
+        assert!(
+            later
+                .iter()
+                .all(|v| v.position[1] > 64.0 && v.position[1] < 64.05)
+        );
+    }
 
     #[test]
     fn edges_hug_the_grown_box_at_a_constant_screen_width() {
