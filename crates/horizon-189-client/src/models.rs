@@ -2751,6 +2751,21 @@ pub fn glint() -> u32 {
     GLINT.load(std::sync::atomic::Ordering::Relaxed)
 }
 
+/// Inspect Story Mode: how far an enchanted item's glint is lit up while
+/// it is inspected (0 none, 1 brightest), as f32 bits.
+static GLINT_BOOST: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(0);
+
+pub fn set_glint_boost(boost: f32) {
+    GLINT_BOOST.store(
+        boost.clamp(0.0, 1.0).to_bits(),
+        std::sync::atomic::Ordering::Relaxed,
+    );
+}
+
+fn glint_boost() -> f32 {
+    f32::from_bits(GLINT_BOOST.load(std::sync::atomic::Ordering::Relaxed))
+}
+
 /// The glint colour as 0..1 channels.
 fn glint_rgb() -> [f32; 3] {
     channels(glint())
@@ -2779,10 +2794,11 @@ pub fn item_glint(out: &mut Vec<Vertex>, item: &[Vertex], layer: u32, millis: u6
             ];
             let [u, v] = [pixel[0] / 1024.0, pixel[1] / 512.0];
             let rotated = [u * cos - v * sin + scroll, u * sin + v * cos];
+            let lit = 1.0 + glint_boost() * 1.8;
             out.push(Vertex {
                 uv: rotated.map(|c| c * 8.0),
                 layer,
-                color: glint_rgb(),
+                color: glint_rgb().map(|c| (c * lit).min(1.0)),
                 hurt: GLINT_SPAN,
                 ..*vertex
             });

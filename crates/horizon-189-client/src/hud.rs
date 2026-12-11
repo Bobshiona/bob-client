@@ -29,6 +29,9 @@ pub struct Target {
 
 /// What the overlay shows this frame.
 pub struct Frame<'a> {
+    /// Inspect Story Mode: a named item's name and how far into its inspect
+    /// (0..1), shown on a ribbon that unfurls under the crosshair.
+    pub ribbon: Option<(String, f32)>,
     /// Target HUD, when it is on and you hit a player lately.
     pub target: Option<&'a Target>,
     /// Active Mods' list, when it is on.
@@ -160,6 +163,51 @@ impl Hud {
         let x = cx / big - (canvas.res.width(text) / 2) as f32;
         canvas.text(text, x, y / big, 0x00FF_FFFF | alpha << 24, true);
         canvas.scale = 1.0;
+    }
+
+    /// Inspect Story Mode's ribbon: a slim dark band with gold edges that
+    /// unfurls from the middle, the name written across it letter by
+    /// letter, then fading at the end of the inspect.
+    fn draw_ribbon(canvas: &mut Canvas<'_>, name: &str, t: f32) {
+        let open = ((t - 0.05) / 0.2).clamp(0.0, 1.0);
+        let open = 1.0 - (1.0 - open).powi(3);
+        let fade = ((1.0 - t) / 0.15).clamp(0.0, 1.0);
+        if open <= 0.0 || fade <= 0.0 {
+            return;
+        }
+        let alpha = |a: f32| ((a * fade * 255.0) as u32) << 24;
+        let full = canvas.res.width(name) as f32 + 28.0;
+        let w = (full * open).max(2.0);
+        let cx = (canvas.layout.width / 2.0).floor();
+        let y = (canvas.layout.height * 0.6).floor();
+        canvas.rect(
+            cx - w / 2.0,
+            y,
+            cx + w / 2.0,
+            y + 14.0,
+            0x0010_0C18 | alpha(0.78),
+        );
+        canvas.rect(
+            cx - w / 2.0,
+            y,
+            cx + w / 2.0,
+            y + 1.0,
+            0x00E8_B84A | alpha(0.9),
+        );
+        canvas.rect(
+            cx - w / 2.0,
+            y + 13.0,
+            cx + w / 2.0,
+            y + 14.0,
+            0x00E8_B84A | alpha(0.9),
+        );
+        let letters = name.chars().count();
+        let shown = ((t - 0.15) / 0.3 * letters as f32).clamp(0.0, letters as f32) as usize;
+        if shown > 0 {
+            let text: String = name.chars().take(shown).collect();
+            let x = cx - (canvas.res.width(name) as f32) / 2.0;
+            canvas.text(&text, x, y + 3.0, 0x00FF_E7A0 | alpha(1.0), true);
+        }
     }
 
     /// Target HUD: face, name and held item beside the crosshair; fades
@@ -466,6 +514,9 @@ impl Hud {
         self.draw_streak(canvas, frame.tick);
         if let Some(names) = frame.active_mods {
             Self::draw_active_mods(canvas, names);
+        }
+        if let Some((name, t)) = &frame.ribbon {
+            Self::draw_ribbon(canvas, name, *t);
         }
         if let Some(target) = frame.target
             && frame.game_mode != 3

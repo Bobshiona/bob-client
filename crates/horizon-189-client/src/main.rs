@@ -3955,6 +3955,25 @@ impl ApplicationHandler for App {
                             let quickplay = self.quickplay_wheel;
                             let wheel_page = self.wheel_page;
                             let boss = boss_status(&entities, snapshot.current);
+                            // Inspect Story Mode: enchanted items light up,
+                            // named ones show their name on a ribbon.
+                            let story = self.inspect.and_then(|(_, at)| {
+                                let item = snapshot.hand.item.as_ref()?;
+                                let length =
+                                    hand_anim::inspect_length(hand_anim::inspect_kind(item));
+                                Some((
+                                    item,
+                                    (at.elapsed().as_secs_f32() / length.max(0.1)).min(1.0),
+                                ))
+                            });
+                            models::set_glint_boost(
+                                story
+                                    .filter(|(i, _)| models::has_glint(i))
+                                    .map_or(0.0, |(_, t)| (t * std::f32::consts::PI).sin().powi(2)),
+                            );
+                            let ribbon = story.and_then(|(item, t)| {
+                                Some((crate::tooltip::custom_name(item)?.to_owned(), t))
+                            });
                             let target = self
                                 .settings
                                 .mods
@@ -4012,6 +4031,7 @@ impl ApplicationHandler for App {
                                 .map(|(request, at)| (request.clone(), at.elapsed()));
                             let result = renderer.draw_ui(tick, |canvas, registry, skin| {
                                 let frame = hud::Frame {
+                                    ribbon: ribbon.clone(),
                                     target: target.as_ref(),
                                     active_mods: (!self.active_mods.is_empty())
                                         .then_some(&self.active_mods[..]),

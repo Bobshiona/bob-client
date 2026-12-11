@@ -6597,3 +6597,15 @@ violet and an orange cover colour against none.
 - HANDOFF 207's line on clip tempos lost a word to the shell; restored.
 - Captures: BOB_SMOKE_MOOD=RRGGBB stands in for a cover colour.
 - Client tests: 379 pass.
+
+## 209 — Inspect Story Mode
+
+Base d94f9f31c7 (208). From the owner's green-lit list (item 12). Checked with a named,
+enchanted diamond sword at three moments of its inspect.
+
+- Enchanted items light up while inspected: the glint brightens up to 2.8 times, swelling and
+  settling with the inspect (sine squared), then back to normal.
+- Named items (a custom name) show it on a ribbon under the crosshair: a slim dark band with
+  gold edges unfurls from the middle, the name is written across it letter by letter in gold,
+  and it fades with the end of the inspect. Formatting codes in the name are kept.
+- Client tests: 379 pass.
