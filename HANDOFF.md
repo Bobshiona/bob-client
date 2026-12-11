@@ -6442,3 +6442,15 @@ their creative, fair features. Checked in game.
   and fades, with a rising chime; kills in a row within a minute, reset on death.
 - Validation: BOB_SMOKE_MODS=id=value,... turns mods on in --smoke runs (they ignore settings.json).
 - Client tests: 376 pass.
+
+## 200 — Target HUD
+
+Base 9d50d31437 (199). Part of the hacked-client visuals pass; visual only, nothing a server cannot
+already see. Checked in game.
+
+- Target HUD (Interface, on): after you hit a player, a small panel beside the crosshair shows
+  their face, name (tab-list display name when set) and held item for 3 seconds, then fades over
+  the last half second. No health, distance or hidden information.
+- The Kill Effects comment that the Hit Effect block had split is whole again.
+- Validation: BOB_SMOKE_TARGET in --smoke runs shows the panel with yourself as the target.
+- Client tests: 376 pass.

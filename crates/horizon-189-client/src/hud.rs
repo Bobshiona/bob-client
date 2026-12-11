@@ -15,8 +15,22 @@ pub const HUNGER: u32 = 1 << 17;
 pub const POISON: u32 = 1 << 19;
 pub const WITHER: u32 = 1 << 20;
 
+/// How long the Target HUD stays up after a hit.
+pub const TARGET_SECONDS: f32 = 3.0;
+
+/// Target HUD: the player you last hit.
+pub struct Target {
+    pub uuid: u128,
+    pub name: String,
+    pub held: Option<horizon_protocol_47::nbt::Item>,
+    /// Seconds since the hit.
+    pub age: f32,
+}
+
 /// What the overlay shows this frame.
 pub struct Frame<'a> {
+    /// Target HUD, when it is on and you hit a player lately.
+    pub target: Option<&'a Target>,
     /// Active Mods' list, when it is on.
     pub active_mods: Option<&'a [String]>,
     pub view: &'a View,
@@ -146,6 +160,50 @@ impl Hud {
         let x = cx / big - (canvas.res.width(text) / 2) as f32;
         canvas.text(text, x, y / big, 0x00FF_FFFF | alpha << 24, true);
         canvas.scale = 1.0;
+    }
+
+    /// Target HUD: face, name and held item beside the crosshair; fades
+    /// out over its last half second.
+    fn draw_target(
+        canvas: &mut Canvas<'_>,
+        registry: &Registry,
+        frame: &Frame<'_>,
+        target: &Target,
+    ) {
+        let fade = ((TARGET_SECONDS - target.age) / 0.5).clamp(0.0, 1.0);
+        if fade <= 0.0 {
+            return;
+        }
+        let alpha = |a: f32| ((a * fade * 255.0) as u32) << 24;
+        let name_w = canvas.res.width(&target.name) as f32;
+        let item_w = if target.held.is_some() { 20.0 } else { 0.0 };
+        let x0 = (canvas.layout.width / 2.0).floor() + 14.0;
+        let y0 = (canvas.layout.height / 2.0).floor() + 10.0;
+        let (x1, y1) = (x0 + 24.0 + name_w + item_w + 4.0, y0 + 24.0);
+        canvas.rect(x0, y0, x1, y1, alpha(0.55));
+        canvas.rect(x0, y0, x0 + 1.0, y1, 0x0046_96FF | alpha(1.0));
+        let layer = (frame.skin)(target.uuid).unwrap_or_else(|| {
+            if horizon_world_189::entities::slim_skin(target.uuid) {
+                crate::models::Texture::Alex.into()
+            } else {
+                crate::models::Texture::Steve.into()
+            }
+        });
+        canvas.scale = 2.0;
+        canvas.skin_face(layer, (x0 + 4.0) / 2.0, (y0 + 4.0) / 2.0);
+        canvas.scale = 1.0;
+        canvas.text(
+            &target.name,
+            x0 + 24.0,
+            y0 + 8.0,
+            0x00FF_FFFF | alpha(1.0),
+            true,
+        );
+        if fade >= 1.0
+            && let Some(item) = &target.held
+        {
+            item_slot(canvas, registry, item, x0 + 24.0 + name_w + 4.0, y0 + 4.0);
+        }
     }
 
     /// Active Mods: the mods that are on, longest first, down the right edge.
@@ -408,6 +466,11 @@ impl Hud {
         self.draw_streak(canvas, frame.tick);
         if let Some(names) = frame.active_mods {
             Self::draw_active_mods(canvas, names);
+        }
+        if let Some(target) = frame.target
+            && frame.game_mode != 3
+        {
+            Self::draw_target(canvas, registry, frame, target);
         }
         if frame.scoreboard_look != 2 {
             Self::draw_sidebar(canvas, frame);

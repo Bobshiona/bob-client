@@ -370,6 +370,8 @@ struct App {
     pending_streak: Option<u32>,
     /// Active Mods' names this frame.
     active_mods: Vec<String>,
+    /// Target HUD: the player last hit, and when.
+    last_hit: Option<(i32, Instant)>,
     /// The fullbright state the terrain was last meshed with.
     fullbright: bool,
     /// The Clear Glass mode the resources were last loaded with.
@@ -2780,7 +2782,6 @@ impl ApplicationHandler for App {
                     }
                 }
                 if let Some((pose, _, entities)) = &pose {
-                    // Kill Effects: remember the player nearest the
                     // Hit Effect: where your hits land.
                     let hit_kind = self.settings.mods.get(mods::Mod::HitEffect);
                     let hits = crate::particles::HITS
@@ -2789,12 +2790,16 @@ impl ApplicationHandler for App {
                         .unwrap_or_default();
                     for id in hits {
                         if let Some((_, e)) = entities.iter().find(|(eid, _)| *eid == id) {
+                            if matches!(e.kind, horizon_world_189::entities::Kind::Player { .. }) {
+                                self.last_hit = Some((id, Instant::now()));
+                            }
                             self.particles.hit_effect(
                                 hit_kind,
                                 [e.position[0], e.position[1] + 1.1, e.position[2]],
                             );
                         }
                     }
+                    // Kill Effects: remember the player nearest the
                     // crosshair; a kill line places its effect there.
                     if let Some(at) = kill_target(pose.position, pose.yaw, pose.pitch, entities) {
                         self.kill_target = Some((at, Instant::now()));
@@ -3717,6 +3722,48 @@ impl ApplicationHandler for App {
                             let quickplay = self.quickplay_wheel;
                             let wheel_page = self.wheel_page;
                             let boss = boss_status(&entities, snapshot.current);
+                            let target = self
+                                .settings
+                                .mods
+                                .on(mods::Mod::TargetHud)
+                                .then_some(self.last_hit)
+                                .flatten()
+                                .and_then(|(id, at)| {
+                                    let age = at.elapsed().as_secs_f32();
+                                    let (_, e) = entities.iter().find(|(eid, _)| *eid == id)?;
+                                    let entry = snapshot.tab.entries.get(&e.uuid)?;
+                                    (age < hud::TARGET_SECONDS && e.health > 0.0).then(|| {
+                                        hud::Target {
+                                            uuid: e.uuid,
+                                            name: entry
+                                                .display
+                                                .clone()
+                                                .unwrap_or_else(|| entry.name.clone()),
+                                            held: e.equipment[0].clone(),
+                                            age,
+                                        }
+                                    })
+                                })
+                                // Smoke captures have nobody to hit: stand
+                                // in with yourself.
+                                .or_else(|| {
+                                    (self.smoke_frames.is_some()
+                                        && std::env::var_os("BOB_SMOKE_TARGET").is_some())
+                                    .then(|| hud::Target {
+                                        uuid: snapshot.own.as_ref().map_or(0, |(uuid, _)| *uuid),
+                                        name: snapshot.username.clone(),
+                                        held: snapshot
+                                            .view
+                                            .slots
+                                            .get(
+                                                snapshot.view.slots.len().saturating_sub(9)
+                                                    + usize::from(snapshot.view.selected.min(8)),
+                                            )
+                                            .cloned()
+                                            .flatten(),
+                                        age: 1.0,
+                                    })
+                                });
                             let now = Instant::now();
                             let cooldowns = self.cooldowns.lines(now);
                             let stopwatch = self.stopwatch.read(now);
@@ -3732,6 +3779,7 @@ impl ApplicationHandler for App {
                                 .map(|(request, at)| (request.clone(), at.elapsed()));
                             let result = renderer.draw_ui(tick, |canvas, registry, skin| {
                                 let frame = hud::Frame {
+                                    target: target.as_ref(),
                                     active_mods: (!self.active_mods.is_empty())
                                         .then_some(&self.active_mods[..]),
                                     view: &snapshot.view,
@@ -4878,6 +4926,7 @@ fn main() -> Result<(), Box<dyn Error>> {
         kill_streak: (0, None),
         pending_streak: None,
         active_mods: Vec::new(),
+        last_hit: None,
         fullbright: false,
         // Synced on the first frame.
         clear_glass: u8::MAX,

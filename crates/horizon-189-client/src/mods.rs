@@ -46,6 +46,7 @@ pub enum Mod {
     LootBeams,
     KillStreaks,
     ActiveMods,
+    TargetHud,
 }
 
 /// Where a mod's row lives.
@@ -87,7 +88,7 @@ pub const HYPIXEL: u8 = 0;
 pub const INTERFACE: u8 = 1;
 pub const WORLD: u8 = 2;
 
-pub const OPTIONS: [Spec; 38] = [
+pub const OPTIONS: [Spec; 39] = [
     Spec {
         id: "toggle_sneak",
         title: "Toggle Sneak",
@@ -398,6 +399,14 @@ pub const OPTIONS: [Spec; 38] = [
         note: "The mods you have on, listed in the top right",
         choices: SWITCH,
         default: 0,
+        home: Home::Group(INTERFACE),
+    },
+    Spec {
+        id: "target_hud",
+        title: "Target HUD",
+        note: "The player you last hit: their face, name and held item",
+        choices: SWITCH,
+        default: 1,
         home: Home::Group(INTERFACE),
     },
 ];
