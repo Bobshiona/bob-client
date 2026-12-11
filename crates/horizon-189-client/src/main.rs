@@ -158,6 +158,28 @@ fn address_of(server: Option<&network::Config>) -> String {
 }
 
 /// Victory Cam's pose and length.
+/// Weather Mood's strongest pull of the sky toward the song's colour.
+const MOOD_STRENGTH: f32 = 0.22;
+
+/// A cover's accent (0xRRGGBB) as a sky colour: kept bright and not too
+/// saturated, so the world still reads.
+fn sky_mood(accent: u32) -> [f32; 3] {
+    let c = [(accent >> 16) & 255, (accent >> 8) & 255, accent & 255].map(|v| v as f32 / 255.0);
+    let luma = c[0] * 0.3 + c[1] * 0.59 + c[2] * 0.11;
+    c.map(|v| (luma + (v - luma) * 0.8 + 0.15).clamp(0.0, 1.0))
+}
+
+/// Weather Mood: the sky and fog pulled `amount` of the way toward `colour`,
+/// at the sky's own brightness so night stays night.
+fn tint_sky(state: &mut sky::State, colour: [f32; 3], amount: f32) {
+    for c in [&mut state.sky, &mut state.fog] {
+        let luma = c[0] * 0.3 + c[1] * 0.59 + c[2] * 0.11;
+        let shade = colour[0] * 0.3 + colour[1] * 0.59 + colour[2] * 0.11;
+        let scaled = colour.map(|v| v * luma / shade.max(0.05));
+        *c = std::array::from_fn(|i| (c[i] + (scaled[i] - c[i]) * amount).clamp(0.0, 1.0));
+    }
+}
+
 /// Victory Cam's poses, one per win in turn.
 const VICTORY_POSES: [&str; 4] = [
     "emote_sky_point",
@@ -261,6 +283,10 @@ struct App {
     /// Lyrics: the Mac's Now Playing reader (while a style is on), what
     /// changed when, this frame's line, and when you last fought.
     music: Option<now_playing::Player>,
+    /// Weather Mood: the playing song's cover colour, and the tint eased
+    /// toward it (colour and strength).
+    mood_target: Option<[f32; 3]>,
+    mood: ([f32; 3], f32, Option<Instant>),
     lyric_display: lyrics::Display,
     lyric_view: Option<lyrics::View>,
     /// The Hide Lyrics key's toggle.
@@ -2800,6 +2826,11 @@ impl ApplicationHandler for App {
                                 .and_then(now_playing::Player::now)
                                 .or_else(|| Some(lyrics::idle())),
                         };
+                        self.mood_target = song
+                            .as_ref()
+                            .filter(|s| s.playing && s.track.app != "Idle")
+                            .and_then(|s| s.art.as_ref())
+                            .map(|art| sky_mood(art.accent));
                         let yaw = pose.as_ref().map_or(0.0, |(look, ..)| look.yaw);
                         // Hypixel's lobbies run in Adventure mode; games don't.
                         let in_game = options.lobbies_only && snapshot.game_mode != 2;
@@ -3155,7 +3186,7 @@ impl ApplicationHandler for App {
                                 -pitch.sin(),
                                 yaw.cos() * pitch.cos(),
                             );
-                            renderer.set_sky(sky::state(
+                            let mut sky_state = sky::state(
                                 time_of_day,
                                 partial,
                                 temperature,
@@ -3164,7 +3195,37 @@ impl ApplicationHandler for App {
                                 camera.position[1],
                                 snapshot.flat,
                                 weather,
-                            ));
+                            );
+                            // Weather Mood: eased toward the song's colour
+                            // over a couple of seconds, and back out.
+                            let target = self
+                                .mood_target
+                                .or_else(|| {
+                                    std::env::var("BOB_SMOKE_MOOD")
+                                        .ok()
+                                        .filter(|_| self.smoke_frames.is_some())
+                                        .and_then(|v| u32::from_str_radix(&v, 16).ok())
+                                        .map(sky_mood)
+                                })
+                                .filter(|_| self.settings.mods.on(mods::Mod::WeatherMood));
+                            let now = Instant::now();
+                            let dt = self
+                                .mood
+                                .2
+                                .map_or(0.0, |at| now.duration_since(at).as_secs_f32().min(0.1));
+                            self.mood.2 = Some(now);
+                            let k = 1.0 - (-dt * 1.5).exp();
+                            if let Some(colour) = target {
+                                self.mood.0 = std::array::from_fn(|i| {
+                                    self.mood.0[i] + (colour[i] - self.mood.0[i]) * k
+                                });
+                            }
+                            let goal = if target.is_some() { MOOD_STRENGTH } else { 0.0 };
+                            self.mood.1 += (goal - self.mood.1) * k;
+                            if self.mood.1 > 0.002 {
+                                tint_sky(&mut sky_state, self.mood.0, self.mood.1);
+                            }
+                            renderer.set_sky(sky_state);
                             let rain = self
                                 .network
                                 .as_ref()
@@ -4807,6 +4868,8 @@ fn main() -> Result<(), Box<dyn Error>> {
             .unwrap_or(0),
         emote_camera: None,
         victory: None,
+        mood_target: None,
+        mood: ([0.0; 3], 0.0, None),
         wins: 0,
         victory_now: None,
         emote_music: None,

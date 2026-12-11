@@ -52,6 +52,7 @@ pub enum Mod {
     ComboInk,
     VictoryCam,
     EmoteStage,
+    WeatherMood,
 }
 
 /// Where a mod's row lives.
@@ -93,7 +94,7 @@ pub const HYPIXEL: u8 = 0;
 pub const INTERFACE: u8 = 1;
 pub const WORLD: u8 = 2;
 
-pub const OPTIONS: [Spec; 44] = [
+pub const OPTIONS: [Spec; 45] = [
     Spec {
         id: "toggle_sneak",
         title: "Toggle Sneak",
@@ -452,6 +453,14 @@ pub const OPTIONS: [Spec; 44] = [
         note: "A dance floor lights up under you while you dance, flashing on the beat",
         choices: SWITCH,
         default: 1,
+        home: Home::Group(WORLD),
+    },
+    Spec {
+        id: "weather_mood",
+        title: "Weather Mood",
+        note: "The sky and fog take on the colour of the song you're playing",
+        choices: SWITCH,
+        default: 0,
         home: Home::Group(WORLD),
     },
 ];

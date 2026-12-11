@@ -6578,9 +6578,22 @@ capture of a dance.
 - Emote Stage (World, on): while you dance, a floor of glowing tiles spreads out under your feet
   over two seconds (to about three blocks), every tile flashing on the music's beat and fading
   through it, with a ring of light running outward each beat. Cobalt, violet, teal and gold in a
-  fixed pattern. Tracked dances pulse at their own tempo (clips now carry ); others at 120.
+  fixed pattern. Tracked dances pulse at their own tempo (clips now carry their bpm); others at 120.
   Drawn in the depth-tested line pass, just over the ground. Only you see it for now; showing it
   to other Bob players comes with Crowd Sync.
 - Key poses: every beat's key gets a performer's accent (a 6-degree head nod and a 3-degree chest
   drop), for dances rebuilt from now on (tools/emotes/keypose.py).
+- Client tests: 379 pass.
+
+## 208 — Weather Mood
+
+Base d4dbaa08c0 (207). From the owner's green-lit list (item 14). Checked in captures with a
+violet and an orange cover colour against none.
+
+- Weather Mood (World, off by default): while a song plays (Now Playing), the sky and fog are
+  pulled up to 22 percent toward the cover's accent colour, kept bright and a little desaturated
+  and scaled to the sky's own brightness so night stays night. Eased in and out over a couple of
+  seconds as songs start and stop.
+- HANDOFF 207's line on clip tempos lost a word to the shell; restored.
+- Captures: BOB_SMOKE_MOOD=RRGGBB stands in for a cover colour.
 - Client tests: 379 pass.
