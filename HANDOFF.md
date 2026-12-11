@@ -6488,3 +6488,23 @@ License, commercial use allowed; MHR rig Apache 2.0), run locally on the Mac's G
   the emote music stays on the beat. Gnarly keeps its MediaPipe version (no clean window).
 - Checked in game (front captures of 4 dances, two moments each): no crossed or clipped limbs.
 - Client tests: 376 pass.
+
+## 203 — Item Inspect keyed in Blender
+
+Base 7079f16bf9 (202). Every Item Inspect is now keyed in Blender with its own easing per move
+and baked at 30 samples a second (tools/inspect/inspect_blender.py writes src/hand_anim_keys.rs;
+run it with Blender in the background). BACK easing lands moves a touch past and settles,
+ELASTIC rings out catches, QUAD puts gravity on throws, EXPO snaps casts and bites.
+
+- Sword: flipped up one and a half turns, caught with a ringing dip, tipped edge-on.
+- Bow: drawn back with a tremble, loosed in a snap, rolled over.
+- Stick: a baton twirl that speeds up, tossed in a spin, caught.
+- Rod: brought across, wound back, cast with the tip ringing, reeled in.
+- Pearl: close up and turned, flicked high in two flips, caught, spun on the spot.
+- Food: two quick nibbles, turned over to show the bite.
+- Potion: shaken hard with the shakes dying away, held up to the light and swirled.
+- Blocks: tossed up turning twice, a heavy catch. Kept in frame (checked: earlier takes left the
+  screen on the pearl roll and the block toss; both fixed).
+- BOB_SMOKE_SEQ=COUNT:FPS with --capture and --smoke-emote or --smoke-inspect: one launch writes
+  the whole animation as NAME-000.png..., for previews (a dance in about 10 s).
+- Client tests: 376 pass.

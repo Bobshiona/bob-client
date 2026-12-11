@@ -12,24 +12,23 @@ const HAND: Vec3 = Vec3::new(0.56, -0.52, -0.72);
 /// Which inspect animation an item gets.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum InspectKind {
-    /// Swords and axes: lifted, rolled to show both faces, tipped toward
-    /// the camera, twirled and caught.
+    /// Swords and axes: up to the centre, flipped up spinning one and a
+    /// half turns, caught with a ringing dip, tipped edge-on to the camera.
     Blade,
-    /// Bows: turned side-on, rolled over, settled.
+    /// Bows: turned side-on, drawn back, loosed in a snap, rolled over.
     Bow,
-    /// Sticks, blaze rods and bones: twirled like a baton.
+    /// Sticks, blaze rods and bones: a speeding baton twirl, tossed, caught.
     Stick,
-    /// Fishing rods and carrots on sticks: wound back and flicked.
+    /// Fishing rods and carrots on sticks: wound back, cast, the tip ringing.
     Rod,
     /// Ender pearls, eyes of ender, snowballs and eggs: brought up close,
-    /// turned to look at, flicked up in a flip and caught.
+    /// turned, flicked high in two flips, caught, rolled across the hand.
     Orb,
-    /// Food: brought down to the mouth, a lean in as if for a bite, turned
-    /// to show the other side.
+    /// Food: to the mouth, two quick nibbles, turned over to show the bite.
     Snack,
-    /// Potions: lifted and swirled.
+    /// Potions: shaken hard, then held up to the light and swirled.
     Potion,
-    /// Blocks and everything else: tossed up spinning and caught.
+    /// Blocks and everything else: tossed up turning twice, a heavy catch.
     Toss,
 }
 
@@ -52,111 +51,9 @@ pub fn inspect_kind(item: &Item) -> InspectKind {
 /// axis (degrees). Every track starts and ends at rest.
 type Key = (f32, [f32; 7]);
 
-/// Raise towards the centre (held back so it stays in frame), overshoot and
-/// settle, admire, flip to the other face, tip towards the camera, return
-/// with a small overshoot. Weighted like a CS inspect: every move eases out
-/// and lands a touch past before settling.
-const BLADE: &[Key] = &[
-    (0.0, [0.0; 7]),
-    (0.30, [-0.22, 0.10, -0.10, 14.0, 38.0, 22.0, 0.0]),
-    (0.42, [-0.24, 0.12, -0.11, 16.0, 44.0, 26.0, 0.0]),
-    (0.60, [-0.23, 0.11, -0.10, 15.0, 41.0, 24.0, 0.0]),
-    (1.10, [-0.22, 0.12, -0.10, 12.0, 52.0, 20.0, 0.0]),
-    (1.35, [-0.22, 0.13, -0.10, 12.0, 52.0, 20.0, 120.0]),
-    (1.55, [-0.22, 0.13, -0.10, 12.0, 50.0, 20.0, 180.0]),
-    (1.75, [-0.18, 0.08, -0.06, -22.0, 30.0, 8.0, 180.0]),
-    (2.05, [-0.17, 0.07, -0.05, -26.0, 28.0, 6.0, 200.0]),
-    (2.35, [-0.04, 0.02, 0.0, 4.0, 6.0, 2.0, 340.0]),
-    (2.50, [0.01, -0.01, 0.0, -2.0, -1.0, 0.0, 362.0]),
-    (2.65, [0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 360.0]),
-];
-
-const BOW: &[Key] = &[
-    (0.0, [0.0; 7]),
-    (0.30, [-0.20, 0.08, -0.10, 5.0, -50.0, 10.0, 0.0]),
-    (0.42, [-0.21, 0.09, -0.11, 6.0, -54.0, 11.0, 0.0]),
-    (0.90, [-0.20, 0.10, -0.12, 5.0, -55.0, 12.0, 180.0]),
-    (1.50, [-0.19, 0.10, -0.10, -15.0, -40.0, 5.0, 360.0]),
-    (1.90, [-0.05, 0.03, 0.0, 0.0, -8.0, 0.0, 360.0]),
-    (2.05, [0.01, -0.01, 0.0, 1.0, 1.0, 0.0, 360.0]),
-    (2.20, [0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 360.0]),
-];
-
-/// A baton twirl in the middle of the view: up, two quick turns, a catch.
-const STICK: &[Key] = &[
-    (0.0, [0.0; 7]),
-    (0.25, [-0.24, 0.16, -0.06, 0.0, 10.0, 60.0, 0.0]),
-    (0.55, [-0.26, 0.19, -0.07, 0.0, 10.0, 300.0, 0.0]),
-    (0.85, [-0.26, 0.19, -0.07, 0.0, 10.0, 560.0, 0.0]),
-    (1.10, [-0.25, 0.17, -0.06, 0.0, 10.0, 700.0, 0.0]),
-    (1.25, [-0.24, 0.16, -0.06, 0.0, 10.0, 725.0, 0.0]),
-    (1.55, [-0.04, 0.03, 0.0, 0.0, 2.0, 721.0, 0.0]),
-    (1.80, [0.0, 0.0, 0.0, 0.0, 0.0, 720.0, 0.0]),
-];
-
-const ROD: &[Key] = &[
-    (0.0, [0.0; 7]),
-    (0.18, [0.0, 0.06, 0.05, 35.0, 0.0, 0.0, 0.0]),
-    (0.36, [0.0, -0.02, -0.12, -45.0, 0.0, 0.0, 0.0]),
-    (0.55, [0.0, 0.0, -0.06, -28.0, 0.0, 0.0, 0.0]),
-    (0.75, [0.0, 0.0, -0.04, -36.0, 0.0, 0.0, 0.0]),
-    (0.95, [0.0, 0.0, -0.03, -30.0, 0.0, 0.0, 0.0]),
-    (1.25, [0.0, 0.0, 0.0, -6.0, 0.0, 0.0, 0.0]),
-    (1.50, [0.0; 7]),
-];
-
-/// Close to the eye, turned one way then the other, a flick up with a flip,
-/// caught, back.
-const ORB: &[Key] = &[
-    (0.0, [0.0; 7]),
-    (0.28, [-0.34, 0.18, -0.08, 8.0, 40.0, 6.0, 0.0]),
-    (0.40, [-0.35, 0.19, -0.07, 10.0, 44.0, 8.0, 0.0]),
-    (0.55, [-0.345, 0.185, -0.075, 9.0, 42.0, 7.0, 0.0]),
-    (0.95, [-0.345, 0.19, -0.075, 8.0, 68.0, 4.0, 0.0]),
-    (1.40, [-0.345, 0.19, -0.075, 10.0, 18.0, 10.0, 0.0]),
-    (1.62, [-0.35, 0.35, -0.08, 0.0, 36.0, 0.0, 200.0]),
-    (1.84, [-0.34, 0.19, -0.08, 8.0, 42.0, 5.0, 360.0]),
-    (1.94, [-0.34, 0.17, -0.08, 10.0, 42.0, 6.0, 362.0]),
-    (2.20, [-0.03, 0.01, 0.0, 2.0, 4.0, 0.0, 360.0]),
-    (2.35, [0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 360.0]),
-];
-
-/// Down in front of the mouth, a quick lean in, back a touch, turned over, returned.
-const SNACK: &[Key] = &[
-    (0.0, [0.0; 7]),
-    (0.30, [-0.36, 0.07, -0.04, -6.0, 40.0, 0.0, 0.0]),
-    (0.42, [-0.37, 0.08, -0.03, -8.0, 44.0, 0.0, 0.0]),
-    (0.70, [-0.36, 0.07, -0.04, -4.0, 38.0, 0.0, 0.0]),
-    (0.84, [-0.36, 0.05, 0.02, -12.0, 38.0, 0.0, 0.0]),
-    (0.96, [-0.36, 0.08, -0.05, -5.0, 38.0, 0.0, 0.0]),
-    (1.32, [-0.35, 0.09, -0.05, -18.0, 62.0, 6.0, 0.0]),
-    (1.62, [-0.04, 0.0, 0.0, 0.0, 6.0, 0.0, 0.0]),
-    (1.78, [0.0; 7]),
-];
-
-/// Lifted, swirled side to side with the swings dying away, lowered.
-const POTION: &[Key] = &[
-    (0.0, [0.0; 7]),
-    (0.28, [-0.31, 0.17, -0.08, 0.0, 40.0, 0.0, 0.0]),
-    (0.40, [-0.32, 0.18, -0.08, 0.0, 42.0, -6.0, 0.0]),
-    (0.55, [-0.32, 0.18, -0.08, 0.0, 42.0, 18.0, 0.0]),
-    (0.70, [-0.32, 0.18, -0.08, 0.0, 42.0, -18.0, 0.0]),
-    (0.85, [-0.32, 0.18, -0.08, 0.0, 42.0, 13.0, 0.0]),
-    (1.00, [-0.32, 0.18, -0.08, 0.0, 42.0, -9.0, 0.0]),
-    (1.15, [-0.32, 0.18, -0.08, 0.0, 42.0, 4.0, 0.0]),
-    (1.45, [-0.04, 0.02, 0.0, 0.0, 6.0, 0.0, 0.0]),
-    (1.60, [0.0; 7]),
-];
-
-const TOSS: &[Key] = &[
-    (0.0, [0.0; 7]),
-    (0.15, [0.0, -0.04, 0.0, -5.0, 0.0, 0.0, 0.0]),
-    (0.45, [-0.05, 0.32, 0.0, 0.0, 0.0, 0.0, 180.0]),
-    (0.75, [-0.05, 0.36, 0.0, 0.0, 0.0, 0.0, 360.0]),
-    (1.00, [0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 540.0]),
-    (1.10, [0.0, -0.04, 0.0, 4.0, 0.0, 0.0, 600.0]),
-    (1.30, [0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 720.0]),
-];
+// The tracks: keyed in Blender with per-move easing (overshoot, elastic
+// catches, gravity on throws) and baked by tools/inspect/inspect_blender.py.
+include!("hand_anim_keys.rs");
 
 fn track(kind: InspectKind) -> &'static [Key] {
     match kind {

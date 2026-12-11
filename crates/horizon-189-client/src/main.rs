@@ -240,6 +240,10 @@ struct App {
     smoke_emote: Option<(String, f32)>,
     /// `--smoke-inspect`: the held item's inspect held at one moment.
     smoke_inspect: Option<f32>,
+    /// `BOB_SMOKE_SEQ=COUNT:FPS` with `--capture`: once ready, capture COUNT
+    /// frames (NAME-000.png ...) stepping the held emote or inspect by 1/FPS
+    /// seconds each, for animation previews from one launch.
+    smoke_seq: Option<(u32, u32, f32)>,
     /// Publishes our cosmetics and fetches other Bob players'.
     cosmetics_sync: cosmetics_sync::Sync,
     /// The emote wheel while its key is held: mouse travel since it opened.
@@ -3970,7 +3974,26 @@ impl ApplicationHandler for App {
                             eprintln!("SPRINT_REVIEW_CAPTURE hidden");
                         }
                     }
-                    let capture = if last { self.capture.take() } else { None };
+                    let capture = match (last, self.smoke_seq) {
+                        (true, Some((done, count, fps))) if done + 1 < count => {
+                            // A sequence: this frame's picture, then the next
+                            // moment, and one more frame before the run ends.
+                            self.smoke_seq = Some((done + 1, count, fps));
+                            if let Some((_, at)) = self.smoke_emote.as_mut() {
+                                *at += 1.0 / fps;
+                            }
+                            if let Some(at) = self.smoke_inspect.as_mut() {
+                                *at += 1.0 / fps;
+                            }
+                            self.smoke_frames = self.smoke_frames.map(|limit| limit + 1);
+                            self.capture.as_ref().map(|base| seq_path(base, done))
+                        }
+                        (true, Some((done, _, _))) => {
+                            self.capture.take().map(|base| seq_path(&base, done))
+                        }
+                        (true, None) => self.capture.take(),
+                        _ => None,
+                    };
                     if self
                         .smoke_frames
                         .is_some_and(|limit| self.frames + 120 >= limit)
@@ -4599,6 +4622,10 @@ fn main() -> Result<(), Box<dyn Error>> {
         smoke_lyrics: options.smoke_lyrics.map(|_| std::time::Instant::now()),
         smoke_emote: options.smoke_emote.clone(),
         smoke_inspect: options.smoke_inspect,
+        smoke_seq: std::env::var("BOB_SMOKE_SEQ").ok().and_then(|v| {
+            let (count, fps) = v.split_once(':')?;
+            Some((0, count.parse().ok()?, fps.parse::<f32>().ok()?.max(1.0)))
+        }),
         // BOB_SMOKE_WHEEL=X,Y[,PAGE] opens the emote wheel aimed there
         // (captures).
         emote_wheel: std::env::var("BOB_SMOKE_WHEEL").ok().and_then(|v| {
@@ -5107,6 +5134,15 @@ fn open_menu_packs(click: menu::Click, pause: &mut pause::Pause, settings: &sett
 
 /// Kill Effects' target: the player nearest the crosshair within seven
 /// blocks and 30 degrees, by their feet.
+/// NAME.png -> NAME-007.png for frame 7 of a capture sequence.
+fn seq_path(base: &std::path::Path, index: u32) -> std::path::PathBuf {
+    let stem = base
+        .file_stem()
+        .and_then(|s| s.to_str())
+        .unwrap_or("capture");
+    base.with_file_name(format!("{stem}-{index:03}.png"))
+}
+
 fn kill_target(
     eye: [f64; 3],
     yaw: f32,
