@@ -164,6 +164,44 @@ def hinge_frame(upper, lower, rest, bends_forward):
     return np.column_stack([np.cross(y, z), y, z])
 
 
+# How far the hips may sway side to side, model pixels (16 = a block).
+SWAY = 5.0
+# Key poses per beat: 4 keeps the moves between the half-beats (2 rounds
+# them off), still landing every hit on the grid.
+KEYS_PER_BEAT = 4
+
+
+def plant(clip):
+    """Feet on the ground: at every key the whole body is raised or lowered
+    so the lowest foot stands on the floor, as the legs' own bends would
+    put it. Tracked hip height floats with the camera and the crop; this
+    follows the legs, so a deep knee bend crouches and nothing hovers."""
+    from blocky import PANTS, posed_boxes
+    root = clip['tracks'].setdefault('root', {})
+    keys = root.get('position')
+    times = sorted({k[0] for bone in clip['tracks'].values() for ks in bone.values() for k in ks}
+                   | ({k[0] for k in keys} if keys else set()))
+    if not keys:
+        keys = [[0.0, [0.0, 0.0, 0.0]]]
+    from preview_emote import sample
+    dense = []
+    for t in times:
+        pos = list(sample(keys, t, clip['length'], True)) if len(keys) > 1 else list(keys[0][1])
+        dense.append([round(t, 4), pos])
+    root['position'] = dense
+    for k in dense:
+        boxes = posed_boxes(clip, k[0])
+        lowest = max(c[:, 1].max() for c, _, col in boxes if col == PANTS)
+        k[1][1] = round(k[1][1] + 24.0 - lowest, 3)
+    # Exact repeats at the seam.
+    dense[-1][1][1] = dense[0][1][1]
+    return clip
+
+
+# The body-frame limb directions retarget() worked from, per frame (fidelity.py).
+DIRS = {}
+
+
 def retarget(images, worlds, mirror, size):
     n = len(worlds)
     swap = list(range(33))
@@ -225,6 +263,12 @@ def retarget(images, worlds, mirror, size):
         + np.linalg.norm((img[:, L_KN, :2] - img[:, L_AN, :2]) * [size[0] / size[1], 1], axis=1)
     leg = float(np.median(legs))
     rest_y = float(np.median(hip_y))
+    # Side to side: the dancer's own left is the model's +x (mirrored takes
+    # were swapped above), in leg lengths of the image.
+    hip_x = (img[:, L_HIP, 0] + img[:, R_HIP, 0]) / 2 * size[0] / size[1]
+    sway = -(hip_x - float(np.median(hip_x))) / leg * 12.0
+    if mirror:
+        sway = -sway
 
     limbs = {
         'right_arm': (R_SH, R_EL, R_WR, True),
@@ -241,6 +285,7 @@ def retarget(images, worlds, mirror, size):
     spread = min(2.0, max(1.0, (leg_len / shoulders) / (12.0 / 8.0)))
     rest = np.array([0.0, 0.0, 1.0])
     frames = []
+    DIRS.clear()
     for f in range(n):
         body = torso(f)
 
@@ -249,11 +294,12 @@ def retarget(images, worlds, mirror, size):
 
         tracks = {'root': {
             'rotation': euler_zyx(f0.T @ body),
-            'position': [0.0, (hip_y[f] - rest_y) / leg * 12.0, 0.0],
+            'position': [float(sway[f]), (hip_y[f] - rest_y) / leg * 12.0, 0.0],
         }}
         for bone, (a, b, c, elbow) in limbs.items():
             upper = local(p(f, b) - p(f, a))
             lower = local(p(f, c) - p(f, b))
+            DIRS.setdefault(f, {})[bone] = [list(unit(upper)), list(unit(lower))]
             if not elbow:
                 upper[0] *= spread
                 lower[0] *= spread
@@ -504,6 +550,7 @@ def main():
     ap.add_argument('--sheet', help='tracked skeleton over the video, to check the dancer')
     ap.add_argument('--preview', help='the emote beside the video, drawn without the game')
     ap.add_argument('--gif', help='the same as an animation')
+    ap.add_argument('--debug', help='write the loop\'s tracked angles here (JSON), for fidelity.py')
     args = ap.parse_args()
 
     video = Path(args.video)
@@ -570,18 +617,31 @@ def main():
         print(f'ROUTINE {(a + i) / fps:.2f}s to {(a + j) / fps:.2f}s ({(j - i) / fps:.2f}s)')
     spec = {
         'smooth': args.smooth, 'bend_gain': args.bend_gain, 'bob': args.bob, 'lean': args.lean,
-        'turn': args.turn, 'speed': args.speed, 'travel': 0.0, 'upright': 'level',
+        'turn': args.turn, 'speed': args.speed, 'travel': 1.0, 'upright': 'level',
         'loop_from': 0.0, 'loop_blend': 0.12,
     }
+    loop = frames[i:j + 1]
+    xs = np.array([fr['root']['position'][0] for fr in loop])
+    xs = np.clip(xs - np.linspace(xs[0], xs[-1], len(xs)) - (xs - np.linspace(xs[0], xs[-1], len(xs))).mean(),
+                 -SWAY, SWAY)
+    for fr, x in zip(loop, xs):
+        fr['root']['position'][0] = float(x)
+    if args.debug:
+        # The tracked angles of the loop, for tools that score the result.
+        Path(args.debug).write_text(json.dumps({
+            'fps': fps, 'start': (a + i) / fps, 'end': (a + j) / fps, 'exact': exact,
+            'frames': frames[i:j + 1],
+            'dirs': [DIRS.get(k) for k in range(i, j + 1)]}, default=float))
     clip = bake(frames[i:j + 1], fps, spec)
     if exact and not args.raw:
         # Key poses on the half-beat, pushed and eased (see keypose.py).
-        clip = keypose(clip, exact, count * 2)
+        clip = keypose(clip, exact, count * KEYS_PER_BEAT)
     clip = flow(clip, 'tracked')
     if exact:
         clip = retime(clip, exact)
         clip['beats'] = count
         clip['bpm'] = round(60.0 * count / exact, 2)
+    clip = plant(clip)
     path = Path(args.out) / f'{args.id}.json'
     emote = json.loads(path.read_text()) if path.exists() else {
         'id': args.id, 'name': args.name or args.id, 'slot': 'emote', 'parts': [], 'clips': {}}

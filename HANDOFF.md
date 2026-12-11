@@ -6508,3 +6508,25 @@ ELASTIC rings out catches, QUAD puts gravity on throws, EXPO snaps casts and bit
 - BOB_SMOKE_SEQ=COUNT:FPS with --capture and --smoke-emote or --smoke-inspect: one launch writes
   the whole animation as NAME-000.png..., for previews (a dance in about 10 s).
 - Client tests: 376 pass.
+
+## 204 — Dances on the ground, with hips and body
+
+Base 244022de03 (203). The owner: half the dances float, they barely move, hand moves look
+awkward, and they match only part of the dancer. Measured first (tools/emotes/fidelity.py, which
+scores a built clip against the dancer's tracked joints): the limbs kept their full range and sat
+within about 9 degrees of the dancer's on average, so the losses were elsewhere.
+
+- Floating: the body's height came from the hips' height in the picture, which drifts with the
+  camera and crop; Sturdy hovered 6.5 px (8.7 at worst), Classy 6.2, Hit the Quan 4.3, Doja 4.1,
+  and Twerk sank 2.7. Now every key sets the height from the legs' own pose so the lowest foot is
+  on the floor: all 30 dances within 0.15 px. A deep knee bend crouches; nothing hovers or sinks.
+- Hips: the dancer's side-to-side hip shift (from the picture, detrended so the loop closes,
+  within a third of a block) moves the body, so the feet stay planted while the weight shifts
+  instead of the feet sliding under fixed hips.
+- More body: torso lean up to 18/14 degrees (was 10/6), twist 45 (30), spine bend 30 (22), gains
+  0.9-1.0 (0.6-0.8); head a touch freer.
+- Key poses every quarter beat (was half): moves between half-beats are kept. Limb error against
+  the tracked dancer 8.8 -> 6.1 degrees on average, range 1.02 -> 1.06.
+- Gnarly (not re-tracked) planted in place too.
+- video_to_emote.py --debug writes the loop's tracked angles and joint directions for fidelity.py.
+- Client tests: 376 pass.
