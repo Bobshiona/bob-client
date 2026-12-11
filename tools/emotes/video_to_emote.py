@@ -497,6 +497,7 @@ def main():
                     help='cap on whole-body lean (degrees); busy or dark shots can tip the depth estimate')
     ap.add_argument('--audio', help='audio for the beat (default: VIDEO.m4a beside it, else the video)')
     ap.add_argument('--counts', help='loop lengths to try, in beats (default 4,8,16; 16,32 for longest)')
+    ap.add_argument('--worlds', help='3D landmarks (sam_track.py) used instead of MediaPipe depth where given')
     ap.add_argument('--raw', action='store_true', help='keep the tracked motion as is (no key poses)')
     ap.add_argument('--energetic', action='store_true', help='prefer the biggest-moving beat window')
     ap.add_argument('--no-beat', action='store_true', help='ignore the music; cut loops by motion only')
@@ -509,6 +510,7 @@ def main():
     pick = None if args.pick == 'auto' else [float(v) for v in args.pick.split(',')]
     tag = 'auto' if pick is None else f'{pick[0]:.2f}-{pick[1]:.2f}-{args.at:.2f}'
     cache = video.with_suffix(f'.pose-{tag}.npz')
+    print('POSE_CACHE', cache)
     if cache.exists():
         data = np.load(cache)
         images, worlds, fps, size = data['images'], data['worlds'], float(data['fps']), tuple(data['size'])
@@ -519,6 +521,13 @@ def main():
         np.savez_compressed(cache, images=images, worlds=worlds, seen=seen, fps=fps, size=size)
         print('POSE_FRAMES', len(raw), 'with bodies', sum(1 for r in raw if r))
 
+    if args.worlds:
+        better = np.load(args.worlds)
+        worlds = worlds.copy()
+        worlds[better['mask']] = better['worlds'][better['mask']]
+        # Loops only where the better depth covers.
+        seen = seen & better['mask']
+        print('WORLDS from', args.worlds, int(better['mask'].sum()), 'frames')
     a = int(args.start * fps)
     b = int(args.end * fps) if args.end else len(worlds)
     images, worlds, seen = images[a:b], worlds[a:b], seen[a:b]

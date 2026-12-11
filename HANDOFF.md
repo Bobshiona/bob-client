@@ -6468,3 +6468,23 @@ checked in first-person captures at several moments.
 - Every inspect still starts and ends at rest (test covers the new tracks), and the kind test
   checks a pearl, a golden apple and a potion.
 - Client tests: 376 pass.
+
+## 202 — Dances re-tracked with SAM 3D Body depth
+
+Base 9b8b1315c4 (201). MediaPipe guesses depth from one camera badly (arms swinging behind the
+body that were in front). 29 tracked dances now take their 3D pose from SAM 3D Body (Meta; SAM
+License, commercial use allowed; MHR rig Apache 2.0), run locally on the Mac's GPU.
+
+- tools/emotes/sam_track.py: person boxes from the MediaPipe cache; MHR70 keypoints mapped to
+  the MediaPipe layout (wrists are 41/62, hips/knees/ankles 9-14); axes and scale matched to
+  MediaPipe on the same frames (mean front-on gap 4-7 cm). SAM runs on every 4th frame, 16 crops
+  per GPU pass, one model load for a whole batch; between samples MediaPipe's own image-plane
+  motion rides on SAM's pose. About 0.25 s per sampled frame: 5-9 s for a 4-beat dance.
+- On Apple GPUs the local SAM copy needs two changes, outside this repo: doubles go to the GPU
+  as float32, and the float64 MHR skinning step runs on the CPU.
+- video_to_emote.py --worlds FILE uses that depth, and loops only where it covers; it prints
+  POSE_CACHE for batch scripts.
+- Every dance kept its loop window and beat count (Orange Swing moved 0.4 s, same 8 beats), so
+  the emote music stays on the beat. Gnarly keeps its MediaPipe version (no clean window).
+- Checked in game (front captures of 4 dances, two moments each): no crossed or clipped limbs.
+- Client tests: 376 pass.
