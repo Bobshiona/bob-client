@@ -317,6 +317,8 @@ struct App {
     wins: usize,
     /// Victory Cam's look this frame.
     victory_now: Option<(f32, f32)>,
+    /// The dance's beat last seen, for Emote Stage's bursts on each bar.
+    stage_beat: Option<u32>,
     /// The emote whose music is playing.
     emote_music: Option<&'static str>,
     /// A chest window is open, and whether it was a chest block being opened
@@ -3674,6 +3676,16 @@ impl ApplicationHandler for App {
                                 feet[1] -= f64::from(EYE_HEIGHT);
                                 (seconds, phase, feet)
                             });
+                        // The music lands on the floor: a ring on every bar,
+                        // a burst every four bars.
+                        let beat = cosmetics::dance_beat().filter(|_| renderer.stage.is_some());
+                        if let (Some(beat), Some((_, _, feet))) = (beat, renderer.stage)
+                            && self.stage_beat != Some(beat)
+                            && beat % 4 == 0
+                        {
+                            self.particles.beat_burst(feet, beat % 16 == 0);
+                        }
+                        self.stage_beat = beat;
                         renderer.motion_blur_level = m.get(mods::Mod::MotionBlur);
                         models::set_world_mods(models::WorldMods {
                             shiny_pots: m.on(mods::Mod::ShinyPots),
@@ -4894,6 +4906,7 @@ fn main() -> Result<(), Box<dyn Error>> {
         mood: ([0.0; 3], 0.0, None),
         wins: 0,
         victory_now: None,
+        stage_beat: None,
         emote_music: None,
         chest_window: false,
         chest_action: false,

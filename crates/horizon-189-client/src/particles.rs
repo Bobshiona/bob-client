@@ -779,6 +779,60 @@ impl Particles {
         self.particles.extend(out);
     }
 
+    /// Emote Stage on the music: a ring of light runs out across the floor
+    /// on every bar, and every fourth bar (`big`) sparks rise from it too.
+    pub fn beat_burst(&mut self, feet: [f64; 3], big: bool) {
+        if self.setting == 2 {
+            return;
+        }
+        const PALETTE: [[f32; 3]; 4] = [
+            [0.27, 0.55, 1.0],
+            [0.66, 0.36, 1.0],
+            [0.2, 0.85, 0.8],
+            [1.0, 0.78, 0.3],
+        ];
+        let at = [feet[0], feet[1] + 0.06, feet[2]];
+        let mut out = Vec::new();
+        let n = if big { 40 } else { 28 };
+        for k in 0..n {
+            let a = f64::from(k) / f64::from(n) * std::f64::consts::TAU;
+            let color = PALETTE[k as usize % 4];
+            fx(
+                &mut out,
+                at,
+                [a.cos() * 0.16, 0.0, a.sin() * 0.16],
+                if big { 14 } else { 10 },
+                0,
+                color,
+                color.map(|v| v * 0.4),
+                if big { 1.3 } else { 0.9 },
+                (0.0, 0.86, false),
+                None,
+            );
+        }
+        if big {
+            for k in 0..20 {
+                let d = self.unit();
+                let color = PALETTE[k % 4];
+                fx(
+                    &mut out,
+                    at,
+                    [d[0] * 0.06, 0.14 + d[1].abs() * 0.12, d[2] * 0.06],
+                    18 + (self.random() * 10.0) as u32,
+                    0,
+                    [1.0, 1.0, 1.0],
+                    color,
+                    0.9,
+                    (0.01, 0.9, false),
+                    None,
+                );
+            }
+        }
+        let over = (self.particles.len() + out.len()).saturating_sub(MAX_PARTICLES);
+        self.particles.drain(..over.min(self.particles.len()));
+        self.particles.extend(out);
+    }
+
     /// Combo Ink: a brush stroke from the last hit to this one, hanging in
     /// the air and fading; it thickens and warms from cobalt through violet
     /// to gold as the combo grows.

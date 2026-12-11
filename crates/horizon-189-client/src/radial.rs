@@ -133,6 +133,7 @@ pub fn draw(
     let count = pages(choices.len());
     let page = page % count;
     let picked = pick_paged(aim, choices.len(), page);
+    let opened = seconds_open();
     canvas.art(Image::Ui(Ui::Ring), fit.r(480.0, 120.0, 960.0, 960.0), 1.0);
     let (cx, cy) = (960.0f32, 600.0f32);
     for k in 0..PAGE {
@@ -140,6 +141,9 @@ pub fn draw(
         let lit = picked == Some(i);
         let turn = k as f32 * std::f32::consts::TAU / PAGE as f32;
         let (sin, cos) = turn.sin_cos();
+        // The wheel's moment: wedges fan out from the hub one after another
+        // as it opens, and the aimed one steps out toward the mouse.
+        let (grow, push) = fan(opened, k, lit);
         // The top wedge's corners turned clockwise about the centre.
         let corners = [
             (768.0, 120.0),
@@ -148,7 +152,7 @@ pub fn draw(
             (768.0, 460.0),
         ]
         .map(|(x, y): (f32, f32)| {
-            let (dx, dy) = (x - cx, y - cy);
+            let (dx, dy) = ((x - cx) * grow, (y - cy - push) * grow);
             fit.p(cx + dx * cos - dy * sin, cy + dx * sin + dy * cos)
         });
         let part = if lit { Ui::SlotLit } else { Ui::Slot };
@@ -156,7 +160,8 @@ pub fn draw(
         let Some(choice) = choices.get(i) else {
             continue;
         };
-        let at = [cx + sin * 315.0, cy - cos * 315.0];
+        let reach = (315.0 + push) * grow;
+        let at = [cx + sin * reach, cy - cos * reach];
         match choice.icon {
             Some(icon) => {
                 let rect = fit.r(at[0] - 52.0, at[1] - 52.0, 104.0, 104.0);
@@ -235,6 +240,33 @@ pub fn draw(
     }
 }
 
+/// Seconds since the wheel opened: a wheel not drawn for a moment is new.
+fn seconds_open() -> f32 {
+    use std::sync::Mutex;
+    use std::time::Instant;
+    static SEEN: Mutex<Option<(Instant, Instant)>> = Mutex::new(None);
+    let now = Instant::now();
+    let Ok(mut seen) = SEEN.lock() else {
+        return 1.0;
+    };
+    let opened = match *seen {
+        Some((opened, last)) if now.duration_since(last).as_secs_f32() < 0.25 => opened,
+        _ => now,
+    };
+    *seen = Some((opened, now));
+    now.duration_since(opened).as_secs_f32()
+}
+
+/// Wedge `k`'s scale and outward step `seconds` after the wheel opened:
+/// each fans out 25 ms after the one before with a small overshoot, and the
+/// aimed wedge stands 14 units proud.
+fn fan(seconds: f32, k: usize, lit: bool) -> (f32, f32) {
+    let x = ((seconds - k as f32 * 0.025) / 0.28).clamp(0.0, 1.0);
+    let (c1, c3) = (1.70158, 2.70158);
+    let ease = 1.0 + c3 * (x - 1.0).powi(3) + c1 * (x - 1.0).powi(2);
+    (0.55 + 0.45 * ease, if lit { 14.0 } else { 0.0 })
+}
+
 /// Request Popups: a glass card at the top right naming the request, with
 /// the keys that answer it, fading out over its last two seconds.
 pub fn request_popup(
@@ -306,6 +338,19 @@ mod tests {
         assert_eq!(pick([-100.0, 0.0], 4), Some(3));
         assert_eq!(pick([5.0, 5.0], 4), None);
         assert_eq!(pick([0.0, -100.0], 0), None);
+    }
+
+    #[test]
+    fn wedges_fan_out_in_turn_and_settle() {
+        assert!((fan(0.0, 0, false).0 - 0.55).abs() < 1e-4);
+        // Mid-open, earlier wedges are further out than later ones.
+        assert!(fan(0.12, 0, false).0 > fan(0.12, 7, false).0);
+        // A little overshoot, then everything rests at full size.
+        assert!((0..8).any(|k| fan(0.2 + k as f32 * 0.025, k, false).0 > 1.0));
+        for k in 0..8 {
+            assert!((fan(1.0, k, false).0 - 1.0).abs() < 1e-4);
+        }
+        assert_eq!(fan(1.0, 3, true).1, 14.0);
     }
 
     #[test]

@@ -6652,3 +6652,22 @@ Base 6715505439 (211). Item 9 of the owner's list.
   nothing changes in game.
 - Hide others' cosmetics also hides their dances.
 - Client tests: 382 pass, including crowd_sync_joins_a_nearby_dance_on_its_beat.
+
+## 213 — Dance overhaul, four new trending dances, music on the floor, wheel fan
+
+Base 5e565afe92 (212). Items 1, 2, 3, 5 and 6 of the owner's list.
+
+- Full routines: 30 dances re-cut as whole 16 or 32 beat routines (up to 16 s) where the music
+  allowed, else their loop, from the best of two screened sources each, tracked in 3D (SAM 3D
+  Body on the GPU) and picked by limb error against the dancer (3.6 to 11.7 degrees, median
+  about 7). Passinho now comes from a Passinho do Jamal clip.
+- New dances, sources picked by hand: Habibi Step (32 beats), Piano Groove (amapiano, 16),
+  Jingle Funk (4) and Chip Spin (4). Icons from Gemini in the existing pictogram style.
+- Cleanup pass (tools/emotes/clean.py): zero-phase Butterworth smoothing at 6 Hz and keyframe
+  reduction, the same steps as Blender's Smooth and Decimate, run as a script. Kept only where
+  the limb error did not rise; it fell or held on all 34, with about 65 percent fewer keys.
+- Music re-cut to the new routines; dances whose tempo moved were regenerated.
+- Emote Stage on the music: a ring of light runs across the floor on every bar, sparks every
+  fourth bar.
+- Emote wheel: wedges fan out from the hub in turn as it opens; the aimed wedge steps out.
+- Client tests: 383 pass.

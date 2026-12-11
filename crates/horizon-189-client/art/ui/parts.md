@@ -66,7 +66,7 @@ Reusable for both the Emote Wheel (8 slots per page, scroll to page) and Quickpl
 `slot_hat.png`, `slot_back.png`, `slot_cape.png`, `slot_pet.png`, `slot_emote.png`, `slot_frame.png`, `slot_hologram.png`
 
 ### Emote Pose Pictograms (`128 x 128`, transparent PNG, legible at `48 px`)
-`emote_breakdance.png`, `emote_dab.png`, `emote_floss.png`, `emote_gangsta_walk.png`, `emote_griddy.png`, `emote_laugh.png`, `emote_milly_rock.png`, `emote_moonwalk.png`, `emote_nae_nae.png`, `emote_orange_swing.png`, `emote_passinho.png`, `emote_shmoney.png`, `emote_shoot.png`, `emote_sturdy.png`, `emote_take_l.png`, `emote_tea.png`, `emote_twerk.png`, `emote_wave.png`, `emote_woah.png`
+`emote_breakdance.png`, `emote_dab.png`, `emote_floss.png`, `emote_gangsta_walk.png`, `emote_griddy.png`, `emote_laugh.png`, `emote_milly_rock.png`, `emote_moonwalk.png`, `emote_nae_nae.png`, `emote_orange_swing.png`, `emote_passinho.png`, `emote_habibi_step.png`, `emote_piano_groove.png`, `emote_jingle_funk.png`, `emote_chip_spin.png`, `emote_shmoney.png`, `emote_shoot.png`, `emote_sturdy.png`, `emote_take_l.png`, `emote_tea.png`, `emote_twerk.png`, `emote_wave.png`, `emote_woah.png`
 
 ### Cosmetic Icons (`128 x 128`, transparent PNG)
 - **Hats (11)**: `bunny_ears.png`, `cat_ears.png`, `chef_kiss.png`, `crown.png`, `flower_crown.png`, `halo.png`, `headphones.png`, `horns.png`, `top_hat.png`, `viking_helmet.png`, `wizard_hat.png`

@@ -226,6 +226,10 @@ const FILES: &[(&str, &str)] = files![
     "emote_sturdy",
     "emote_gangsta_walk",
     "emote_passinho",
+    "emote_habibi_step",
+    "emote_piano_groove",
+    "emote_jingle_funk",
+    "emote_chip_spin",
     "emote_shoot",
     "emote_shmoney",
     "emote_milly_rock",
@@ -749,6 +753,20 @@ pub fn stage_timing() -> Option<(f32, f32)> {
         .max(30.0);
     let seconds = at.elapsed().as_secs_f32();
     Some((seconds, (seconds * bpm / 60.0).fract()))
+}
+
+/// The beat the local dance is on, counted from its start (120 a minute
+/// for dances without a tempo).
+pub fn dance_beat() -> Option<u32> {
+    let own = own().read().ok()?;
+    let (model, at) = own.emote.filter(|(m, _)| m.slot == Slot::Emote)?;
+    let bpm = model
+        .clips
+        .get("emote")
+        .and_then(|c| c.bpm)
+        .unwrap_or(120.0)
+        .max(30.0);
+    Some((at.elapsed().as_secs_f32() * bpm / 60.0) as u32)
 }
 
 /// The emote playing (actions such as opening a chest are not emotes).
