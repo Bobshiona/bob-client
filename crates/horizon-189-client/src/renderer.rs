@@ -354,11 +354,15 @@ impl Renderer {
     pub fn set_stage_model(
         &mut self,
         entity: &horizon_world_189::entities::Entity,
-        feet: (f32, f32),
-        block: f32,
-        spin: f32,
-        window: [f32; 4],
+        stage: crate::locker::Stage,
+        preview: Option<(&'static crate::cosmetics::Model, f32)>,
     ) -> Result<(), Box<dyn Error>> {
+        let crate::locker::Stage {
+            feet,
+            block,
+            spin,
+            window,
+        } = stage;
         self.model_clip = Some(window);
         let Some(scene) = &mut self.scene else {
             return Ok(());
@@ -373,19 +377,21 @@ impl Renderer {
         posed.previous_pitch = 0.0;
         let mut vertices = Vec::new();
         let mut glint = Vec::new();
-        crate::models::entities(
-            &mut vertices,
-            &[(0, posed)],
-            1.0,
-            [0; 3],
-            self.registry.as_deref(),
-            Some(&self.skins),
-            PositionLook::default(),
-            &mut glint,
-            crate::models::millis(),
-            None,
-            &|_| true,
-        );
+        crate::cosmetics::with_preview(preview, || {
+            crate::models::entities(
+                &mut vertices,
+                &[(0, posed)],
+                1.0,
+                [0; 3],
+                self.registry.as_deref(),
+                Some(&self.skins),
+                PositionLook::default(),
+                &mut glint,
+                crate::models::millis(),
+                None,
+                &|_| true,
+            )
+        });
         let clip =
             crate::models::stage_model_matrix(feet, block, (self.layout.width, self.layout.height));
         scene.set_inventory_model(&self.device, &self.queue, &vertices, clip)

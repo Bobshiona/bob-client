@@ -1,4 +1,4 @@
-//! The radial picker the emote wheel and Quickplay share: the supplied
+//! The Quickplay radial picker: the supplied
 //! screen-print ring (`art/ui/wheel/`), eight wedges a page, the one the
 //! mouse points at printed in cream, and the hub naming it. The mouse aims
 //! while it is open, the scroll wheel turns the page and releasing the key

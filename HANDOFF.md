@@ -6756,3 +6756,30 @@ Five warm runs per binary: direct launcher capture 191.9 ms median,
 extracted launcher capture 207.7 ms median. The Linux and Windows targets
 are outside this macOS package. Microsoft issued a device code from the
 extracted app. Full authentication requires approval on the Microsoft page.
+
+## 217 — Searchable emote library
+
+Base 7f9f3e77f9 (216). B opens the library over the world. The catalogue
+sorts pinned emotes and recent plays first, with live text search and
+Dance, Gestures and Favorites filters. A row selects a preview, its Pin
+button saves a favorite, and Play or Enter starts it. U plays the first
+favorite or latest play. Both shortcuts are remappable. Old Emote Wheel
+bindings load under the library's new name. The separate Quickplay radial
+keeps its original behavior.
+
+The preview uses the player's skin and the supplied locker stage, and
+sends no emote, audio or attack input to the server. Reduced motion shows
+a static pose. The picker state is allocated on first use. Favorites and
+recents are saved locally and their writes respect the combat deferral.
+
+Native 960×600 captures checked the full 74-entry library, live Floss pose
+and one-result search. The 24-frame quiet loopback fixture took 214 ms
+median for the wheel and 222 ms for the library (five warm launches each).
+Median CPU submission per frame was 106 µs and 146 µs respectively with
+the picker visible, which includes rendering the live model on its stage.
+An established pick now takes one U press instead of opening, aiming
+and releasing the wheel, plus turning pages for items off the first page.
+
+Checks: fmt, strict Clippy, 384 client plus two CLI tests and release build.
+Follow-up to 216: Microsoft approval succeeded and the extracted arm64
+package reported MICROSOFT_AUTH_PASS with saved sign-in disabled.

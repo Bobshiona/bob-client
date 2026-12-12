@@ -35,10 +35,11 @@ pub enum Bind {
     Inspect,
     /// AutoText's hotkeys, 0 to `mods::AUTO_TEXTS - 1`.
     AutoText(u8),
+    EmoteQuickPlay,
 }
 
 /// Every binding in the Controls list's order.
-pub const ALL: [Bind; 37] = [
+pub const ALL: [Bind; 38] = [
     Bind::Forward,
     Bind::Left,
     Bind::Back,
@@ -76,6 +77,7 @@ pub const ALL: [Bind; 37] = [
     Bind::AutoText(1),
     Bind::AutoText(2),
     Bind::AutoText(3),
+    Bind::EmoteQuickPlay,
 ];
 
 pub fn listed() -> &'static [Bind] {
@@ -111,6 +113,7 @@ impl Bind {
             Bind::Cosmetics => 31,
             Bind::Inspect => 32,
             Bind::AutoText(slot) => 33 + usize::from(slot.min(3)),
+            Bind::EmoteQuickPlay => 37,
         }
     }
 
@@ -134,7 +137,8 @@ impl Bind {
             Bind::Perspective => "key.togglePerspective".into(),
             Bind::Zoom => "Zoom".into(),
             Bind::Lyrics => "Hide Lyrics".into(),
-            Bind::Emote => "Emote Wheel".into(),
+            Bind::Emote => "Emote Library".into(),
+            Bind::EmoteQuickPlay => "Quick Play Emote".into(),
             Bind::Freelook => "Freelook".into(),
             Bind::Waypoint => "Add Waypoint".into(),
             Bind::Marker => "Place Marker".into(),
@@ -162,6 +166,7 @@ impl Bind {
             Bind::Zoom
             | Bind::Lyrics
             | Bind::Emote
+            | Bind::EmoteQuickPlay
             | Bind::Freelook
             | Bind::Waypoint
             | Bind::Marker
@@ -194,6 +199,7 @@ impl Bind {
             Bind::Zoom => KeyCode::KeyC,
             Bind::Lyrics => KeyCode::KeyL,
             Bind::Emote => KeyCode::KeyB,
+            Bind::EmoteQuickPlay => KeyCode::KeyU,
             Bind::Freelook => KeyCode::KeyV,
             Bind::Waypoint => KeyCode::KeyN,
             Bind::Marker => KeyCode::KeyZ,
@@ -371,6 +377,11 @@ impl Bindings {
     pub fn from_pairs<'a>(pairs: impl Iterator<Item = (&'a str, &'a str)>) -> Self {
         let mut bindings = Self::default();
         for (description, key) in pairs {
+            let description = if description == "Emote Wheel" {
+                "Emote Library"
+            } else {
+                description
+            };
             if let (Some(&bind), Some(key)) = (
                 listed().iter().find(|b| b.description() == description),
                 parse(key),

@@ -881,6 +881,9 @@ impl EmotePose {
 /// The emote `uuid` is doing this frame: the local player's, or another
 /// Bob player's (Crowd Sync).
 pub fn emote_for(uuid: u128) -> Option<EmotePose> {
+    if let Some((model, t)) = PREVIEW.get() {
+        return emote_pose(model, t);
+    }
     let own = own().read().ok()?;
     if uuid == 0 {
         return None;
@@ -892,11 +895,29 @@ pub fn emote_for(uuid: u128) -> Option<EmotePose> {
     } else {
         *own.others.get(&uuid)?
     };
-    let clip = model.clips.get("emote")?;
     if own.uuid != uuid && finished(model, start.elapsed().as_secs_f32()) {
         return None;
     }
-    let t = start.elapsed().as_secs_f32();
+    emote_pose(model, start.elapsed().as_secs_f32())
+}
+
+thread_local! {
+    static PREVIEW: std::cell::Cell<Option<(&'static Model, f32)>> = const { std::cell::Cell::new(None) };
+}
+
+pub fn with_preview<R>(preview: Option<(&'static Model, f32)>, draw: impl FnOnce() -> R) -> R {
+    struct Restore(Option<(&'static Model, f32)>);
+    impl Drop for Restore {
+        fn drop(&mut self) {
+            PREVIEW.set(self.0);
+        }
+    }
+    let _restore = Restore(PREVIEW.replace(preview));
+    draw()
+}
+
+fn emote_pose(model: &'static Model, t: f32) -> Option<EmotePose> {
+    let clip = model.clips.get("emote")?;
     let fade_in = (t / FADE_IN).min(1.0);
     let fade_out = if clip.looping || clip.loop_from.is_some() {
         1.0
@@ -1152,24 +1173,6 @@ fn emit_model(
             });
         }
     }
-}
-
-/// The emote the wheel points at on `page`, from the mouse travel since it
-/// opened.
-pub fn wheel_pick(aim: [f64; 2], page: usize) -> Option<&'static str> {
-    let emotes: Vec<&Model> = in_slot(Slot::Emote).collect();
-    crate::radial::pick_paged(aim, emotes.len(), page).map(|i| emotes[i].id.as_str())
-}
-
-/// The emote wheel over the game: eight pictograms a page.
-pub fn draw_wheel(canvas: &mut crate::ui::Canvas<'_>, aim: [f64; 2], page: usize) {
-    let choices: Vec<crate::radial::Choice<'_>> = in_slot(Slot::Emote)
-        .map(|m| crate::radial::Choice {
-            name: m.name.as_str(),
-            icon: crate::art::ui_icon(&m.id),
-        })
-        .collect();
-    crate::radial::draw(canvas, aim, &choices, page, "Emotes");
 }
 
 #[cfg(test)]

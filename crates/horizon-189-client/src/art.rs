@@ -350,6 +350,19 @@ pub fn ui_panel_slice() -> Slice {
     }
 }
 
+/// The locker kit's card and tab corners at their original scale.
+pub fn ui_control_slice(part: Ui) -> Slice {
+    let (layer, [x, y, w, h]) = part.place();
+    let [x, y, w, h] = [x, y, w, h].map(|n| n as f32);
+    let cut = 24.0;
+    Slice {
+        layer,
+        us: [x, x + cut, x + w - cut, x + w],
+        vs: [y, y + cut, y + h - cut, y + h],
+        edges: [cut; 4],
+    }
+}
+
 impl Image {
     /// The art layer and the image's texel rectangle in it (x, y, w, h).
     pub fn place(self) -> (u32, [u32; 4]) {

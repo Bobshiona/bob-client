@@ -24,6 +24,7 @@ mod cosmetics;
 mod cosmetics_sync;
 mod debug;
 mod emote_music;
+mod emote_picker;
 mod entity_cull;
 mod fight_mode;
 mod frame_stats;
@@ -308,7 +309,7 @@ struct App {
     /// Publishes our cosmetics and fetches other Bob players'.
     cosmetics_sync: cosmetics_sync::Sync,
     /// The emote wheel while its key is held: mouse travel since it opened.
-    emote_wheel: Option<[f64; 2]>,
+    emote_picker: Option<Box<emote_picker::Picker>>,
     /// The perspective to return to when an emote ends.
     emote_camera: Option<u8>,
     /// Victory Cam: when it began, the perspective to return to, and the
@@ -524,6 +525,9 @@ impl App {
             return;
         }
         eprintln!("NETWORK_DISCONNECTED {reason}");
+        if let Some(picker) = &mut self.emote_picker {
+            picker.open = false;
+        }
         self.release_cursor();
         self.network.take();
         if let Some(renderer) = &mut self.renderer {
@@ -852,6 +856,28 @@ impl App {
         self.release_cursor();
     }
 
+    fn emote_picker_action(&mut self, action: emote_picker::Action) {
+        use emote_picker::Action;
+        match action {
+            Action::None => return,
+            Action::Close => {}
+            Action::Play(id) => {
+                cosmetics::play(Some(id));
+                if let Some(picker) = &mut self.emote_picker {
+                    picker.record(id);
+                }
+                // Face yourself while dancing, as in the original wheel.
+                if self.view.perspective == 0 {
+                    self.emote_camera = Some(0);
+                    self.view.perspective = 2;
+                }
+            }
+        }
+        if let Some(picker) = &mut self.emote_picker {
+            picker.open = false;
+        }
+    }
+
     /// A key from the window, or from the Watchdog script, which presses
     /// keys exactly where the keyboard does.
     fn key_input(
@@ -903,6 +929,15 @@ impl App {
                     Some(connection::Action::Quit) => self.quit_or_back(event_loop),
                     None => {}
                 }
+            }
+            return;
+        }
+        if let Some(picker) = self.emote_picker.as_mut().filter(|picker| picker.open) {
+            if pressed && key == KeyCode::KeyQ && self.modifiers.super_key() {
+                event_loop.exit();
+            } else if pressed && !self.modifiers.super_key() && !self.modifiers.control_key() {
+                let action = picker.key(key, text);
+                self.emote_picker_action(action);
             }
             return;
         }
@@ -1048,9 +1083,28 @@ impl App {
             if binds.is(Bind::Lyrics, key) && !screen && self.settings.lyrics.style != 0 {
                 self.lyrics_hidden = !self.lyrics_hidden;
             }
-            if binds.is(Bind::Emote, key) && !screen && self.captured {
-                self.emote_wheel = Some([0.0; 2]);
-                self.wheel_page = 0;
+            if !screen && self.captured && self.network.is_some() {
+                if binds.is(Bind::Emote, key) {
+                    ui_motion::refresh();
+                    self.emote_picker
+                        .get_or_insert_with(emote_picker::Picker::new)
+                        .show("");
+                    self.quickplay_wheel = None;
+                    self.menu_open = true;
+                    self.release_cursor();
+                    return;
+                }
+                if binds.is(Bind::EmoteQuickPlay, key) {
+                    let picker = self
+                        .emote_picker
+                        .get_or_insert_with(emote_picker::Picker::new);
+                    if let Some(id) = picker.quick_pick() {
+                        self.emote_picker_action(emote_picker::Action::Play(id));
+                    } else {
+                        self.chat_notice("Play or favorite an emote in the Emote Library first.");
+                    }
+                    return;
+                }
             }
             // Moving, jumping or sneaking ends an emote.
             if [
@@ -1076,18 +1130,6 @@ impl App {
             && let Some(i) = radial::pick_paged(aim, radial::QUICKPLAY.len(), self.wheel_page)
         {
             self.say(format!("/play {}", radial::QUICKPLAY[i].1));
-        }
-        if !pressed
-            && binds.is(Bind::Emote, key)
-            && let Some(aim) = self.emote_wheel.take()
-            && let Some(id) = cosmetics::wheel_pick(aim, self.wheel_page)
-        {
-            cosmetics::play(Some(id));
-            // Swing round to face yourself while you dance.
-            if self.view.perspective == 0 {
-                self.emote_camera = Some(0);
-                self.view.perspective = 2;
-            }
         }
         if !repeat
             && !screen
@@ -1260,6 +1302,17 @@ impl App {
                     Some(connection::Action::Quit) => self.quit_or_back(event_loop),
                     None => {}
                 }
+            }
+            return;
+        }
+        if self.emote_picker.as_ref().is_some_and(|picker| picker.open) {
+            let mouse = self.mouse_gui();
+            if pressed
+                && button == MouseButton::Left
+                && let (Some(renderer), Some(picker)) = (&self.renderer, &mut self.emote_picker)
+            {
+                let action = picker.click(renderer.layout, mouse);
+                self.emote_picker_action(action);
             }
             return;
         }
@@ -2155,7 +2208,7 @@ impl App {
             return;
         }
         // The emote and Quickplay wheels take the mouse while open.
-        if let Some(aim) = self.emote_wheel.as_mut().or(self.quickplay_wheel.as_mut()) {
+        if let Some(aim) = self.quickplay_wheel.as_mut() {
             aim[0] += dx;
             aim[1] += dy;
             let length = aim[0].hypot(aim[1]);
@@ -2445,17 +2498,19 @@ impl ApplicationHandler for App {
                 }
             }
             WindowEvent::MouseWheel { .. } if self.connection.active() => {}
-            // An open emote or Quickplay wheel turns its page.
             WindowEvent::MouseWheel { delta, phase, .. }
-                if self.emote_wheel.is_some() || self.quickplay_wheel.is_some() =>
+                if self.emote_picker.as_ref().is_some_and(|picker| picker.open) =>
             {
                 let notches = self.notches(delta, phase);
-                let n = if self.emote_wheel.is_some() {
-                    cosmetics::in_slot(cosmetics::Slot::Emote).count()
-                } else {
-                    radial::QUICKPLAY.len()
-                };
-                let pages = radial::pages(n) as i64;
+                if notches != 0
+                    && let Some(picker) = &mut self.emote_picker
+                {
+                    picker.scroll(notches);
+                }
+            }
+            WindowEvent::MouseWheel { delta, phase, .. } if self.quickplay_wheel.is_some() => {
+                let notches = self.notches(delta, phase);
+                let pages = radial::pages(radial::QUICKPLAY.len()) as i64;
                 let next = self.wheel_page as i64 - i64::from(notches.signum());
                 self.wheel_page = next.rem_euclid(pages) as usize;
             }
@@ -2569,6 +2624,13 @@ impl ApplicationHandler for App {
                     || self.chat.open
                     || self.menu.active()
                     || self.pause.active();
+                if let Some(picker) = &mut self.emote_picker {
+                    if menu {
+                        picker.open = false;
+                    }
+                    picker.flush();
+                }
+                let menu = menu || self.emote_picker.as_ref().is_some_and(|picker| picker.open);
                 if menu && self.captured {
                     self.release_cursor();
                 }
@@ -3760,22 +3822,22 @@ impl ApplicationHandler for App {
                             });
                         let shown = model.as_ref().map(|(entity, _)| entity);
                         let at = model.as_ref().map_or((0.0, 0.0), |(_, at)| *at);
-                        // The cosmetics locker's stage instead, while it is open.
-                        let stage = self
-                            .menu
-                            .locker_stage(renderer.layout)
-                            .zip(snapshot.as_ref())
-                            .and_then(|(stage, s)| {
-                                own_model(s, self.settings.skin_parts).map(|e| (e, stage))
-                            });
+                        let picker = self.emote_picker.as_deref().filter(|picker| picker.open);
+                        let stage = if let Some(picker) = picker {
+                            Some(picker.stage(renderer.layout))
+                        } else {
+                            self.menu.locker_stage(renderer.layout)
+                        };
+                        let stage = stage.zip(snapshot.as_ref()).and_then(|(stage, s)| {
+                            own_model(s, self.settings.skin_parts).map(|e| (e, stage))
+                        });
                         let placed = match &stage {
-                            Some((entity, stage)) => renderer.set_stage_model(
-                                entity,
-                                stage.feet,
-                                stage.block,
-                                stage.spin,
-                                stage.window,
-                            ),
+                            Some((entity, stage)) => {
+                                let preview = picker.and_then(|picker| {
+                                    picker.preview(ui_motion::reduced(&self.settings))
+                                });
+                                renderer.set_stage_model(entity, *stage, preview)
+                            }
                             None => renderer.set_inventory_model(shown, at, mouse),
                         };
                         if let Err(error) = placed {
@@ -3975,7 +4037,6 @@ impl ApplicationHandler for App {
                             }
                             let review = self.fight_mode.review_summary();
                             let lyric_view = self.lyric_view.as_ref();
-                            let wheel = self.emote_wheel;
                             let quickplay = self.quickplay_wheel;
                             let wheel_page = self.wheel_page;
                             let boss = boss_status(&entities, snapshot.current);
@@ -4135,9 +4196,6 @@ impl ApplicationHandler for App {
                                     if let Some(view) = lyric_view {
                                         lyrics::draw_overlay(canvas, view);
                                     }
-                                    if let Some(aim) = wheel {
-                                        cosmetics::draw_wheel(canvas, aim, wheel_page);
-                                    }
                                     if let Some(aim) = quickplay {
                                         let choices: Vec<radial::Choice<'_>> = radial::QUICKPLAY
                                             .iter()
@@ -4172,6 +4230,12 @@ impl ApplicationHandler for App {
                                     menu.draw(canvas, settings, mouse, rects);
                                 }
                                 pause.draw(canvas, settings, mouse);
+                                if let Some(picker) = picker {
+                                    let key =
+                                        bindings::name(settings.bindings.key(Bind::EmoteQuickPlay))
+                                            .unwrap_or("?");
+                                    picker.draw(canvas, mouse, key);
+                                }
                                 if let Some(review) = review {
                                     pause.draw_review(canvas, settings, review);
                                 }
@@ -4912,14 +4976,15 @@ fn main() -> Result<(), Box<dyn Error>> {
             let (count, fps) = v.split_once(':')?;
             Some((0, count.parse().ok()?, fps.parse::<f32>().ok()?.max(1.0)))
         }),
-        // BOB_SMOKE_WHEEL=X,Y[,PAGE] opens the emote wheel aimed there
-        // (captures).
-        emote_wheel: std::env::var("BOB_SMOKE_WHEEL").ok().and_then(|v| {
-            let mut parts = v.split(',');
-            Some([parts.next()?.parse().ok()?, parts.next()?.parse().ok()?])
-        }),
-        wheel_page: std::env::var("BOB_SMOKE_WHEEL")
-            .or_else(|_| std::env::var("BOB_SMOKE_QUICKPLAY"))
+        emote_picker: std::env::var("BOB_SMOKE_EMOTE_PICKER")
+            .or_else(|_| std::env::var("BOB_SMOKE_WHEEL").map(|_| String::new()))
+            .ok()
+            .map(|query| {
+                let mut picker = emote_picker::Picker::new();
+                picker.show(&query);
+                picker
+            }),
+        wheel_page: std::env::var("BOB_SMOKE_QUICKPLAY")
             .ok()
             .and_then(|v| v.split(',').nth(2)?.parse().ok())
             .unwrap_or(0),
