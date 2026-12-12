@@ -47,6 +47,7 @@ fn route(name: &str) -> String {
 
 enum Job {
     Publish(Arc<Session>, serde_json::Value),
+    Founder(u128),
     Fetch(Vec<u128>),
     Marker(String, [i32; 3]),
     Markers(String, Vec<u128>),
@@ -54,6 +55,70 @@ enum Job {
     Tiers(Vec<u128>),
     Emote(String, &'static str),
     Emotes(String, Vec<u128>),
+}
+
+const FOUNDER_POLL: Duration = Duration::from_secs(300);
+const FOUNDER_MAX_AGE: Duration = Duration::from_secs(600);
+
+#[derive(Default)]
+struct FounderState {
+    account: u128,
+    asked: Option<Instant>,
+    owned: Option<(u16, Instant)>,
+}
+static FOUNDER: Mutex<FounderState> = Mutex::new(FounderState {
+    account: 0,
+    asked: None,
+    owned: None,
+});
+
+/// The local account's recently verified Founder number.
+pub fn founder_number() -> Option<u16> {
+    let state = FOUNDER.lock().ok()?;
+    let (number, heard) = state.owned?;
+    (heard.elapsed() < FOUNDER_MAX_AGE).then_some(number)
+}
+
+fn request_founder(jobs: &mpsc::Sender<Job>, account: u128, now: Instant) {
+    let Ok(mut state) = FOUNDER.lock() else {
+        return;
+    };
+    if state.account != account {
+        *state = FounderState {
+            account,
+            ..FounderState::default()
+        };
+    }
+    if state
+        .asked
+        .is_none_or(|asked| now.saturating_duration_since(asked) >= FOUNDER_POLL)
+        && jobs.send(Job::Founder(account)).is_ok()
+    {
+        state.asked = Some(now);
+    }
+}
+
+fn fetch_founder(agent: &ureq::Agent, account: u128) -> Result<(), String> {
+    #[derive(serde::Deserialize)]
+    struct Entitlement {
+        number: Option<u16>,
+    }
+    let value = agent
+        .get(&route("founders"))
+        .query("u", &format!("{account:032x}"))
+        .call()
+        .map_err(http_error)?
+        .into_json::<Entitlement>()
+        .map_err(|error| error.to_string())?;
+    if let Ok(mut state) = FOUNDER.lock()
+        && state.account == account
+    {
+        state.owned = value
+            .number
+            .filter(|n| (1..=500).contains(n))
+            .map(|n| (n, Instant::now()));
+    }
+    Ok(())
 }
 
 /// What the service has said about other players, read by the renderer.
@@ -131,6 +196,11 @@ impl Sync {
                             Ok(()) => eprintln!("COSMETICS_PUBLISHED"),
                             Err(error) => eprintln!("COSMETICS_PUBLISH_FAILED {error}"),
                         },
+                        Job::Founder(account) => {
+                            if let Err(error) = fetch_founder(&agent, account) {
+                                eprintln!("FOUNDER_FETCH_FAILED {error}");
+                            }
+                        }
                         Job::Fetch(ids) => {
                             if let Err(error) = fetch(&agent, &ids) {
                                 eprintln!("COSMETICS_FETCH_FAILED {error}");
@@ -277,6 +347,7 @@ impl Sync {
         let Some(session) = session else {
             return;
         };
+        request_founder(&self.jobs, session.profile.uuid, now);
         let wear = crate::cosmetics::wear_json(choices);
         if self.published.as_ref() != Some(&wear) {
             match &self.pending {

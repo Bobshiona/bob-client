@@ -657,7 +657,12 @@ impl Entry {
         }
         if let Entry::Cosmetic(i) = self {
             let names = crate::cosmetics::choices(usize::from(i));
-            let v = usize::from(settings.cosmetics.values[usize::from(i)]);
+            let v = if i == 4 {
+                settings.cosmetics.frame()
+            } else {
+                settings.cosmetics.values[usize::from(i)]
+            };
+            let v = usize::from(v);
             return names.get(v).copied().unwrap_or("None").to_owned();
         }
         let l = settings.lyrics;

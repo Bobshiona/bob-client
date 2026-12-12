@@ -2404,7 +2404,7 @@ fn name_frame(out: &mut Vec<Vertex>, m: Mat4, half: i32, style: u8, beat: f32) {
     let colour = |u: f32| -> [f32; 3] {
         match style {
             1 => hsv(u + t * 0.25, 0.7, 1.0),
-            2 => {
+            2 | crate::cosmetics::FOUNDER_FRAME => {
                 let shine = 1.0 - (((u - t * 0.35).rem_euclid(1.0) - 0.5).abs() * 14.0).min(1.0);
                 mix3([0.95, 0.72, 0.2], [1.0, 1.0, 0.9], shine.max(0.0))
             }

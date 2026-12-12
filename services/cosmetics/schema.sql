@@ -41,3 +41,17 @@ CREATE TABLE IF NOT EXISTS tiers (
   tier TEXT NOT NULL,
   updated INTEGER NOT NULL
 );
+
+-- Numbers are permanent and never recycled. Transaction tombstones stop an
+-- out-of-order completion or retry from restoring a refunded purchase.
+CREATE TABLE IF NOT EXISTS founders (
+  uuid TEXT PRIMARY KEY,
+  number INTEGER NOT NULL UNIQUE CHECK (number BETWEEN 1 AND 500)
+);
+
+CREATE TABLE IF NOT EXISTS founder_payments (
+  transaction_id TEXT PRIMARY KEY,
+  uuid TEXT,
+  revoked INTEGER NOT NULL CHECK (revoked IN (0, 1))
+);
+CREATE INDEX IF NOT EXISTS founder_payments_owner ON founder_payments (uuid, revoked);

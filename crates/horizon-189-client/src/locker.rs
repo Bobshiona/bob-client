@@ -31,7 +31,9 @@ const TABS: [(&str, &str, Option<usize>); 7] = [
 const HIDE_OTHERS: usize = 6;
 
 /// Each nametag frame's ink on its card (`cosmetics::FRAMES` after None).
-const FRAME_INK: [u32; 5] = [0xFFF4E9D6, 0xFFE2B23A, 0xFFF4E9D6, 0xFF3CF2FF, 0xFFFF7A2F];
+const FRAME_INK: [u32; 6] = [
+    0xFFF4E9D6, 0xFFE2B23A, 0xFFF4E9D6, 0xFF3CF2FF, 0xFFFF7A2F, 0xFFE2B23A,
+];
 
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub struct Locker {
@@ -110,9 +112,15 @@ fn cards(tab: usize) -> Vec<Card> {
             })
             .collect();
     };
+    let founder = (option == 4)
+        .then(crate::cosmetics_sync::founder_number)
+        .flatten();
     cosmetics::choices(option)
         .iter()
         .enumerate()
+        .filter(|(v, _)| {
+            option != 4 || *v != usize::from(cosmetics::FOUNDER_FRAME) || founder.is_some()
+        })
         .map(|(v, name)| {
             let (icon, ink) = if v == 0 {
                 (None, None)
@@ -128,6 +136,10 @@ fn cards(tab: usize) -> Vec<Card> {
             };
             let label = match (option, v) {
                 (5, 1) => "NOW PLAYING".to_owned(),
+                (4, v) if v == usize::from(cosmetics::FOUNDER_FRAME) => {
+                    format!("FOUNDER #{:03}", founder.expect("only shown to owners"))
+                }
+
                 _ => name.to_uppercase(),
             };
             Card {
@@ -294,6 +306,17 @@ impl Locker {
             Weight::Display,
             argb(1.0, CREAM),
         );
+        if let Some(number) = crate::cosmetics_sync::founder_number() {
+            centred(
+                canvas,
+                fit,
+                &format!("FOUNDER #{number:03}"),
+                [1516.0, 167.0],
+                18.0,
+                Weight::Mono,
+                argb(1.0, 0xE2B23A),
+            );
+        }
         // The stage; the player is drawn over it.
         canvas.art(Image::Ui(Ui::Stage), fit.r(278.0, 336.0, 460.0, 680.0), 1.0);
         centred(

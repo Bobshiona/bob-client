@@ -376,7 +376,10 @@ pub const OPTIONS: [(&str, &str); 7] = [
 ];
 
 /// Nametag frame styles, after "None".
-pub const FRAMES: [&str; 6] = ["None", "Rainbow", "Gold", "Cover", "Neon", "Ember"];
+pub const FOUNDER_FRAME: u8 = 6;
+pub const FRAMES: [&str; 7] = [
+    "None", "Rainbow", "Gold", "Cover", "Neon", "Ember", "Founder",
+];
 
 /// A card's choices: "None" then the slot's cosmetics by name.
 pub fn choices(option: usize) -> &'static [&'static str] {
@@ -419,7 +422,12 @@ impl Choices {
 
     /// The nametag frame style, 0 none.
     pub fn frame(&self) -> u8 {
-        self.values[4]
+        let style = self.values[4];
+        if style == FOUNDER_FRAME && crate::cosmetics_sync::founder_number().is_none() {
+            0
+        } else {
+            style
+        }
     }
 
     pub fn hologram(&self) -> bool {
@@ -433,7 +441,10 @@ impl Choices {
 
     /// The next choice on a card.
     pub fn cycle(&mut self, option: usize) {
-        let n = choices(option).len().max(1);
+        let mut n = choices(option).len().max(1);
+        if option == 4 && crate::cosmetics_sync::founder_number().is_none() {
+            n -= 1;
+        }
         self.values[option] = ((usize::from(self.values[option]) + 1) % n) as u8;
     }
 

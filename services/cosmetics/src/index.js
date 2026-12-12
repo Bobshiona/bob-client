@@ -1,3 +1,5 @@
+import { FOUNDER_FRAME, activePayment, founderNumber, getFounders, postTebex } from "./founders.js";
+
 // Bob Client service: cosmetics, markers, Levelhead stats and tier tags.
 //
 // GET  /v1/cosmetics?u=<uuid>,<uuid>,...  (up to 100, 32 hex digits each)
@@ -50,6 +52,10 @@ export default {
     const url = new URL(request.url);
     const route = `${request.method} ${url.pathname}`;
     switch (route) {
+      case "POST /v1/tebex":
+        return postTebex(request, env);
+      case "GET /v1/founders":
+        return getFounders(url, env);
       case "GET /v1/cosmetics":
         return getCosmetics(url, env);
       case "POST /v1/cosmetics":
@@ -98,13 +104,18 @@ async function getCosmetics(url, env) {
   const out = {};
   if (ids.length > 0) {
     const { results } = await env.DB.prepare(
-      `SELECT uuid, wear FROM cosmetics WHERE uuid IN (${marks(ids)})`,
+      `SELECT cosmetics.uuid, wear, ${activePayment} AS founder_active
+       FROM cosmetics LEFT JOIN founders AS founder ON founder.uuid = cosmetics.uuid
+       WHERE cosmetics.uuid IN (${marks(ids)})`,
     )
       .bind(...ids)
       .all();
     for (const row of results) {
       try {
-        out[row.uuid] = JSON.parse(row.wear);
+        const wear = JSON.parse(row.wear);
+        if (!wear || typeof wear !== "object") continue;
+        if (wear.frame === FOUNDER_FRAME && !row.founder_active) wear.frame = 0;
+        out[row.uuid] = wear;
       } catch {
         // A bad row is skipped, never served.
       }
@@ -143,6 +154,8 @@ async function postCosmetics(request, env) {
   const profile = await check.json();
   const uuid = String(profile.id || "").toLowerCase();
   if (!UUID.test(uuid)) return text("Not verified", 403);
+
+  if (clean.frame === FOUNDER_FRAME && !await founderNumber(env.DB, uuid)) clean.frame = 0;
 
   const nothing = SLOTS.every((slot) => clean[slot] === "") && clean.frame === 0;
   if (nothing) {

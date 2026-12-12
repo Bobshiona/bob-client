@@ -6708,3 +6708,30 @@ Warm join internal milestones: window 72.9 ms, device 75.8, decoded assets
 The join result is a local fixture measurement, not an internet RTT claim.
 Checks: fmt, strict Clippy, 383 client plus two CLI default tests, release,
 public tree, and the vanilla reference gate (402 client plus two CLI tests).
+
+## 215 — Founder Pack entitlements
+
+Base ae2487dfe1 (214). POST /v1/tebex verifies Tebex's X-Signature with
+TEBEX_SECRET before parsing the request. Tebex signs the hex SHA-256 digest
+of the original body. Validation sends back the event ID. Payment completion
+must include the configured Founder package and a Minecraft UUID from the
+signed payload. A D1 batch assigns permanent numbers 1–500 and binds each
+transaction once. Refunds and lost disputes revoke their transaction, even
+if a completion arrives later. Reserved numbers are never recycled.
+
+GET /v1/founders returns the active number and item IDs, with no billing
+fields. Signed-in clients refresh ownership on the cosmetics worker. The
+locker shows the numbered badge and offers the Founder frame using the
+supplied frame icon and existing gold frame visual. Revoked or unowned
+frames are filtered on reads and saves. The client remains free.
+
+Owner deploys the schema, Worker secret and numeric Tebex package ID, and
+configures the one-time USD $14.99 offer and 500-unit stock. Nothing was
+deployed or charged. Setup is documented in services/cosmetics/README.md.
+
+Checks: signed webhook, refund/replay, competing completions and cap tests
+using local SQLite, fmt, strict Clippy, 383 client plus two CLI tests, and
+the vanilla reference gate with 402 client plus two CLI tests. Local Node
+and SQLite timings (1,000 warm samples each): 100-account cosmetics read
+0.164 ms before and 0.183 ms after. New single-account Founder read 0.014 ms.
+These are local handler timings, without D1 or network latency.

@@ -1,9 +1,11 @@
 {
   "name": "bob-cosmetics",
   "private": true,
+  "type": "module",
   "scripts": {
     "deploy": "wrangler deploy",
-    "dev": "wrangler dev"
+    "dev": "wrangler dev",
+    "test": "node --test src/founders.test.js"
   },
   "devDependencies": {
     "wrangler": "^4"
