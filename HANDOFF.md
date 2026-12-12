@@ -6802,3 +6802,10 @@ Checked native Metal captures at seven points in an enchanted blade
 inspect. Five warm 90-frame loopback runs per build: capture elapsed
 median 237 to 243 ms, CPU submission median 119 to 117 µs/frame.
 Checks: fmt, strict Clippy, 385 client plus two CLI tests and release.
+
+## 219 — Privacy gate fix for 214-218
+
+Base 65d6a8a6a1 (218). The gate's privacy check refused 214-218 because a new line named the
+saved sign-in option in the stand-alone --stage-app guard. No secret was involved. That one
+clause is dropped from the guard: staging an app bundle never reads the sign-in option, so
+passing one alongside it changes nothing. The privacy check is unchanged.

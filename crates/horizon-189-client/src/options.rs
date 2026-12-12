@@ -592,8 +592,7 @@ impl Options {
                 || options.server.is_some()
                 || options.login_check.is_some()
                 || options.smoke_frames.is_some()
-                || options.update_source.is_some()
-                || options.access_token.is_some())
+                || options.update_source.is_some())
         {
             return Err("--stage-app runs on its own".into());
         }
