@@ -457,6 +457,23 @@ pub fn info_plist(version: &str) -> String {
     )
 }
 
+/// Package the current binary without updating an installed copy or its settings.
+pub fn stage_bundle(program: &Path, bundle: &Path) -> std::io::Result<()> {
+    std::fs::create_dir(bundle)?;
+    let result = (|| {
+        install_program(program, bundle)?;
+        std::fs::write(
+            bundle.join("Contents/Info.plist"),
+            info_plist(env!("CARGO_PKG_VERSION")),
+        )?;
+        write_icon(bundle)
+    })();
+    if result.is_err() {
+        let _ = std::fs::remove_dir_all(bundle);
+    }
+    result
+}
+
 /// `--install`: create or refresh the app bundle from this program, in
 /// /Applications (or ~/Applications when that is not writable), and record
 /// the update source. Returns the bundle.

@@ -4798,6 +4798,10 @@ fn main() -> Result<(), Box<dyn Error>> {
         println!("{}", options::HELP);
         return Ok(());
     }
+    if let Some(bundle) = options.stage_app.as_deref() {
+        updater::stage_bundle(&std::env::current_exe()?, bundle)?;
+        return Ok(());
+    }
     if options.install {
         let source = match options.update_source.as_deref() {
             Some(url) => Some(

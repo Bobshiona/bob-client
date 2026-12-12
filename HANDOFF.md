@@ -6735,3 +6735,24 @@ the vanilla reference gate with 402 client plus two CLI tests. Local Node
 and SQLite timings (1,000 warm samples each): 100-account cosmetics read
 0.164 ms before and 0.183 ms after. New single-account Founder read 0.014 ms.
 These are local handler timings, without D1 or network latency.
+
+## 216 — Package Bob Client for Apple Silicon
+
+Base a59d63ddf5 (215). The new package tool stages the built executable with
+Bob's existing bundle metadata and icon, signs it, makes a ZIP, extracts it
+and verifies the extracted signature and executable. Staging uses a new
+directory and does not write to Applications or change the update source.
+The archive excludes the Java runtime and game resources. The client still
+uses the player's installed 1.8.9 resources at runtime.
+
+Build with cargo build --release -p horizon-189-client, then run
+python3 tools/package_bob_macos.py --out with a new ZIP path. Ad hoc signing
+works for a local build. Developer ID signing and notarization are required
+for a normal public Gatekeeper distribution, and were not done here.
+
+Checks: fmt, strict Clippy, 383 client and two CLI tests, release build, plist
+lint, signature after extraction, help and the extracted launcher smoke.
+Five warm runs per binary: direct launcher capture 191.9 ms median,
+extracted launcher capture 207.7 ms median. The Linux and Windows targets
+are outside this macOS package. Microsoft issued a device code from the
+extracted app. Full authentication requires approval on the Microsoft page.

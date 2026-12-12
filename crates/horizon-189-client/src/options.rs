@@ -145,6 +145,8 @@ pub struct Options {
     pub no_jit_pacing: bool,
     /// Validation only: take an F2 screenshot into this folder near the end.
     pub smoke_screenshot: Option<std::path::PathBuf>,
+    /// Stage an app bundle in a new directory for packaging.
+    pub stage_app: Option<std::path::PathBuf>,
     /// With `--install`: the git repository the app updates from.
     pub update_source: Option<String>,
     /// Vanilla `viewBobbing` (on by default).
@@ -225,6 +227,7 @@ pub const HELP: &str = "Horizon 1.8.9\n\
     --render-distance N           View distance in chunks, 2-32 (default 8)\n\
     --gui-scale N                 Interface scale 0-4 (0 automatic, as vanilla)\n\
     --no-view-bobbing             Turn off view bobbing (vanilla has it on)\n\
+    --stage-app DIR               Create a new app bundle without installing it\n\
     --install [--update-source URL]
                                   Install Horizon 1.8.9.app (updating from URL's main)\n\
     --help                        Show options";
@@ -483,6 +486,7 @@ impl Options {
                     options.smoke_frames = Some(100_000_000);
                 }
                 "--install" => options.install = true,
+                "--stage-app" => options.stage_app = Some(value()?.into()),
                 "--smoke-launcher" => options.smoke_launcher = true,
                 "--smoke-connection" => {
                     options.smoke_connection = Some(match value()?.as_str() {
@@ -578,6 +582,20 @@ impl Options {
         }
         if options.help {
             return Ok(options);
+        }
+        if options.stage_app.is_some()
+            && (options.install
+                || options.login
+                || options.sign_out
+                || options.offline
+                || options.play
+                || options.server.is_some()
+                || options.login_check.is_some()
+                || options.smoke_frames.is_some()
+                || options.update_source.is_some()
+                || options.access_token.is_some())
+        {
+            return Err("--stage-app runs on its own".into());
         }
         if options.update_source.is_some() && !options.install {
             return Err("--update-source requires --install".into());
