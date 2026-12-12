@@ -6671,3 +6671,40 @@ Base 5e565afe92 (212). Items 1, 2, 3, 5 and 6 of the owner's list.
   fourth bar.
 - Emote wheel: wedges fan out from the hub in turn as it opens; the aimed wedge steps out.
 - Client tests: 383 pass.
+
+## 214 — Overlap startup work and server login
+
+Base d43880385c (213). BOB_STARTUP records process-relative milestones for start,
+window, GPU device, decoded assets, texture setup, cosmetics, launcher ready,
+connect, TCP ready, login, first chunk and the first world-ready frame. The
+markers do not contain account identifiers or server addresses.
+
+- The CPU registry builds while Metal selects and initializes the device.
+  Server login runs while assets and pipelines load. The established
+  connection moves to the normal play actor with its framing and encryption
+  intact. Cancellation still shuts down the in-flight socket.
+- Fixed artwork layers bake on demand, save their exact premultiplied mip bytes,
+  and reuse them on the next launch. Cache entries are bounded by layer, keyed
+  to source bytes and format revision, and atomically replaced. Unreadable or
+  stale entries fall back to normal decoding. A 1:1 atlas copy skips the
+  resampler's weight tables. Dynamic poster pages keep their existing logic.
+- Meshing leaves two cores for window and protocol on this host, increasing
+  the pool from seven to eight. No App or Renderer fields grew.
+- Metal has no functional wgpu pipeline cache in the vendored backend. Its
+  public constructor is also unsafe, so this change does not enable it.
+
+Six launches per mode and binary in an isolated, loopback 1.8.9 fixture on
+Apple Silicon. The table uses the last five runs to exclude initial process
+and cache warmup. These are end-to-end smoke capture times.
+
+| Milliseconds (median) | Before | After |
+| --- | ---: | ---: |
+| Launcher capture | 200.6 | 189.8 |
+| Join login completed | 169.9 | 109.8 |
+| Join world capture | 238.4 | 184.3 |
+
+Warm join internal milestones: window 72.9 ms, device 75.8, decoded assets
+109.0, texture setup 131.2, first chunk 154.8 and world-ready frame 178.2.
+The join result is a local fixture measurement, not an internet RTT claim.
+Checks: fmt, strict Clippy, 383 client plus two CLI default tests, release,
+public tree, and the vanilla reference gate (402 client plus two CLI tests).

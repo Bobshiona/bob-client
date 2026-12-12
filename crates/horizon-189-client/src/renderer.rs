@@ -122,6 +122,22 @@ impl Renderer {
     ) -> Result<Self, Box<dyn Error>> {
         crate::head_items::clear();
         crate::framed_art::clear();
+        // The registry is CPU-only and can be assembled while Metal starts.
+        let registry = assets
+            .map(|jar| {
+                std::thread::Builder::new()
+                    .name("Legacy assets".into())
+                    .spawn(move || {
+                        let result = Registry::open_with_packs(&jar, &packs)
+                            .map(Arc::new)
+                            .map_err(|error| error.to_string());
+                        if result.is_ok() {
+                            crate::startup::mark("decoded_assets");
+                        }
+                        result
+                    })
+            })
+            .transpose()?;
         let mut descriptor = wgpu::InstanceDescriptor::new_without_display_handle();
         // Enforce Metal explicitly. Environment backend overrides cannot select
         // an alternative API for this executable.
@@ -165,6 +181,7 @@ impl Renderer {
                 ..Default::default()
             })
             .await?;
+        crate::startup::mark("gpu_device");
         let size = window.inner_size();
         let mut config = surface
             .get_default_config(&adapter, size.width.max(1), size.height.max(1))
@@ -183,9 +200,12 @@ impl Renderer {
         config.present_mode = wgpu::PresentMode::Fifo;
         config.desired_maximum_frame_latency = frame_latency(config.present_mode, false);
         Self::add_interface_view(&mut config);
-        let registry = assets
-            .as_ref()
-            .map(|jar| Registry::open_with_packs(jar, &packs).map(Arc::new))
+        let registry = registry
+            .map(|worker| {
+                worker
+                    .join()
+                    .map_err(|_| "Legacy asset worker stopped".to_owned())?
+            })
             .transpose()?;
         let world_config = config.clone();
         let scene = registry
@@ -208,6 +228,7 @@ impl Renderer {
             registry.as_deref(),
             scene.as_ref(),
         );
+        crate::startup::mark("textures");
         let glass = crate::glass::GlassPass::new(&device, config.format);
         let upscale = crate::upscale::Upscale::new(&device, config.format);
         let motion_blur = crate::motion_blur::MotionBlur::new(&device, config.format);

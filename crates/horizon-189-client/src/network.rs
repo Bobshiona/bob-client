@@ -348,15 +348,23 @@ impl Network {
     }
 
     pub fn start(config: Config, registry: Arc<Registry>) -> io::Result<Self> {
+        let login = PendingLogin::start(&config)?;
+        Self::start_prepared(config, registry, login)
+    }
+
+    pub fn start_prepared(
+        config: Config,
+        registry: Arc<Registry>,
+        login: PendingLogin,
+    ) -> io::Result<Self> {
         let (send, meshes) = mpsc::channel();
         let (commands, inbox) = mpsc::channel();
         let finished = commands.clone();
         let (failed, errors) = mpsc::sync_channel(1);
         let world = Arc::new(RwLock::new(World::default()));
-        let stop = Arc::new(AtomicBool::new(false));
-        let socket = Arc::new(Mutex::new(None));
+        let stop = login.stop.clone();
+        let socket = login.socket.clone();
         let cancel = stop.clone();
-        let active = socket.clone();
         let shared = Arc::new(Mutex::new(Shared::default()));
         let state = shared.clone();
         let language = registry.gui.language.clone();
@@ -375,9 +383,8 @@ impl Network {
             .name("Protocol 47".into())
             .spawn(move || {
                 crate::scheduling::apply("tick", crate::scheduling::Class::Interactive);
-                if let Err(error) = run(
-                    config, &world, commands, &state, &cancel, &active, &language,
-                ) && !cancel.load(Ordering::Acquire)
+                if let Err(error) = run(config, &world, commands, &state, &cancel, login, &language)
+                    && !cancel.load(Ordering::Acquire)
                 {
                     let _ = failed.try_send(error.to_string());
                 }
@@ -415,10 +422,9 @@ impl Drop for Network {
     }
 }
 
-/// Meshing workers: every core but the window, protocol and coordinator
-/// threads, at least one.
+/// Leave two cores for window and protocol work. The coordinator generally sleeps.
 fn mesher_count() -> usize {
-    thread::available_parallelism().map_or(1, |cores| cores.get().saturating_sub(3).clamp(1, 8))
+    thread::available_parallelism().map_or(1, |cores| cores.get().saturating_sub(2).clamp(1, 8))
 }
 
 /// The mesher coordinator: hands the nearest dirty columns to worker
@@ -569,20 +575,71 @@ fn mesh_columns(
     }
 }
 
-fn run(
-    config: Config,
-    world: &RwLock<World>,
-    mesher: Sender<MeshCommand>,
-    shared: &Mutex<Shared>,
+struct LoggedIn {
+    connection: Connection<TcpStream>,
+    profile: login::Profile,
+    encrypted: bool,
+}
+
+/// Login owns its cancellation socket until the network actor is ready.
+pub struct PendingLogin {
+    stop: Arc<AtomicBool>,
+    socket: Arc<Mutex<Option<TcpStream>>>,
+    worker: Option<JoinHandle<io::Result<LoggedIn>>>,
+}
+
+impl PendingLogin {
+    pub fn start(config: &Config) -> io::Result<Self> {
+        let config = config.clone();
+        let stop = Arc::new(AtomicBool::new(false));
+        let socket = Arc::new(Mutex::new(None));
+        let (cancel, active) = (stop.clone(), socket.clone());
+        let worker = thread::Builder::new()
+            .name("Protocol 47 login".into())
+            .spawn(move || connect(&config, &cancel, &active))?;
+        Ok(Self {
+            stop,
+            socket,
+            worker: Some(worker),
+        })
+    }
+
+    fn wait(mut self) -> io::Result<LoggedIn> {
+        self.worker
+            .take()
+            .expect("pending login")
+            .join()
+            .map_err(|_| io::Error::other("Login worker stopped"))?
+    }
+}
+
+impl Drop for PendingLogin {
+    fn drop(&mut self) {
+        if self.worker.is_some() {
+            self.stop.store(true, Ordering::Release);
+            if let Ok(socket) = self.socket.lock()
+                && let Some(socket) = socket.as_ref()
+            {
+                let _ = socket.shutdown(Shutdown::Both);
+            }
+        }
+    }
+}
+
+fn connect(
+    config: &Config,
     stop: &AtomicBool,
     active: &Mutex<Option<TcpStream>>,
-    language: &std::collections::BTreeMap<String, String>,
-) -> io::Result<()> {
+) -> io::Result<LoggedIn> {
+    crate::startup::mark("connect");
     let mut socket = None;
     let mut last_error = None;
     for address in (config.host.as_str(), config.port).to_socket_addrs()? {
         if stop.load(Ordering::Acquire) {
-            return Ok(());
+            return Err(io::Error::new(
+                io::ErrorKind::Interrupted,
+                "Login cancelled",
+            ));
         }
         if (config.autopilot || config.autopilot_fly) && !address.ip().is_loopback() {
             return Err(io::Error::other("Scripted movement requires loopback"));
@@ -605,8 +662,12 @@ fn run(
         .map_err(|_| io::Error::other("Connection cancellation lock failed"))? =
         Some(socket.try_clone()?);
     if stop.load(Ordering::Acquire) {
-        return Ok(());
+        return Err(io::Error::new(
+            io::ErrorKind::Interrupted,
+            "Login cancelled",
+        ));
     }
+    crate::startup::mark("tcp_ready");
     let mut connection = Connection::new(socket);
     let mut encrypted = false;
     let profile = login::connect(
@@ -619,17 +680,39 @@ fn run(
             config.session.join(hash)
         },
     )?;
-    {
-        let mut state = lock(shared)?;
-        state.username = profile.username.clone();
-        state.encrypted = encrypted;
-    }
     if !config.offline && profile != config.session.profile {
         return Err(io::Error::other(
             "Server profile differs from the authenticated profile",
         ));
     }
     eprintln!("NETWORK_LOGIN_PASS username={}", profile.username);
+    crate::startup::mark("login");
+    Ok(LoggedIn {
+        connection,
+        profile,
+        encrypted,
+    })
+}
+
+fn run(
+    config: Config,
+    world: &RwLock<World>,
+    mesher: Sender<MeshCommand>,
+    shared: &Mutex<Shared>,
+    stop: &AtomicBool,
+    login: PendingLogin,
+    language: &std::collections::BTreeMap<String, String>,
+) -> io::Result<()> {
+    let LoggedIn {
+        connection,
+        profile,
+        encrypted,
+    } = login.wait()?;
+    {
+        let mut state = lock(shared)?;
+        state.username = profile.username;
+        state.encrypted = encrypted;
+    }
     let (mut reader, mut writer) = connection.split()?;
     let (received, packets) = mpsc::sync_channel(32);
     let incoming = thread::Builder::new()
@@ -935,6 +1018,7 @@ fn run_actor(
         Ok(lock(shared)?.chunk_cache.map(|distance| (center, distance)))
     };
     let mut positioned = false;
+    let mut first_chunk = true;
     let mut sky_light = None;
     let mut dimension = None;
     let mut reporter = MovementReporter::default();
@@ -1083,7 +1167,12 @@ fn run_actor(
                         let keep = keep(&player, shared)?;
                         let mut world = write(world)?;
                         let mut keys = Vec::new();
+                        let initial = first_chunk && matches!(&update, ColumnUpdate::Data { .. });
                         if apply_column(&mut world, update, &mut cached, keep) {
+                            if initial {
+                                first_chunk = false;
+                                crate::startup::mark("first_chunk");
+                            }
                             keys.extend(around(x, z));
                         }
                         for (x, z) in evict_cached(&mut world, &mut cached, keep) {
@@ -1102,7 +1191,13 @@ fn run_actor(
                         for update in updates {
                             let (ColumnUpdate::Unload { x, z } | ColumnUpdate::Data { x, z, .. }) =
                                 update;
+                            let initial =
+                                first_chunk && matches!(&update, ColumnUpdate::Data { .. });
                             if apply_column(&mut world, update, &mut cached, keep) {
+                                if initial {
+                                    first_chunk = false;
+                                    crate::startup::mark("first_chunk");
+                                }
                                 keys.extend(around(x, z));
                             }
                         }

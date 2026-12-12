@@ -75,6 +75,7 @@ mod shadows;
 mod skin3d;
 mod skins;
 mod sky;
+mod startup;
 mod stats;
 mod status;
 mod style;
@@ -2277,6 +2278,13 @@ impl ApplicationHandler for App {
             .create_window(attributes)
             .map_err(|error| error.to_string())
             .and_then(|window| {
+                startup::mark("window");
+                let login = self
+                    .server
+                    .as_ref()
+                    .map(network::PendingLogin::start)
+                    .transpose()
+                    .map_err(|error| error.to_string())?;
                 pollster::block_on(Renderer::new(
                     Arc::new(window),
                     self.assets.clone(),
@@ -2290,10 +2298,11 @@ impl ApplicationHandler for App {
                     self.gui_scale,
                     self.fov,
                 ))
+                .map(|renderer| (renderer, login))
                 .map_err(|error| error.to_string())
             });
         match result {
-            Ok(mut renderer) => {
+            Ok((mut renderer, login)) => {
                 self.open_audio();
                 // Meshing starts with the saved Graphics setting, the first
                 // frame with the saved render scale.
@@ -2309,7 +2318,8 @@ impl ApplicationHandler for App {
                         self.fail(event_loop, "Connected viewport requires owned assets");
                         return;
                     };
-                    match network::Network::start(config, registry) {
+                    let login = login.expect("server login started with the window");
+                    match network::Network::start_prepared(config, registry, login) {
                         Ok(network) => self.network = Some(network),
                         Err(error) => {
                             self.fail(event_loop, error);
@@ -4305,6 +4315,13 @@ impl ApplicationHandler for App {
                             if (self.network.is_none() || renderer.world_ready())
                                 && renderer.art_ready()
                             {
+                                if self.frames == 0 {
+                                    if self.network.is_some() {
+                                        startup::mark("world_ready");
+                                    } else if self.launcher.is_some() {
+                                        startup::mark("launcher_ready");
+                                    }
+                                }
                                 self.frames += 1;
                                 if renderer.offscreen_frames == offscreen {
                                     self.metrics.presented(self.started.elapsed());
@@ -4763,6 +4780,7 @@ fn refresh_period(window: &Window) -> Duration {
 }
 
 fn main() -> Result<(), Box<dyn Error>> {
+    startup::mark("start");
     lyrics::prewarm();
     // Parse every cosmetic and emote off the main thread at launch, so the
     // first emote or locker open does not stall a frame on 1 MB of JSON.
@@ -4770,6 +4788,7 @@ fn main() -> Result<(), Box<dyn Error>> {
         .name("bob-cosmetics".into())
         .spawn(|| {
             cosmetics::models();
+            startup::mark("cosmetics");
         });
     if !cfg!(all(target_os = "macos", target_arch = "aarch64")) {
         return Err("This client targets macOS Apple Silicon".into());

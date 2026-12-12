@@ -486,6 +486,19 @@ fn decode(png: &[u8]) -> Result<Sheet, String> {
 /// premultiplying as it reads.
 fn resample(source: &Sheet, crop: [u32; 4], width: u32, height: u32) -> Image8 {
     let [cx, cy, cw, ch] = crop;
+    if cw == width && ch == height {
+        let mut rgba = Vec::with_capacity((cw * ch * 4) as usize);
+        for y in cy..cy + ch {
+            for x in cx..cx + cw {
+                rgba.extend_from_slice(&source.texel(((y * source.width + x) * 4) as usize));
+            }
+        }
+        return Image8 {
+            width,
+            height,
+            rgba,
+        };
+    }
     // Per output column (and row): the source span it covers, with weights.
     let spans = |from: u32, length: u32, to: u32| -> Vec<Vec<(u32, f32)>> {
         let ratio = length as f32 / to as f32;
@@ -553,76 +566,109 @@ fn blit(layer: &mut [f32], image: &Image8, x: u32, y: u32) {
     }
 }
 
+fn source(index: u32) -> Option<&'static [u8]> {
+    Some(match index {
+        0 => include_bytes!("../art/launcher-sleeves.png"),
+        1 => include_bytes!("../art/poster-shell-stock.png"),
+        2 => include_bytes!("../art/launcher-play-ticket.png"),
+        3 => include_bytes!("../art/poster-refinements.png"),
+        4 => include_bytes!("../art/library-covers.png"),
+        5 => include_bytes!("../art/hud-poster-plates.png"),
+        6 => include_bytes!("../art/hud-poster-stock.png"),
+        8..=16 => POSTER_SHEETS[(index - 8) as usize],
+        17 => include_bytes!("../art/ui-ring.png"),
+        18 => include_bytes!("../art/ui-parts.png"),
+        19 => include_bytes!("../art/ui-icons.png"),
+        20 => include_bytes!("../art/ui-icons-2.png"),
+        _ => return None,
+    })
+}
+
 /// Build layer `index` at full size: premultiplied linear-in-bytes floats.
 fn layer(index: u32) -> Result<Vec<f32>, String> {
-    let mut layer = vec![0.0f32; (SIZE * SIZE * 4) as usize];
-    match index {
-        0 => {
-            let sheet = decode(include_bytes!("../art/launcher-sleeves.png"))?;
-            let image = resample(&sheet, [0, 0, SIZE, SIZE], SIZE, SIZE);
-            blit(&mut layer, &image, 0, 0);
-        }
-        3 | 4 => {
-            let png: &[u8] = if index == 3 {
-                include_bytes!("../art/poster-refinements.png")
-            } else {
-                include_bytes!("../art/library-covers.png")
-            };
-            let sheet = decode(png)?;
-            let image = resample(&sheet, [0, 0, SIZE, SIZE], SIZE, SIZE);
-            blit(&mut layer, &image, 0, 0);
-        }
-        2 => {
-            let sheet = decode(include_bytes!("../art/launcher-play-ticket.png"))?;
-            let image = resample(
-                &sheet,
-                [0, 0, sheet.width, sheet.height],
-                sheet.width,
-                sheet.height,
-            );
-            blit(&mut layer, &image, 0, 0);
-        }
-        1 => {
-            let sheet = decode(include_bytes!("../art/poster-shell-stock.png"))?;
-            let image = resample(&sheet, [0, 0, SIZE, SIZE], SIZE, SIZE);
-            blit(&mut layer, &image, 0, 0);
-        }
-        5 | 6 => {
-            let png: &[u8] = if index == 5 {
-                include_bytes!("../art/hud-poster-plates.png")
-            } else {
-                include_bytes!("../art/hud-poster-stock.png")
-            };
-            let sheet = decode(png)?;
-            let image = resample(&sheet, [0, 0, SIZE, SIZE], SIZE, SIZE);
-            blit(&mut layer, &image, 0, 0);
-        }
-        17..=20 => {
-            let png: &[u8] = match index {
-                17 => include_bytes!("../art/ui-ring.png"),
-                18 => include_bytes!("../art/ui-parts.png"),
-                19 => include_bytes!("../art/ui-icons.png"),
-                _ => include_bytes!("../art/ui-icons-2.png"),
-            };
-            let sheet = decode(png)?;
-            let image = resample(&sheet, [0, 0, SIZE, SIZE], SIZE, SIZE);
-            blit(&mut layer, &image, 0, 0);
-        }
-        8..=16 => {
-            let sheet = decode(POSTER_SHEETS[(index - 8) as usize])?;
-            let (w, h) = (sheet.width.min(SIZE), sheet.height.min(SIZE));
-            let image = resample(&sheet, [0, 0, w, h], w, h);
-            blit(&mut layer, &image, 0, 0);
-        }
-        _ => return Err(format!("no art layer {index}")),
+    let sheet = decode(source(index).ok_or_else(|| format!("no art layer {index}"))?)?;
+    let (w, h) = if index == 2 || (8..=16).contains(&index) {
+        (sheet.width.min(SIZE), sheet.height.min(SIZE))
+    } else {
+        (SIZE, SIZE)
+    };
+    if w > sheet.width || h > sheet.height {
+        return Err(format!(
+            "art layer {index} is smaller than its atlas rectangle"
+        ));
     }
+    let image = resample(&sheet, [0, 0, w, h], w, h);
+    if w == SIZE && h == SIZE {
+        return Ok(image.rgba);
+    }
+    let mut layer = vec![0.0; (SIZE * SIZE * 4) as usize];
+    blit(&mut layer, &image, 0, 0);
     Ok(layer)
 }
 
-/// Layer `index` as bytes for each mip level, full size first: a box filter
-/// in premultiplied alpha, so edges never darken or fringe.
+/// Cache fixed atlas layers only. Dynamic poster pages still follow the
+/// catalogue. Cache misses and disk errors always fall back to lossless baking.
 pub fn mips(index: u32) -> Result<Vec<Vec<u8>>, String> {
-    Ok(mip_chain(layer(index)?))
+    use std::{
+        hash::{Hash, Hasher},
+        io::{Read, Write},
+    };
+    let png = source(index).ok_or_else(|| format!("no art layer {index}"))?;
+    let dir = std::env::var_os("HORIZON_HOME")
+        .map(std::path::PathBuf::from)
+        .or_else(|| {
+            crate::settings::default_path()?
+                .parent()
+                .map(std::path::Path::to_path_buf)
+        })
+        .map(|root| root.join("art-cache"));
+    let mut key = std::hash::DefaultHasher::new();
+    // Bump the version whenever the layer layout or mip conversion changes.
+    (1u32, SIZE, MIPS, index, png).hash(&mut key);
+    let signature = key.finish().to_le_bytes();
+    let sizes = (0..MIPS).map(|level| ((SIZE >> level).pow(2) * 4) as usize);
+    let len = 8 + sizes.clone().sum::<usize>();
+    let path = dir
+        .as_ref()
+        .map(|dir| dir.join(format!("layer-{index}.rgba")));
+    if let Some(path) = &path
+        && let Ok(mut file) = std::fs::File::open(path)
+        && file.metadata().is_ok_and(|meta| meta.len() == len as u64)
+    {
+        let mut header = [0; 8];
+        if file.read_exact(&mut header).is_ok() && header == signature {
+            let read: std::io::Result<Vec<_>> = sizes
+                .map(|size| {
+                    let mut bytes = vec![0; size];
+                    file.read_exact(&mut bytes)?;
+                    Ok(bytes)
+                })
+                .collect();
+            if let Ok(mips) = read {
+                return Ok(mips);
+            }
+        }
+    }
+    let mips = mip_chain(layer(index)?);
+    if let (Some(dir), Some(path)) = (dir, path)
+        && std::fs::create_dir_all(&dir).is_ok()
+    {
+        let temp = dir.join(format!(".{index}-{}.tmp", std::process::id()));
+        if let Ok(mut file) = std::fs::OpenOptions::new()
+            .write(true)
+            .create_new(true)
+            .open(&temp)
+        {
+            let saved = file
+                .write_all(&signature)
+                .and_then(|()| mips.iter().try_for_each(|bytes| file.write_all(bytes)));
+            drop(file);
+            if saved.is_err() || std::fs::rename(&temp, path).is_err() {
+                let _ = std::fs::remove_file(temp);
+            }
+        }
+    }
+    Ok(mips)
 }
 
 /// A poster page's cells: the first page's two large ones (the poster in
