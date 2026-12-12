@@ -147,9 +147,12 @@ fn fire_linear(in: VertexOut) -> @location(0) vec4<f32> {
 // texture tiled (`hurt` is its share of the layer), times the pass colour,
 // added where the entity geometry lies (depth equal).
 fn glint(in: VertexOut) -> vec3<f32> {
-    let uv = fract(in.uv) * in.hurt;
+    let inspect = in.hurt < 0.0;
+    let uv = fract(in.uv) * select(in.hurt, 0.5, inspect);
     let sampled = textureSampleLevel(block_texture, block_sampler, uv, in.layer, 0.0);
-    return linear_to_srgb(sampled.rgb) * in.color;
+    let distance = abs(in.hurt + 2.0);
+    let band = 1.0 - smoothstep(0.035, 0.18, distance);
+    return linear_to_srgb(sampled.rgb) * in.color * select(1.0, band, inspect);
 }
 
 @fragment

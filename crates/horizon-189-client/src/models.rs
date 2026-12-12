@@ -2786,21 +2786,6 @@ pub fn glint() -> u32 {
     GLINT.load(std::sync::atomic::Ordering::Relaxed)
 }
 
-/// Inspect Story Mode: how far an enchanted item's glint is lit up while
-/// it is inspected (0 none, 1 brightest), as f32 bits.
-static GLINT_BOOST: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(0);
-
-pub fn set_glint_boost(boost: f32) {
-    GLINT_BOOST.store(
-        boost.clamp(0.0, 1.0).to_bits(),
-        std::sync::atomic::Ordering::Relaxed,
-    );
-}
-
-fn glint_boost() -> f32 {
-    f32::from_bits(GLINT_BOOST.load(std::sync::atomic::Ordering::Relaxed))
-}
-
 /// The glint colour as 0..1 channels.
 fn glint_rgb() -> [f32; 3] {
     channels(glint())
@@ -2829,16 +2814,40 @@ pub fn item_glint(out: &mut Vec<Vertex>, item: &[Vertex], layer: u32, millis: u6
             ];
             let [u, v] = [pixel[0] / 1024.0, pixel[1] / 512.0];
             let rotated = [u * cos - v * sin + scroll, u * sin + v * cos];
-            let lit = 1.0 + glint_boost() * 1.8;
             out.push(Vertex {
                 uv: rotated.map(|c| c * 8.0),
                 layer,
-                color: glint_rgb().map(|c| (c * lit).min(1.0)),
+                color: glint_rgb(),
                 hurt: GLINT_SPAN,
                 ..*vertex
             });
         }
     }
+}
+
+/// The inspect's extra pass uses the real enchantment glint texture and
+/// the same depth-equal item geometry. The signed band coordinate in
+/// `hurt` lets the fragment shader interpolate a continuous diagonal sweep.
+pub fn inspect_glint(out: &mut Vec<Vertex>, item: &[Vertex], layer: u32, progress: f32) {
+    let diagonal = |v: &Vertex| v.uv[0] * 0.42 - v.uv[1];
+    let (first, last) = item
+        .iter()
+        .map(diagonal)
+        .fold((f32::INFINITY, f32::NEG_INFINITY), |(lo, hi), u| {
+            (lo.min(u), hi.max(u))
+        });
+    let width = (last - first).max(1.0 / LAYER_SIZE as f32);
+    let color = glint_rgb().map(|c| 0.45 + 0.55 * c);
+    out.extend(item.iter().map(|v| {
+        let at = (diagonal(v) - first) / width;
+        Vertex {
+            uv: [at * 0.9 - progress * 0.65, v.uv[0] * 5.0 + v.uv[1] * 3.0],
+            layer,
+            color,
+            hurt: -2.0 + at - progress,
+            ..*v
+        }
+    }));
 }
 
 /// `LayerArmorBase.renderGlint` over an armour piece's vertices: two

@@ -791,9 +791,9 @@ pub fn draw(
     match &state.item {
         Some(item) => {
             let action = use_action(item);
-            let inspect = frame.inspect.filter(|_| used.is_none()).and_then(|s| {
-                crate::hand_anim::inspect_pose(crate::hand_anim::inspect_kind(item), s)
-            });
+            let kind = crate::hand_anim::inspect_kind(item);
+            let inspect_at = frame.inspect.filter(|_| used.is_none());
+            let inspect = inspect_at.and_then(|s| crate::hand_anim::inspect_pose(kind, s));
             let (pre, swing, spin) = match inspect {
                 Some((view, spin)) => (view, 0.0, spin),
                 None if used.is_none() => {
@@ -818,6 +818,11 @@ pub fn draw(
             {
                 for _ in 0..crate::models::glint_passes(item) {
                     crate::models::item_glint(glint, &out[start..], layer, frame.millis);
+                }
+                if let Some(progress) =
+                    inspect_at.and_then(|s| crate::hand_anim::inspect_sweep(kind, s))
+                {
+                    crate::models::inspect_glint(glint, &out[start..], layer, progress);
                 }
             }
         }

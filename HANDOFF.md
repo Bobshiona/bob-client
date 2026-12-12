@@ -6783,3 +6783,22 @@ and releasing the wheel, plus turning pages for items off the first page.
 Checks: fmt, strict Clippy, 384 client plus two CLI tests and release build.
 Follow-up to 216: Microsoft approval succeeded and the extracted arm64
 package reported MICROSOFT_AUTH_PASS with saved sign-in disabled.
+
+## 218 — Weighted item inspection and directional glint
+
+Base 11f459148d (217). Item Inspect gives all eight motion tracks a
+short windup, a weight-dependent catch and a damped wrist recovery.
+It raises the presentation above the resting slot and preserves the
+authored item-specific turns and use behavior. The move is first-person
+presentation only. Existing item names still appear on the ribbon.
+
+A diagonal light band travels across the enchanted held item during
+presentation and recovery. It uses the existing enchantment texture and
+the hand's depth-equal pass. World drops, other players and the inventory
+keep ordinary glint. The sweep stops when inspect is canceled or the item
+is used.
+
+Checked native Metal captures at seven points in an enchanted blade
+inspect. Five warm 90-frame loopback runs per build: capture elapsed
+median 237 to 243 ms, CPU submission median 119 to 117 µs/frame.
+Checks: fmt, strict Clippy, 385 client plus two CLI tests and release.

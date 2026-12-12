@@ -102,6 +102,52 @@ fn sample(keys: &[Key], t: f32) -> [f32; 7] {
     })
 }
 
+/// Contact or release beat in the authored track, and how much the wrist
+/// yields under it. The item stays attached to the same local pivot.
+fn impact(kind: InspectKind) -> (f32, f32) {
+    match kind {
+        InspectKind::Blade => (1.22, 0.90),
+        InspectKind::Bow => (0.70, 0.38),
+        InspectKind::Stick => (1.46, 0.57),
+        InspectKind::Rod => (0.62, 0.44),
+        InspectKind::Orb => (1.35, 0.62),
+        InspectKind::Snack => (0.80, 0.29),
+        InspectKind::Potion => (0.68, 0.42),
+        InspectKind::Toss => (0.86, 1.0),
+    }
+}
+
+/// One light pass while the item is presented, then another as it settles.
+pub fn inspect_sweep(kind: InspectKind, seconds: f32) -> Option<f32> {
+    let (contact, _) = impact(kind);
+    let length = inspect_length(kind);
+    let first = (contact * 0.56).min(0.56);
+    let settled = (contact + 0.20).min(length - 0.45);
+    [
+        (first, first + 0.34),
+        (settled, (settled + 0.40).min(length - 0.08)),
+    ]
+    .into_iter()
+    .find_map(|(from, to)| {
+        (seconds >= from && seconds < to)
+            .then(|| -0.19 + 1.38 * smooth((seconds - from) / (to - from)))
+    })
+}
+
+fn wrist_load(kind: InspectKind, seconds: f32) -> (f32, f32) {
+    let (contact, weight) = impact(kind);
+    let age = seconds - contact;
+    let lead = (seconds / 0.26).clamp(0.0, 1.0);
+    let takeup = (std::f32::consts::PI * lead).sin().powi(2) * weight;
+    let settle = if age > 0.0 {
+        let decay = (1.0 - smooth((age - 0.14) / 0.37)) * (-5.7 * age).exp();
+        weight * decay * (age * std::f32::consts::TAU / 0.36).sin() * smooth(age / 0.045)
+    } else {
+        0.0
+    };
+    (takeup, settle)
+}
+
 /// The extra placement of the held item `seconds` into its inspect: a
 /// view-space transform (applied before the vanilla pose) and a spin about
 /// the item's long axis. None once it is over.
@@ -109,14 +155,27 @@ pub fn inspect_pose(kind: InspectKind, seconds: f32) -> Option<(Mat4, f32)> {
     if seconds < 0.0 || seconds >= inspect_length(kind) {
         return None;
     }
-    let [x, y, z, pitch, yaw, roll, spin] = sample(track(kind), seconds);
-    let view = Mat4::from_translation(Vec3::new(x, y, z))
-        * about(
-            HAND,
-            Mat4::from_rotation_z(roll.to_radians())
-                * Mat4::from_rotation_y(yaw.to_radians())
-                * Mat4::from_rotation_x(pitch.to_radians()),
-        );
+    let (load, catch) = wrist_load(kind, seconds);
+    let [x, y, z, pitch, yaw, roll, spin] = sample(track(kind), (seconds - 0.058 * load).max(0.0));
+    // Raise the display pose clear of the hotbar while keeping the
+    // crosshair open. Smaller objects need less lift than a long blade.
+    let display = smooth((seconds - 0.10) / 0.32) * smooth((inspect_length(kind) - seconds) / 0.40);
+    let display = display
+        * match kind {
+            InspectKind::Blade => 1.0,
+            InspectKind::Bow | InspectKind::Stick | InspectKind::Rod => 0.78,
+            _ => 0.55,
+        };
+    let view = Mat4::from_translation(Vec3::new(
+        x + 0.021 * load - 0.09 * display,
+        y - 0.032 * load - 0.087 * catch + 0.19 * display,
+        z + 0.016 * load - 0.046 * catch,
+    )) * about(
+        HAND,
+        Mat4::from_rotation_z((roll - 7.0 * load + 8.0 * catch).to_radians())
+            * Mat4::from_rotation_y((yaw - 4.0 * catch).to_radians())
+            * Mat4::from_rotation_x((pitch - 6.0 * load + 16.0 * catch).to_radians()),
+    );
     Some((view, spin))
 }
 
@@ -255,6 +314,23 @@ mod tests {
             assert!(end.abs_diff_eq(Mat4::IDENTITY, 2e-3), "{kind:?} {end}");
             assert!((spin / 360.0 - (spin / 360.0).round()).abs() < 1e-2);
             assert!(inspect_pose(kind, inspect_length(kind)).is_none());
+        }
+    }
+
+    #[test]
+    fn catches_are_damped_and_sweeps_cross_the_surface() {
+        for kind in [InspectKind::Blade, InspectKind::Toss] {
+            let (contact, _) = impact(kind);
+            assert!(wrist_load(kind, contact + 0.08).1 > 0.0);
+            assert!(wrist_load(kind, contact + 0.25).1 < 0.0);
+            assert_eq!(wrist_load(kind, contact + 0.52).1, 0.0);
+            let mut points = (0..1000)
+                .filter_map(|i| inspect_sweep(kind, i as f32 * 0.003))
+                .collect::<Vec<_>>();
+            assert!(points[0] < 0.0);
+            let wraps = points.windows(2).filter(|p| p[0] > p[1]).count();
+            assert_eq!(wraps, 1);
+            assert!(points.pop().unwrap() > 1.0);
         }
     }
 
